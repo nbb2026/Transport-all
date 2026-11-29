@@ -332,22 +332,40 @@ class ThePage(unittest.TestCase):
         panel.rte_set_measurement("Switch-OOP")
         self.assertEqual((panel.ppms_transport_current_var.get(), panel.ppms_transport_harmonic_a_var.get()), ("0.5", "1"))
 
-    def test_a_typed_read_current_or_harmonic_stays(self):
-        """As Acquire s: a box follows the measurement only while it still
-        holds what the program put there."""
+    def test_the_read_current_is_each_tabs_own_and_a_typed_harmonic_stays(self):
+        """User, 2026-11-29: "SHHV use the different default current as 1.5mA
+        pls. when I switch from PHE to SHHV, it should change
+        correspondingly."  The read current is the tab's: its start-up value,
+        or what its box held when the tab was left.  A current typed in one
+        tab does not come along to the next (until then it did, as a typed
+        Acquire s does).  The harmonic keeps the typed-value rule."""
         panel = self.page()
+        panel.rte_set_measurement("PHE")
+        self.assertEqual(panel.ppms_transport_current_var.get(), "0.5")
+        panel.rte_set_measurement("SHHV")
+        self.assertEqual(panel.ppms_transport_current_var.get(), "1.5")
+        # Typed in PHE: SHHV still shows its own, and PHE has the typed one again.
+        panel.rte_set_measurement("PHE")
         panel.ppms_transport_current_var.set("0.8")
+        panel.rte_set_measurement("SHHV")
+        self.assertEqual(panel.ppms_transport_current_var.get(), "1.5")
+        panel.rte_set_measurement("PHE")
+        self.assertEqual(panel.ppms_transport_current_var.get(), "0.8")
+        # Typed in SHHV: kept for SHHV, not taken to the tabs after it.
+        panel.rte_set_measurement("SHHV")
+        panel.ppms_transport_current_var.set("2")
+        for name, current in (("NLH", "1.5"), ("AHE", "0.5"), ("Switch-OOP", "0.5"), ("Switch-IP", "0.5"), ("SHHV", "2"), ("PHE", "0.8")):
+            panel.rte_set_measurement(name)
+            self.assertEqual(panel.ppms_transport_current_var.get(), current, name)
+        # Nothing is sent to the 6221 by a tab change: the box only.
+        self.assertEqual(panel.__dict__.get("rte_measurement_currents", {}).get("SHHV"), "2")
+        # The harmonic: a typed one stays, as before.
+        panel = self.page()
         panel.ppms_transport_harmonic_a_var.set("3")
         panel.rte_set_measurement("Switch-OOP")
-        self.assertEqual((panel.ppms_transport_current_var.get(), panel.ppms_transport_harmonic_a_var.get()), ("0.8", "3"))
+        self.assertEqual(panel.ppms_transport_harmonic_a_var.get(), "3")
         panel.rte_set_measurement("SHHV")
-        self.assertEqual((panel.ppms_transport_current_var.get(), panel.ppms_transport_harmonic_a_var.get()), ("0.8", "3"))
-        # Typed in the Switch-OOP tab: kept on the way out too.
-        panel = self.page()
-        panel.rte_set_measurement("Switch-OOP")
-        panel.ppms_transport_current_var.set("0.2")
-        panel.rte_set_measurement("SHHV")
-        self.assertEqual((panel.ppms_transport_current_var.get(), panel.ppms_transport_harmonic_a_var.get()), ("0.2", "2"))
+        self.assertEqual(panel.ppms_transport_harmonic_a_var.get(), "3")
 
     def test_a_connected_sr830_is_set_to_the_harmonic_the_box_shows(self):
         """The harmonic box changes as choosing in it does, so a connected

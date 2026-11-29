@@ -175,6 +175,12 @@ Scan box (user, 2026-11-27):
   200 G). The outer field, Acquire s and the harmonic differ from SHHV, which
   shows the field list 200 to 1000 G, 5 s and harmonic 2; a typed value stays
   here too. Angle+Current on this tab keeps Acquire s 5.
+- **The read current (6221 mA RMS) is each tab's own** (user, 2026-11-29):
+  PHE, AHE, Switch-OOP and Switch-IP open with 0.5 mA, SHHV and NLH with
+  1.5 mA. Changing the tab shows that tab's current; a value typed in one tab
+  stays with that tab and is there again when you come back, and it is not
+  taken to the next tab. A tab change only fills the box: nothing is sent to
+  the 6221 until Set 6221 or a scan.
 - A measurement comes back on the scan it was left on. A scan that is also in
   the new measurement (Angle+Field in PHE and SHHV) keeps what was typed.
 - While a scan runs, or the page is busy, the measurement cannot be changed:

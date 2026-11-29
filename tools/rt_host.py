@@ -742,6 +742,8 @@ RTE_SCAN_BOX_FIRST = True
 # the Angle+Field list box, by the same typed-value rule; SHHV shows the list 200 to 1000 G) and SR830-1 on the
 # 1st harmonic.  Since 2026-11-28 (user's figure: "PHE default use these parameters pls."): outer field 1000 G and
 # Acquire s 2 on Angle+Field (acquire_s: what a scan's Acquire s shows in this tab); Angle+Current keeps 5 s.
+# Figure with the Settings box, 2026-11-29 ("default use these settings for PHE in RT"): read current 0.5 mA RMS (was
+# 1.5); the rest of the figure was the tab's already, and the safety tick is the user's to make.
 # Switch-IP (user, 2026-11-27: "add a Switch-IP module which use 14mA to -14mA step 2mA as default and SR830-1
 # use harmonic 2 pls. pulse width default 30us. the other settings are the same as Switch-OOP"): the tab after
 # Switch-OOP, with its scans, Switch-loop, 200 G and 0.5 mA; its own are the loop 14 to -14 mA in 2 mA
@@ -760,7 +762,7 @@ RTE_SCAN_BOX_FIRST = True
 # 600 G / 0 mA, 100 G / -17 mA, 100 G / 17 mA and -600 G / 0 mA, 1000 us each.  The angles are Switch-OOP's and the
 # 1000 us is not Switch-IP's 30 us, so the figure is read as Switch-OOP's; Switch-IP keeps SWITCH_DEFAULT_STATES.
 RTE_MEASUREMENT_START = {
-    "PHE": dict(scan="Angle+Field", harmonic_a="1", angle_field_g="1000", acquire_s={"Angle+Field": "2"}),
+    "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="1000", acquire_s={"Angle+Field": "2"}),
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-3", "3", "0.1")}),
     "Switch-OOP": dict(scan="Switch", current_ma="0.5", harmonic_a="1", ranges={"Switch-loop": ("24", "-24", "2")},
                        settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="500",

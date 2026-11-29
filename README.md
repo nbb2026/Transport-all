@@ -169,7 +169,8 @@ Scan box (user, 2026-11-27):
     one it is in the first row, beside the scan list.
 - **PHE** opens as the user's figure of 2026-11-28: Angle+Field from 0
   to -360° in 5° steps, 1 loop, Settle s 0.5, Acquire s 2, no round trip,
-  outer field 1000 G (one field), read current 1.5 mA RMS, SR830-1 on the 1st
+  outer field 1000 G (one field), read current 0.5 mA RMS (1.5 until
+  2026-11-29), SR830-1 on the 1st
   harmonic and the only lock-in measured (until 2026-11-28: Acquire s 5 and
   200 G). The outer field, Acquire s and the harmonic differ from SHHV, which
   shows the field list 200 to 1000 G, 5 s and harmonic 2; a typed value stays

@@ -235,7 +235,10 @@ class ThePage(unittest.TestCase):
         module"): Angle+Field 0 to -360 in 5, 1 loop, Settle s 0.5, no round
         trip; 1.5 mA RMS at 317.3 Hz, 100 V; SR830-1 on the 1st harmonic and
         the only one measured.  Figure of 2026-11-28 ("PHE default use these
-        parameters pls."): Acquire s 2 (was 5), Outer field G 1000 (was 200)."""
+        parameters pls."): Acquire s 2 (was 5), Outer field G 1000 (was 200).
+        Figure with the Settings box, 2026-11-29 ("default use these settings
+        for PHE in RT"): 0.5 mA RMS (was 1.5); magnet current 1 A, 10 mA /
+        1000 us / 1 pulse and the harmonics were as in the figure already."""
         panel = self.page()
         panel.rte_set_measurement("PHE")
         self.assertEqual((panel.ppms_simple_mode.get(), [v.get() for v in panel.ppms_simple_range], str(panel.ppms_field_scan_loop_var.get()),
@@ -243,7 +246,7 @@ class ThePage(unittest.TestCase):
                           panel.rte_outer_ranges["Angle+Field"][0].get()),
                          ("Angle+Field", ["0", "-360", "5"], "1", "0.5", "2", False, "1000"))
         self.assertEqual((panel.ppms_transport_current_var.get(), panel.ppms_transport_frequency_var.get(),
-                          panel.ppms_transport_compliance_var.get()), ("1.5", "317.3", "100"))
+                          panel.ppms_transport_compliance_var.get(), panel.rte_drive_target.get()), ("0.5", "317.3", "100", "1"))
         self.assertEqual((panel.ppms_transport_harmonic_a_var.get(), panel.ppms_transport_harmonic_b_var.get(),
                           panel.ppms_transport_harmonic_c_var.get()), ("1", "2", "3"))
         self.assertEqual({key: v.get() for key, v in panel.ppms_lockin_selection.items()},
@@ -323,7 +326,7 @@ class ThePage(unittest.TestCase):
         self.assertEqual((panel.ppms_transport_current_var.get(), panel.ppms_transport_harmonic_a_var.get()), ("1.5", "2"))
         panel.rte_set_measurement("Switch-OOP")
         self.assertEqual((panel.ppms_transport_current_var.get(), panel.ppms_transport_harmonic_a_var.get()), ("0.5", "1"))
-        for name, current, harmonic in (("SHHV", "1.5", "2"), ("AHE", "0.5", "1"), ("PHE", "1.5", "1"), ("NLH", "1.5", "2")):
+        for name, current, harmonic in (("SHHV", "1.5", "2"), ("AHE", "0.5", "1"), ("PHE", "0.5", "1"), ("NLH", "1.5", "2")):
             panel.rte_set_measurement(name)
             self.assertEqual((panel.ppms_transport_current_var.get(), panel.ppms_transport_harmonic_a_var.get()), (current, harmonic), name)
         panel.rte_set_measurement("Switch-OOP")

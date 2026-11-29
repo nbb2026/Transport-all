@@ -100,9 +100,9 @@ Scan box (user, 2026-11-27):
   that day: from 24
   to -24 mA in 2 mA steps and back, 1 loop, Settle s 10, Acquire s 10, outer
   field 500 G; and, from the figure of 2026-11-27, 1000 µs pulses, read
-  current 0.5 mA RMS, SR830-1 on the 1st harmonic. The read current and the
-  SR830-1 harmonic go back to 1.5 mA and 2 in the other tabs; a box keeps a
-  value that was typed into it. The 10 s, 10 s and 500 G are this tab's
+  current 0.5 mA RMS, SR830-1 on the 1st harmonic. The SR830-1 harmonic
+  goes back to 2 in the other tabs, and the box keeps a value that was typed
+  into it; the read current is each tab's own (below). The 10 s, 10 s and 500 G are this tab's
   Switch-loop scan's: its Switch2 scan keeps 30 s, and the Switch scan has its
   own 10 s (below). The safety tick is never set by the program.
 - **AHE** opens as the user's third figure of 2026-11-27: the Field scan from

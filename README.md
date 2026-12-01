@@ -73,6 +73,45 @@ beside the exe. Tests: `test_update_bat.py`.
   start questions are the main program's.
 - **Log**: the communication log, with pause, copy and save.
 
+**FMR page, continuous field sweep** (2026-12-01, user: "make the Transport_FMR
+measure like the labview pls. the field sweep should be very fast"). This is
+what the lab's LabVIEW FMR program does, read from an NI I/O Trace of it:
+
+- With the **LS648** chosen and a rate above 0 in **Sweep A/s** (in the row of
+  the S-parameter ticks; it starts at 0.2, the LabVIEW program's ramp rate),
+  Start makes one ramp for each frequency: the supply goes to Start A at the
+  supply box's Rate A/s, then to Stop A at Sweep A/s, and to 0 A at the end.
+- During the ramp the PNA sweeps its one point freely (no trigger) and the
+  program reads the trace in dB (`CALC1:DATA? FDATA`), then as Re and Im
+  (`CALC1:DATA? SDATA`), then the 475, and waits 50 ms: about 12 readings a
+  second, about every 2 G at 0.2 A/s. Step A, Settle s and Acquire s are not
+  used. As in the LabVIEW program a reading is not tied to a PNA sweep: the dB
+  value and the Re, Im pair can come from two neighbouring sweeps, and when
+  one PNA sweep takes longer than 0.085 s (a low IF bandwidth) readings
+  repeat; the program log says so at the start of the sweep.
+- **Sweep A/s 0** (or empty) is the stepped scan as before. With the **KEPCO
+  4886** chosen the scan is always the stepped one: that supply has no ramp of
+  its own.
+- The CSV has the stepped scan's columns, then `S11_re`, `S11_im` ...
+  `S22_im`. `current_setpoint_a` is the ramp's end current;
+  `magnet_measured_current_a` is the supply's last reading by the ramp's own
+  check (about every 0.5 s), so it lags the field column; `acquire_s` is 0. The
+  run log has one `sweep_saved` entry for each frequency (with the PNA's IF
+  bandwidth and sweep time) and none for each reading. The number of readings
+  in the start question, in the log's `total_points` and behind the progress
+  bar is an estimate (0.085 s for each reading).
+- The magnet supply is sent nothing new: both ramps are the same `ramp_to` as
+  every other ramp of the page, on the page's one worker, with its Stop,
+  compliance, error and time-out checks. The readings are taken on a second
+  thread that talks to the PNA and the 475 only; a reading or a CSV row that
+  fails stops the ramp and ends the scan, zeroed. The window writes the new
+  rows every 0.3 s, for 0.1 s at most each time, so Stop is answered on a slow
+  disk too. The plot draws a continuous sweep of more than 300 points as its
+  line alone. Readings of the last 0.3 s before the window is closed during a
+  sweep are not written.
+- Code: `tools/fmr_host.py` (the block "The continuous field sweep"). Tests:
+  `test_fmr_continuous_sweep.py`. Not yet run on the instruments.
+
 Closing the window stops a running scan, zeroes the magnet supply and
 switches its output off, switches the RF source off and disconnects the
 instruments.

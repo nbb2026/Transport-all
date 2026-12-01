@@ -9645,6 +9645,8 @@ class RTEPanel(PPMSPanel):
             kept[was] = self.ppms_simple_mode.get()
             if state.get('ppms_transport_current_var') is not None:
                 state.setdefault('rte_measurement_currents', {})[was] = str(self.ppms_transport_current_var.get()).strip()
+            if (state.get('rte_outer_ranges') or {}).get('Angle+Field'):
+                state.setdefault('rte_measurement_fields', {})[was] = str(self.rte_outer_ranges['Angle+Field'][0].get()).strip()
         self.rte_measurement = name
         combo = state.get('rte_scan_mode_combo')
         if combo is not None:
@@ -9676,7 +9678,11 @@ class RTEPanel(PPMSPanel):
             own = str(state.get('rte_measurement_currents', {}).get(state.get('rte_measurement'), start.get('current_ma', f'{RTE_TRANSPORT_CURRENT_RMS_MA:g}')))
             if str(current.get()).strip() != own:
                 current.set(own)
-        for key, variable, base in (('harmonic_a', state.get('ppms_transport_harmonic_a_var'), '2'), ('pulse_width_us', state.get('rte_pulse_width_us'), f'{SWITCH_DEFAULT_PULSE_WIDTH_US:g}'), ('angle_field_g', fields[0], RTE_OUTER_ROWS['Angle+Field']['defaults'][0]), ('loop_field_g', loop_fields[0], RTE_OUTER_ROWS[SWITCH_LOOP_SCAN_MODE]['defaults'][0])):
+        if fields[0] is not None:
+            own = str(state.get('rte_measurement_fields', {}).get(state.get('rte_measurement'), start.get('angle_field_g', RTE_OUTER_ROWS['Angle+Field']['defaults'][0])))
+            if str(fields[0].get()).strip() != own:
+                fields[0].set(own)
+        for key, variable, base in (('harmonic_a', state.get('ppms_transport_harmonic_a_var'), '2'), ('pulse_width_us', state.get('rte_pulse_width_us'), f'{SWITCH_DEFAULT_PULSE_WIDTH_US:g}'), ('loop_field_g', loop_fields[0], RTE_OUTER_ROWS[SWITCH_LOOP_SCAN_MODE]['defaults'][0])):
             new, was = str(start.get(key, base)), shown.get(key, base)
             if variable is None or new == was or str(variable.get()).strip() != was:
                 continue

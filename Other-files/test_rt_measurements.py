@@ -267,7 +267,12 @@ class ThePage(unittest.TestCase):
         panel.rte_set_measurement("PHE")
         self.assertEqual(panel.ppms_acquisition_time_var.get(), "3")
 
-    def test_phes_field_and_harmonic_go_back_with_shhv_and_a_typed_one_stays(self):
+    def test_phes_field_and_harmonic_go_back_with_shhv_and_the_field_list_is_each_tabs_own(self):
+        """User's figure of a list typed in one tab, 2026-12-01: "do not use
+        the same outer field sequence for PHE and SHHV module pls. usually I
+        need to use the different one."  The Angle+Field Outer field G list
+        is the tab's: its start-up list, or what its box held when the tab
+        was left (until then a typed list came along to the other tab)."""
         fields = app.RTE_OUTER_ROWS["Angle+Field"]["defaults"][0]
         panel = self.page()
         box = panel.rte_outer_ranges["Angle+Field"][0]
@@ -276,19 +281,30 @@ class ThePage(unittest.TestCase):
         self.assertEqual((box.get(), panel.ppms_transport_harmonic_a_var.get(), panel.ppms_acquisition_time_var.get()), ("1000", "1", "2"))
         panel.rte_set_measurement("SHHV")
         self.assertEqual((box.get(), panel.ppms_transport_harmonic_a_var.get(), panel.ppms_acquisition_time_var.get()), (fields, "2", f"{app.RTE_ACQUISITION_S:g}"))
-        # Typed in PHE: kept in SHHV, and on the way back.
+        # Typed in PHE: SHHV still shows its own list, and PHE has the typed one again.
         panel.rte_set_measurement("PHE")
         box.set("350, 700")
         panel.rte_set_measurement("SHHV")
-        self.assertEqual(box.get(), "350, 700")
+        self.assertEqual(box.get(), fields)
         panel.rte_set_measurement("PHE")
         self.assertEqual(box.get(), "350, 700")
-        # Typed in SHHV: PHE does not replace it.
+        # Typed in SHHV (the list of the user's figure): kept for SHHV through the other tabs, not taken to PHE.
+        typed = "1200, 1400, 1600, 1800, 2000, 2400, 2800, 3200, 4000, 4500, 5000"
+        panel.rte_set_measurement("SHHV")
+        box.set(typed)
+        for name, shown in (("PHE", "350, 700"), ("AHE", None), ("Switch-OOP", None), ("NLH", None), ("SHHV", typed), ("PHE", "350, 700"), ("SHHV", typed)):
+            self.assertTrue(panel.rte_set_measurement(name), name)
+            if shown is not None:
+                self.assertEqual(box.get(), shown, name)
+        self.assertEqual(list(app.rte_outer_list_plan(box.get()))[:2] + [len(app.rte_outer_list_plan(box.get()))], [1200.0, 1400.0, 11])
+        # Typed in SHHV before PHE was ever opened: PHE opens with its own 1000 G.
         panel = self.page()
         box = panel.rte_outer_ranges["Angle+Field"][0]
         box.set("500")
         panel.rte_set_measurement("PHE")
-        self.assertEqual((box.get(), panel.ppms_transport_harmonic_a_var.get()), ("500", "1"))
+        self.assertEqual((box.get(), panel.ppms_transport_harmonic_a_var.get()), ("1000", "1"))
+        panel.rte_set_measurement("SHHV")
+        self.assertEqual(box.get(), "500")
 
     def test_the_ahe_tab_starts_as_the_users_figure(self):
         """User's figure, 2026-11-27 ("default setting as the figure for AHE

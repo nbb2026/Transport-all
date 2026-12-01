@@ -162,6 +162,8 @@ SOURCE_REPLACE = (
          '            kept[was] = self.ppms_simple_mode.get()\n'
          "            if state.get('ppms_transport_current_var') is not None:\n"
          "                state.setdefault('rte_measurement_currents', {})[was] = str(self.ppms_transport_current_var.get()).strip()\n"
+         "            if (state.get('rte_outer_ranges') or {}).get('Angle+Field'):\n"
+         "                state.setdefault('rte_measurement_fields', {})[was] = str(self.rte_outer_ranges['Angle+Field'][0].get()).strip()\n"
          '        self.rte_measurement = name\n'
          "        combo = state.get('rte_scan_mode_combo')\n"
          '        if combo is not None:\n'
@@ -193,7 +195,11 @@ SOURCE_REPLACE = (
          "            own = str(state.get('rte_measurement_currents', {}).get(state.get('rte_measurement'), start.get('current_ma', f'{RTE_TRANSPORT_CURRENT_RMS_MA:g}')))\n"
          '            if str(current.get()).strip() != own:\n'
          '                current.set(own)\n'
-         "        for key, variable, base in (('harmonic_a', state.get('ppms_transport_harmonic_a_var'), '2'), ('pulse_width_us', state.get('rte_pulse_width_us'), f'{SWITCH_DEFAULT_PULSE_WIDTH_US:g}'), ('angle_field_g', fields[0], RTE_OUTER_ROWS['Angle+Field']['defaults'][0]), ('loop_field_g', loop_fields[0], RTE_OUTER_ROWS[SWITCH_LOOP_SCAN_MODE]['defaults'][0])):\n"
+         '        if fields[0] is not None:\n'
+         "            own = str(state.get('rte_measurement_fields', {}).get(state.get('rte_measurement'), start.get('angle_field_g', RTE_OUTER_ROWS['Angle+Field']['defaults'][0])))\n"
+         '            if str(fields[0].get()).strip() != own:\n'
+         '                fields[0].set(own)\n'
+         "        for key, variable, base in (('harmonic_a', state.get('ppms_transport_harmonic_a_var'), '2'), ('pulse_width_us', state.get('rte_pulse_width_us'), f'{SWITCH_DEFAULT_PULSE_WIDTH_US:g}'), ('loop_field_g', loop_fields[0], RTE_OUTER_ROWS[SWITCH_LOOP_SCAN_MODE]['defaults'][0])):\n"
          '            new, was = str(start.get(key, base)), shown.get(key, base)\n'
          '            if variable is None or new == was or str(variable.get()).strip() != was:\n'
          '                continue\n'
@@ -754,6 +760,10 @@ RTE_SCAN_BOX_FIRST = True
 # 1.5 mA where a tab names none: SHHV, NLH) or what its box held when the tab was left (rte_measurement_currents), so
 # a current typed in PHE does not come along to SHHV, and is there again back in PHE.  The other boxes keep the
 # typed-value rule above.
+# So is the Angle+Field scan's Outer field G list since 2026-12-01 (user's figure of a list typed in one tab: "do not
+# use the same outer field sequence for PHE and SHHV module pls. usually I need to use the different one."): a tab
+# shows its start-up list (angle_field_g; SHHV the list 200 to 1000 G) or what the box held when the tab was left
+# (rte_measurement_fields).  The Angle+Current scan's outer current boxes are still one set for both tabs.
 # Figure with the Settings box, 2026-11-29 ("default use these settings for PHE in RT"): read current 0.5 mA RMS (was
 # 1.5); the rest of the figure was the tab's already, and the safety tick is the user's to make.
 # Switch-IP (user, 2026-11-27: "add a Switch-IP module which use 14mA to -14mA step 2mA as default and SR830-1

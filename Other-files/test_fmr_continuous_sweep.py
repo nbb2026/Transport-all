@@ -16,7 +16,6 @@ import math
 import queue
 import threading
 import time
-import types
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
@@ -70,10 +69,12 @@ class ContinuousSweep(fmr_run.FmrRun):
         # lasts until one more reading was taken (or 50 ms, when the readings have ended), on any machine.
         virtual = controller.sleep
 
+        self.turns = None               # run_async counts its loop's turns here
+
         def sleep(seconds):
             virtual(seconds)
-            target, until = pna.reads + 1, time.monotonic() + 0.05
-            while pna.sweeping and pna.reads < target and time.monotonic() < until:
+            target, turn, until = pna.reads + 1, self.turns, time.monotonic() + 0.05
+            while pna.sweeping and (pna.reads < target or self.turns == turn is not None) and time.monotonic() < until:
                 time.sleep(0.0005)
         controller.sleep = sleep
         patcher = mock.patch.object(app, "STFMR_FMR_CONTINUOUS_WAIT_S", 0.001)
@@ -91,23 +92,25 @@ class ContinuousSweep(fmr_run.FmrRun):
 
     def run_async(self, a, each_turn=lambda: None):
         """The scan with a worker that does not wait: jobs run beside this loop, which stands for Tk's (posted
-        callbacks, then one root.after timer, every few ms)."""
+        callbacks, then one root.after timer, every few ms).  The program's clock is the real one here, and during
+        a sweep each of the supply's waits also lasts until this loop has made a turn (or 50 ms): however slow the
+        disk is, the ramp cannot be over before the window has had its turns."""
         pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stfmr-control")
         self.addCleanup(pool.shutdown, wait=True)
         a.stfmr_executor, posted = pool, queue.SimpleQueue()
         a.post_ui = posted.put
-        clock = types.SimpleNamespace(monotonic=self.clock.monotonic, strftime=time.strftime, time=time.time)
-        until = time.monotonic() + 120.0
-        with mock.patch.object(app, "time", clock):
-            a.start_stfmr_fmr_scan()
-            while a.stfmr_fmr_running or a.__dict__.get("stfmr_fmr_ending") or a.root.queue or not posted.empty():
-                while not posted.empty():
-                    posted.get()()
-                if a.root.queue:
-                    a.root.queue.pop(0)[1]()
-                each_turn()
-                time.sleep(0.002)
-                self.assertLess(time.monotonic(), until, "the scan did not end")
+        until, self.turns = time.monotonic() + 120.0, 0
+        a.start_stfmr_fmr_scan()
+        while a.stfmr_fmr_running or a.__dict__.get("stfmr_fmr_ending") or a.root.queue or not posted.empty():
+            while not posted.empty():
+                posted.get()()
+            if a.root.queue:
+                a.root.queue.pop(0)[1]()
+            each_turn()
+            self.turns += 1
+            time.sleep(0.002)
+            self.assertLess(time.monotonic(), until, "the scan did not end")
+        self.turns = None
         return pool.submit(threading.get_ident).result(timeout=30)
 
     def run_scan(self, a):
@@ -316,7 +319,8 @@ class EndTests(ContinuousSweep):
         def each_turn():
             if a.stfmr_controllers["vna"].sweeping and a.stfmr_fmr_rows and abs(fake.current - fake.setpoint) > 0.05:
                 during.append((len(a.stfmr_fmr_rows), len(self.rows(self.folder)) - 1))
-        worker = self.run_async(a, each_turn)
+        with mock.patch.object(app, "STFMR_FMR_CONTINUOUS_DRAIN_BUDGET_S", 0.0):     # one row a turn: a slow disk
+            worker = self.run_async(a, each_turn)
         self.error.assert_not_called()
         self.assertTrue(during, "rows were taken while a ramp was still going")
         self.assertTrue(all(shown == saved for shown, saved in during), "what the plot has is in the file")

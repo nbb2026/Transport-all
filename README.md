@@ -101,8 +101,7 @@ Scan box (user, 2026-11-27):
   to -24 mA in 2 mA steps and back, 1 loop, Settle s 10, Acquire s 10, outer
   field 500 G; and, from the figure of 2026-11-27, 1000 µs pulses, read
   current 0.5 mA RMS, SR830-1 on the 1st harmonic. The SR830-1 harmonic
-  goes back to 2 in the other tabs, and the box keeps a value that was typed
-  into it; the read current is each tab's own (below). The 10 s, 10 s and 500 G are this tab's
+  is 2 in SHHV and NLH; every box is each tab's own (below). The 10 s, 10 s and 500 G are this tab's
   Switch-loop scan's: its Switch2 scan keeps 30 s, and the Switch scan has its
   own 10 s (below). The safety tick is never set by the program.
 - **AHE** opens as the user's third figure of 2026-11-27: the Field scan from
@@ -115,8 +114,9 @@ Scan box (user, 2026-11-27):
   harmonic. It keeps what Switch-OOP had on 2026-11-27 for the rest (200 G,
   Settle s 30, Acquire s 30, 0.5 mA RMS read current): the figure of
   2026-11-28 was for Switch-OOP. Between the two tabs the loop, Settle s,
-  Acquire s, the field, the pulse width and the harmonic follow the tab; a
-  typed value stays. Pulse µs shows 1000 in the other tabs.
+  Acquire s, the field, the pulse width and the harmonic follow the tab, and
+  a value typed in one of them stays with that tab (below). Pulse µs shows
+  1000 in the other tabs.
 - **The Switch scan runs states** (since 2026-11-28; Switch-loop and Switch2
   are as before). The Scan box shows a table in place of "Pulses mA", "Outer
   field G" and the Pulse µs box:
@@ -131,11 +131,10 @@ Scan box (user, 2026-11-27):
   These are the Switch-OOP tab's states (the user's second figure of
   2026-11-28; the first had 1000 G, 200 G, ±10 mA and 50 µs). In
   the other tabs the table shows 0°, 0°, 90°, 90°; 500 G; ±20 mA; 1000 µs
-  (30 µs on Switch-IP). A cell follows the tab only while it still holds what
-  the program put there, so a typed value stays.
+  (30 µs on Switch-IP). A typed cell stays with the tab it was typed in.
 
   - **Settle s and Acquire s** start at 10 s in the Switch scan, on both
-    Switch tabs (user, 2026-11-28); a typed value stays.
+    Switch tabs (user, 2026-11-28); a typed value stays with its tab.
   - **States** sets how many rows the scan has (1 to 12; a row past the first
     four is empty until it is typed). The states run in their order, and
     **Cycles** repeats the whole list.
@@ -173,22 +172,35 @@ Scan box (user, 2026-11-27):
   2026-11-29), SR830-1 on the 1st
   harmonic and the only lock-in measured (until 2026-11-28: Acquire s 5 and
   200 G). The outer field, Acquire s and the harmonic differ from SHHV, which
-  shows the field list 200 to 1000 G, 5 s and harmonic 2; a typed Acquire s or
-  harmonic stays here too. Angle+Current on this tab keeps Acquire s 5.
-- **The Angle+Field "Outer field G" list is each tab's own** (user,
-  2026-12-01): PHE opens with 1000 G, SHHV with 200 to 1000 G. A list typed in
-  one tab stays with that tab and is there again when you come back; it is not
-  taken to the other tab. The outer current boxes of Angle+Current are still
-  one set for both tabs.
-- **The read current (6221 mA RMS) is each tab's own** (user, 2026-11-29):
-  PHE, AHE, Switch-OOP and Switch-IP open with 0.5 mA, SHHV and NLH with
-  1.5 mA. Changing the tab shows that tab's current; a value typed in one tab
-  stays with that tab and is there again when you come back, and it is not
-  taken to the next tab. A tab change only fills the box: nothing is sent to
-  the 6221 until Set 6221 or a scan.
-- A measurement comes back on the scan it was left on. A scan that is also in
-  the new measurement (Angle+Field in PHE and SHHV) keeps what was typed,
-  apart from the read current and the outer field list above.
+  shows the field list 200 to 1000 G, 5 s and harmonic 2. Angle+Current on
+  this tab keeps Acquire s 5.
+- **Every box of the Scan box and the measurement values of the Settings box
+  are each tab's own** (user, 2026-12-01: "make the all boxes in the RT
+  program separate too pls"; the read current since 2026-11-29 and the
+  Angle+Field "Outer field G" list since earlier on 2026-12-01).
+  - The first time a tab is opened it shows its start-up values, whatever was
+    typed in another tab: what a newly started program shows on that tab.
+  - A value typed in a tab stays with that tab and is there again when you
+    come back, together with the scan the tab was left on. It is not taken to
+    the next tab (until 2026-12-01 most typed values were).
+  - The tab's boxes: Start, End, Step, Loops / Cycles, Settle s, Acquire s,
+    Round trip, the pulse lists, the Avtech width and count, every scan's
+    outer boxes, the states table, 6221 mA RMS, Frequency Hz, Pulse mA,
+    Pulse µs, Pulses, the four harmonics and the four Measure ticks.
+  - Not a tab's, one for the program as before: the instrument addresses
+    (with the Zurich's reference and TC), the supply choice, Set field and its
+    tolerance, Magnet current A, Voltage limit V / Rate A/s, Compliance V,
+    Stage °, the safety tick, and the file name and folder. A limit typed to
+    protect the magnet or the sample stays in every tab.
+  - A box left empty or unreadable when its tab is left (a cleared Loops box)
+    comes back with its start-up value.
+  - A tab change only fills the boxes: nothing is sent to the 6221 or the
+    magnet until Set 6221, Apply or a scan. The one exception is as before: a
+    harmonic box that the tab change alters is sent to its connected lock-in,
+    as choosing in the box does (SR830-1 already was; now also SR830-2,
+    SR830-3 and the Zurich when the tabs hold different harmonics).
+  - Inside a tab nothing changed: choosing a scan puts its range back, and
+    Settle s / Acquire s follow the scan until a value is typed.
 - While a scan runs, or the page is busy, the measurement cannot be changed:
   the page stays where it is and says so. The Log tab can always be opened.
 - The Scan box is on the left and the Settings box on the right (stacked, Scan

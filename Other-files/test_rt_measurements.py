@@ -21,7 +21,7 @@ import csv
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import test_rte_angle_end_to_end as ete
 from test_ppms_motor_debug import app
@@ -113,15 +113,170 @@ class ThePage(unittest.TestCase):
         panel.rte_set_measurement("AHE")
         self.assertEqual(panel.ppms_simple_mode.get(), "Field+Current")
 
-    def test_the_same_scan_in_another_measurement_keeps_what_was_typed(self):
-        """SHHV and PHE both offer Angle+Field: going from one to the other
-        does not put the range back to its start-up values."""
+    def test_a_typed_range_is_the_tabs_own_also_on_a_scan_both_tabs_have(self):
+        """SHHV and PHE both offer Angle+Field.  Until 2026-12-01 a range
+        typed in one came along to the other; now each tab has its own
+        (user: "make the all boxes in the RT program separate too pls")."""
         panel = self.page()
         for variable, value in zip(panel.ppms_simple_range, ("10", "-80", "2")):
             variable.set(value)
         self.assertTrue(panel.rte_set_measurement("PHE"))
         self.assertEqual(panel.ppms_simple_mode.get(), "Angle+Field")
+        self.assertEqual([v.get() for v in panel.ppms_simple_range], list(app.RTE_ANGLE_DEFAULT_RANGE))
+        self.assertTrue(panel.rte_set_measurement("SHHV"))
         self.assertEqual([v.get() for v in panel.ppms_simple_range], ["10", "-80", "2"])
+
+    BOXES_OF_THE_PROGRAM = ("rte_drive_target", "rte_voltage_limit", "rte_magnet_rate", "rte_stage_target", "rte_field_target", "rte_field_tolerance",
+                            "ppms_transport_compliance_var")
+
+    @staticmethod
+    def boxes(panel):
+        return {key: variable.get() for key, variable in panel._rte_tab_boxes().items()}
+
+    def test_every_box_of_the_scan_and_settings_boxes_is_each_tabs_own(self):
+        """User, 2026-12-01: "make the all boxes in the RT program separate
+        too pls".  A tab opens with its start-up values whatever was typed
+        elsewhere, and comes back with what was typed in it.  The magnet's
+        and the stage's boxes, Set field and the safety tick are the
+        program's."""
+        fresh = {}
+        for name in app.RTE_MEASUREMENTS:
+            panel = self.page()
+            panel.rte_set_measurement(name)
+            fresh[name] = (panel.ppms_simple_mode.get(), self.boxes(panel))
+        # Every box of the lists is on the page, and the lists name every entry of the two boxes but the program's.
+        keys = set(fresh["SHHV"][1])
+        self.assertTrue(set(app.RTE_TAB_BOXES) <= keys)
+        for group, count in (("ppms_simple_range", 3), ("ppms_lockin_selection", 4), ("rte_state_vars", app.SWITCH_STATES_MAX * len(app.SWITCH_STATE_COLUMNS)),
+                             ("rte_outer_ranges", sum(len(row["defaults"]) for row in app.RTE_OUTER_ROWS.values()))):
+            self.assertEqual(sum(key.startswith(group + "/") for key in keys), count, group)
+        # Every entry, list and tick of the Scan and Settings boxes is a tab's or one named as the program's:
+        # a box added later cannot stay shared unnoticed.
+        panel = self.page()
+        own = {id(variable): key for key, variable in panel._rte_tab_boxes().items()}
+        programs = {id(getattr(panel, name)) for name in self.BOXES_OF_THE_PROGRAM} | {id(panel.ppms_control_safety_var), id(panel.ppms_simple_mode)}
+        widgets = [widget for widget, _state in (*panel.rte_edit_widgets, *panel.ppms_lockin_choice_widgets)] + [panel.zurich_harmonic_combo, panel.zurich_select]
+        shown = [options.get("textvariable") or options.get("variable") for options in (getattr(widget, "options", {}) for widget in widgets)]
+        shown = [variable for variable in shown if variable is not None]
+        self.assertGreater(len(shown), 60)
+        for variable in shown:
+            self.assertTrue(id(variable) in own or id(variable) in programs, variable.get())
+        # The other way round: every box of a tab is on the page.  Eight are shown by pointing an entry the page already
+        # has at them when their scan is chosen (the Avtech's and Switch2's, and the other scans' outer field lists).
+        self.assertEqual(sorted(key for number, key in own.items() if number not in {id(variable) for variable in shown}),
+                         ["rte_avtech_count", "rte_avtech_width_ns", "rte_outer_ranges/Field+Angle/0", "rte_outer_ranges/Field+Current/0",
+                          "rte_outer_ranges/Switch-loop/0", "rte_outer_ranges/Switch/0", "rte_outer_ranges/Switch2/0", "rte_switch2_pulses_var"])
+        typed = {}
+        for round_number, order in enumerate((("SHHV", "PHE", "AHE", "NLH", "Switch-OOP", "Switch-IP"), ("Switch-IP", "NLH", "SHHV", "Switch-OOP", "PHE", "AHE"))):
+            for name in order:
+                self.assertTrue(panel.rte_set_measurement(name), name)
+                # First time: what a newly started program shows on this tab.  Later: what was typed here.
+                self.assertEqual((panel.ppms_simple_mode.get(), self.boxes(panel)), typed.get(name, fresh[name]), (round_number, name))
+                scan, tab = app.RTE_MEASUREMENTS[name][-1], list(app.RTE_MEASUREMENTS).index(name)
+                panel.ppms_simple_mode.set(scan)
+                panel._rte_mode_changed()
+                for index, (key, variable) in enumerate(panel._rte_tab_boxes().items()):
+                    if key.startswith("ppms_lockin_selection/") or key == "rte_round_trip":
+                        variable.set((index + tab + round_number) % 2 == 0)
+                    elif "harmonic" in key:
+                        variable.set(str(1 + (index + tab + round_number) % 3))
+                    elif key == "rte_states_count":
+                        variable.set(str(2 + (tab + round_number) % 4))
+                    else:
+                        variable.set(f"{tab}{round_number}.{index}")
+                typed[name] = (scan, self.boxes(panel))
+        self.assertEqual(len({str(sorted(boxes.items())) for _scan, boxes in typed.values()}), len(typed))
+
+    def test_the_magnets_and_the_stages_boxes_and_the_safety_tick_are_the_programs(self):
+        """A limit typed for the magnet or the sample must not go back to
+        its start-up value in the next tab: Magnet current A, Voltage limit V,
+        Rate A/s, Compliance V (100 V at start-up), Stage, Set field and its
+        tolerance, and the safety tick, are not a tab's."""
+        panel = self.page()
+        self.assertFalse(set(self.BOXES_OF_THE_PROGRAM) & (set(app.RTE_TAB_BOXES) | set(app.RTE_TAB_BOX_GROUPS)))
+        for index, name in enumerate(self.BOXES_OF_THE_PROGRAM):
+            getattr(panel, name).set(f"0.{index + 1}")
+        panel.ppms_control_safety_var.set(True)
+        for name in ("PHE", "Switch-OOP", "SHHV", "PHE"):
+            panel.rte_set_measurement(name)
+            self.assertEqual([getattr(panel, box).get() for box in self.BOXES_OF_THE_PROGRAM], [f"0.{index + 1}" for index in range(len(self.BOXES_OF_THE_PROGRAM))], name)
+            self.assertTrue(panel.ppms_control_safety_var.get(), name)
+
+    def test_a_tab_change_applies_only_the_harmonics_it_alters(self):
+        """A harmonic box a tab change alters is applied as choosing in it
+        is; a box it leaves alone is not, and the other boxes send nothing."""
+        panel = self.page()
+        with patch.object(type(panel), "_rte_apply_tab_harmonics") as apply, patch.object(type(panel), "_rte_submit") as submit, \
+                patch.object(type(panel), "_ppms_apply_selected_harmonic") as chosen, patch.object(type(panel), "_apply_ppms2_zurich_harmonic") as zurich:
+            panel.rte_set_measurement("NLH")                      # the same harmonics and ticks as SHHV
+            self.assertEqual(apply.call_args_list, [])
+            panel.rte_set_measurement("PHE")                      # SR830-1 on the 1st harmonic
+            self.assertEqual([call.args for call in apply.call_args_list], [(["830_a"], False)])
+            panel.ppms_transport_harmonic_c_var.set("1")
+            panel.zurich_harmonic.set("1")
+            panel.ppms_lockin_selection["830_b"].set(True)
+            for name in self.BOXES_OF_THE_PROGRAM:
+                getattr(panel, name).set("0.25")
+            for variable in (panel.ppms_transport_current_var, panel.ppms_transport_frequency_var, panel.rte_pulse_current_ma, *panel.ppms_simple_range):
+                variable.set("7")
+            apply.reset_mock()
+            panel.rte_set_measurement("AHE")                      # harmonic 1 on SR830-1 as in PHE
+            self.assertEqual([call.args for call in apply.call_args_list], [(["830_c"], True)])
+            panel.rte_set_measurement("NLH")
+            apply.reset_mock()
+            panel.ppms_lockin_selection["830_c"].set(True)
+            panel.rte_set_measurement("SHHV")                     # only a Measure tick differs: the plots are laid out again
+            self.assertEqual([call.args for call in apply.call_args_list], [([], False)])
+            # Nothing reached an instrument any other way.
+            self.assertEqual((submit.call_args_list, chosen.call_args_list, zurich.call_args_list), ([], [], []))
+
+    def test_a_tab_change_sets_every_connected_sr830_whose_harmonic_it_alters(self):
+        """The page is busy from the first write on, so the SR830s a tab
+        change alters are set in one job (one job each would set only the
+        first).  An SR830 that is not connected, or whose box the tab change
+        leaves alone, gets nothing."""
+        panel = self.page()
+        panel.post_ui = lambda callback: callback()
+        panel._rte_set_harmonic = Mock()
+        for key in app.PPMS_SR830_KEYS:
+            panel.ppms_instrument_controllers[key] = Mock(connected=True)
+
+        def sent():
+            calls = [call.args for call in panel._rte_set_harmonic.call_args_list]
+            panel._rte_set_harmonic.reset_mock()
+            return calls
+        panel.rte_set_measurement("Switch-OOP")
+        self.assertEqual(sent(), [("830_a", 1)])
+        panel.rte_set_measurement("PHE")                          # the 1st harmonic too: nothing to send
+        self.assertEqual(sent(), [])
+        panel.ppms_transport_harmonic_b_var.set("3")
+        panel.ppms_transport_harmonic_c_var.set("1")
+        panel.rte_set_measurement("SHHV")
+        self.assertEqual(sent(), [("830_a", 2), ("830_b", 2), ("830_c", 3)])
+        self.assertFalse(panel.ppms_environment_busy)
+        panel.ppms_instrument_controllers["830_b"].connected = False
+        panel.rte_set_measurement("PHE")
+        self.assertEqual(sent(), [("830_a", 1), ("830_c", 1)])
+        # While the page is busy nothing is sent (a tab change is refused then anyway).
+        panel.ppms_environment_busy = True
+        panel._rte_apply_tab_harmonics(["830_a"], False)
+        self.assertEqual(sent(), [])
+
+    def test_a_cleared_loops_box_does_not_stop_the_tab_change(self):
+        """Loops is a whole number: an empty box cannot be read.  The tab
+        still changes, and the tab that was left comes back with its
+        start-up Loops."""
+        panel = self.page()
+        loops = panel.ppms_field_scan_loop_var
+        with patch.object(loops, "get", side_effect=app.tk.TclError('expected integer but got ""')):
+            self.assertTrue(panel.rte_set_measurement("PHE"))
+            self.assertEqual(panel.rte_measurement, "PHE")
+        self.assertEqual(str(loops.get()), "1")
+        loops.set(4)
+        self.assertTrue(panel.rte_set_measurement("SHHV"))
+        self.assertEqual(str(loops.get()), "1")
+        self.assertTrue(panel.rte_set_measurement("PHE"))
+        self.assertEqual(str(loops.get()), "4")
 
     def test_a_running_scan_or_a_busy_page_keeps_the_measurement(self):
         for flag in ("ppms_field_scan_running", "ppms_environment_busy", "rte_stage_prompt_open", "rte_closed"):
@@ -192,7 +347,7 @@ class ThePage(unittest.TestCase):
         Acquire s 10, Cycles 1, Pulses 1.  Figure of the table later that day ("switching default use this
         settings."): 600 G / 0 mA, 100 G / -17 mA, 100 G / 17 mA, -600 G / 0 mA at the same angles, 1000 us each.
         The other tabs show the table's own start-up states, a typed cell
-        stays, and the tab's Switch-loop values are as they were."""
+        is its tab's, and the tab's Switch-loop values are as they were."""
         figure = [["-360", "600", "0", "1000"], ["-270", "100", "-17", "1000"], ["-270", "100", "17", "1000"], ["-360", "-600", "0", "1000"]]
         own = [list(row) for row in app.SWITCH_DEFAULT_STATES]
         panel = self.page()
@@ -218,11 +373,11 @@ class ThePage(unittest.TestCase):
         self.assertEqual(table(), own)
         panel.rte_set_measurement("Switch-OOP")
         self.assertEqual((panel.ppms_simple_mode.get(), table()), ("Switch", figure))
-        # A typed cell stays in every tab; the cells beside it still follow.
+        # A typed cell is the tab's (since 2026-12-01): Switch-IP shows its own table, Switch-OOP the typed cells again.
         panel.rte_state_vars[1][1].set("350")
         panel.rte_state_vars[2][3].set("80")
         panel.rte_set_measurement("Switch-IP")
-        self.assertEqual(table(), [["0", "500", "20", "30"], ["0", "350", "-20", "30"], ["90", "500", "20", "80"], ["90", "500", "-20", "30"]])
+        self.assertEqual(table(), [[*row[:3], "30"] for row in own])
         panel.rte_set_measurement("Switch-OOP")
         self.assertEqual(table(), [figure[0], ["-270", "350", "-17", "1000"], ["-270", "100", "17", "80"], figure[3]])
         # Switch-loop in this tab keeps the figure of the morning.
@@ -348,13 +503,13 @@ class ThePage(unittest.TestCase):
         panel.rte_set_measurement("Switch-OOP")
         self.assertEqual((panel.ppms_transport_current_var.get(), panel.ppms_transport_harmonic_a_var.get()), ("0.5", "1"))
 
-    def test_the_read_current_is_each_tabs_own_and_a_typed_harmonic_stays(self):
+    def test_the_read_current_and_the_harmonic_are_each_tabs_own(self):
         """User, 2026-11-29: "SHHV use the different default current as 1.5mA
         pls. when I switch from PHE to SHHV, it should change
         correspondingly."  The read current is the tab's: its start-up value,
         or what its box held when the tab was left.  A current typed in one
-        tab does not come along to the next (until then it did, as a typed
-        Acquire s does).  The harmonic keeps the typed-value rule."""
+        tab does not come along to the next (until then it did).  Since
+        2026-12-01 the harmonic, like every box, is the tab's too."""
         panel = self.page()
         panel.rte_set_measurement("PHE")
         self.assertEqual(panel.ppms_transport_current_var.get(), "0.5")
@@ -373,31 +528,13 @@ class ThePage(unittest.TestCase):
         for name, current in (("NLH", "1.5"), ("AHE", "0.5"), ("Switch-OOP", "0.5"), ("Switch-IP", "0.5"), ("SHHV", "2"), ("PHE", "0.8")):
             panel.rte_set_measurement(name)
             self.assertEqual(panel.ppms_transport_current_var.get(), current, name)
-        # Nothing is sent to the 6221 by a tab change: the box only.
-        self.assertEqual(panel.__dict__.get("rte_measurement_currents", {}).get("SHHV"), "2")
-        # The harmonic: a typed one stays, as before.
+        # The harmonic: a typed one is the tab's.
         panel = self.page()
         panel.ppms_transport_harmonic_a_var.set("3")
         panel.rte_set_measurement("Switch-OOP")
-        self.assertEqual(panel.ppms_transport_harmonic_a_var.get(), "3")
+        self.assertEqual(panel.ppms_transport_harmonic_a_var.get(), "1")
         panel.rte_set_measurement("SHHV")
         self.assertEqual(panel.ppms_transport_harmonic_a_var.get(), "3")
-
-    def test_a_connected_sr830_is_set_to_the_harmonic_the_box_shows(self):
-        """The harmonic box changes as choosing in it does, so a connected
-        SR830-1 gets the harmonic the page shows."""
-        panel = self.page()
-        asked = []
-        panel._ppms_apply_selected_harmonic = asked.append
-        panel.rte_set_measurement("Switch-OOP")
-        self.assertEqual(asked, ["830_a"])
-        # PHE is on the 1st harmonic too: nothing to send.
-        panel.rte_set_measurement("PHE")
-        self.assertEqual(asked, ["830_a"])
-        panel.rte_set_measurement("SHHV")
-        self.assertEqual(asked, ["830_a", "830_a"])
-        panel.rte_set_measurement("NLH")
-        self.assertEqual(asked, ["830_a", "830_a"])
 
     def test_the_switch_ip_tab_is_switch_oop_with_14_ma_30_us_and_the_2nd_harmonic(self):
         """User, 2026-11-27: "add a Switch-IP module which use 14mA to -14mA
@@ -444,21 +581,31 @@ class ThePage(unittest.TestCase):
         self.assertEqual((panel.rte_pulse_width_us.get(), panel.ppms_transport_harmonic_a_var.get(), panel.ppms_transport_current_var.get()),
                          ("1000", "2", "1.5"))
 
-    def test_a_typed_loop_or_pulse_width_stays_between_the_two_switch_tabs(self):
+    def test_a_typed_loop_and_pulse_width_are_each_switch_tabs_own(self):
+        """Until 2026-12-01 a typed loop or width stayed between the two
+        Switch tabs; now each keeps its own."""
         panel = self.page()
         self.loop_in_oop(panel)
+
+        def loop():
+            return (panel.ppms_simple_mode.get(), [v.get() for v in panel.ppms_simple_range], panel.rte_pulse_width_us.get())
         for variable, value in zip(panel.ppms_simple_range, ("18", "-18", "1")):
             variable.set(value)
         panel.rte_pulse_width_us.set("500")
         panel.rte_set_measurement("Switch-IP")
-        self.assertEqual(([v.get() for v in panel.ppms_simple_range], panel.rte_pulse_width_us.get()), (["18", "-18", "1"], "500"))
+        self.assertEqual(loop(), ("Switch-loop", ["14", "-14", "2"], "30"))
+        for variable, value in zip(panel.ppms_simple_range, ("10", "-10", "2")):
+            variable.set(value)
+        panel.rte_pulse_width_us.set("40")
         panel.rte_set_measurement("Switch-OOP")
-        self.assertEqual(([v.get() for v in panel.ppms_simple_range], panel.rte_pulse_width_us.get()), (["18", "-18", "1"], "500"))
+        self.assertEqual(loop(), ("Switch-loop", ["18", "-18", "1"], "500"))
+        panel.rte_set_measurement("Switch-IP")
+        self.assertEqual(loop(), ("Switch-loop", ["10", "-10", "2"], "40"))
 
     def test_the_states_pulse_widths_follow_the_tab_as_the_pulse_us_box_does(self):
         """The table's own states start with 1000 us; on Switch-IP, whose pulses are 30 us (user, 2026-11-27), a
-        1000 us pulse would be 33 times the one expected, so their widths follow the tab while they still hold
-        what the program put there.  A typed width, and a row not typed yet, stay."""
+        1000 us pulse would be 33 times the one expected, so the table of that tab starts with 30 us.  A width
+        typed in a tab is that tab's (since 2026-12-01), and a row not typed yet stays empty."""
         panel = self.page()
         self.assertEqual({row[3] for row in app.SWITCH_DEFAULT_STATES}, {f"{app.SWITCH_DEFAULT_PULSE_WIDTH_US:g}"})
 
@@ -467,11 +614,11 @@ class ThePage(unittest.TestCase):
         self.assertEqual(widths(), ["1000"] * 4 + [""])
         panel.rte_state_vars[1][3].set("200")
         panel.rte_set_measurement("Switch-IP")
-        self.assertEqual(widths(), ["30", "200", "30", "30", ""])
+        self.assertEqual(widths(), ["30", "30", "30", "30", ""])
         panel.rte_set_measurement("SHHV")
         self.assertEqual(widths(), ["1000", "200", "1000", "1000", ""])
         panel.rte_set_measurement("Switch-OOP")
-        self.assertEqual(widths(), ["1000", "200", "1000", "1000", ""])
+        self.assertEqual(widths(), ["1000", "1000", "1000", "1000", ""])
         self.assertEqual({row[3] for row in app.RTE_MEASUREMENT_START["Switch-OOP"]["states"]}, {"1000"})
 
     def test_settle_acquire_and_the_field_follow_between_the_two_switch_tabs(self):
@@ -500,18 +647,21 @@ class ThePage(unittest.TestCase):
         panel.rte_set_measurement("AHE")
         self.assertEqual(three()[:2], ("0.5", "2"))
 
-    def test_typed_times_and_a_typed_field_stay_between_the_two_switch_tabs(self):
+    def test_typed_times_and_a_typed_field_are_each_switch_tabs_own(self):
+        """Until 2026-12-01 they stayed between the two Switch tabs."""
         panel = self.page()
         self.loop_in_oop(panel)
         panel.ppms_field_scan_stable_var.set("15")
         panel.ppms_acquisition_time_var.set("20")
         panel.rte_outer_ranges["Switch-loop"][0].set("350")
-        for name in ("Switch-IP", "Switch-OOP", "SHHV", "Switch-OOP"):
+        for name, expected in (("Switch-IP", ("30", "30", "200")), ("Switch-OOP", ("15", "20", "350")), ("SHHV", None), ("Switch-OOP", ("15", "20", "350")),
+                               ("Switch-IP", ("30", "30", "200"))):
             panel.rte_set_measurement(name)
-            if name.startswith("Switch"):
-                self.assertEqual(panel.ppms_simple_mode.get(), "Switch-loop")
-                self.assertEqual((panel.ppms_field_scan_stable_var.get(), panel.ppms_acquisition_time_var.get()), ("15", "20"), name)
-            self.assertEqual(panel.rte_outer_ranges["Switch-loop"][0].get(), "350", name)
+            if expected is None:
+                self.assertEqual(panel.rte_outer_ranges["Switch-loop"][0].get(), "200", name)
+                continue
+            self.assertEqual(panel.ppms_simple_mode.get(), "Switch-loop")
+            self.assertEqual((panel.ppms_field_scan_stable_var.get(), panel.ppms_acquisition_time_var.get(), panel.rte_outer_ranges["Switch-loop"][0].get()), expected, name)
 
     def test_the_other_switch_scans_keep_their_own_values(self):
         panel = self.page()
@@ -551,7 +701,10 @@ class SavedWithTheScan(ete.EndToEnd):
         scan again (the move puts PHE's first scan in the list)."""
         h = self.make()
         panel = h.panel
+        # The harness set its lock-in and times on SHHV; PHE opens with its own (2026-12-01), so they are put there too.
+        ready = panel._rte_tab_snapshot()
         self.assertTrue(panel.rte_set_measurement("PHE"))
+        panel._rte_tab_restore(ready)
         panel.ppms_simple_mode.set("Angle")
         panel._rte_mode_changed()
         for variable, value in zip(panel.ppms_simple_range, ("0", "10", "10")):

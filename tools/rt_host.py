@@ -82,6 +82,7 @@ SOURCE_REPLACE = (
          "RTE_TAB_TITLE = 'SHHV & Switch'\n"
          'RTE_MEASUREMENTS = {}\n'
          'RTE_MEASUREMENT_START = {}\n'
+         'RTE_TAB_BOXES = RTE_TAB_BOX_GROUPS = RTE_TAB_SHOWN = ()\n'
          "RTE_DEFAULT_MEASUREMENT = ''\n"
          'RTE_SCAN_BOX_FIRST = False\n'
          "RTE_PLOT_TITLE_TAIL = 'X, Y, phase vs measured field / excitation current / sample angle / pulse current'\n"
@@ -147,6 +148,36 @@ SOURCE_REPLACE = (
          '    def rte_measurement_busy(self) -> bool:\n'
          '        state = self.__dict__\n'
          "        return bool(state.get('ppms_environment_busy') or state.get('ppms_field_scan_running') or state.get('rte_closed') or state.get('rte_stage_prompt_open'))\n"
+         '    def _rte_tab_boxes(self):\n'
+         '        state, boxes = self.__dict__, {name: self.__dict__[name] for name in RTE_TAB_BOXES if self.__dict__.get(name) is not None}\n'
+         '        for name in RTE_TAB_BOX_GROUPS:\n'
+         '            group = state.get(name) or ()\n'
+         '            for key, part in (group.items() if isinstance(group, dict) else enumerate(group)):\n'
+         '                for index, variable in enumerate(part if isinstance(part, (list, tuple)) else (part,)):\n'
+         "                    boxes[f'{name}/{key}/{index}'] = variable\n"
+         '        return boxes\n'
+         '    def _rte_tab_values(self):\n'
+         "        values, start = {}, (self.__dict__.get('rte_tab_start') or ({},))[0]\n"
+         '        for key, variable in self._rte_tab_boxes().items():\n'
+         '            try:\n'
+         '                values[key] = variable.get()\n'
+         '            except (tk.TclError, ValueError):\n'
+         '                if key in start:\n'
+         '                    values[key] = start[key]\n'
+         '        return values\n'
+         '    def _rte_tab_snapshot(self):\n'
+         '        state = self.__dict__\n'
+         '        return self._rte_tab_values(), {name: dict(state[name]) if isinstance(state[name], dict) else state[name] for name in RTE_TAB_SHOWN if name in state}\n'
+         '    def _rte_tab_restore(self, snapshot):\n'
+         '        values, shown = snapshot\n'
+         '        for key, variable in self._rte_tab_boxes().items():\n'
+         '            if key in values:\n'
+         '                variable.set(values[key])\n'
+         '        for name in RTE_TAB_SHOWN:\n'
+         '            if name in shown:\n'
+         '                self.__dict__[name] = dict(shown[name]) if isinstance(shown[name], dict) else shown[name]\n'
+         '            else:\n'
+         '                self.__dict__.pop(name, None)\n'
          '    def rte_set_measurement(self, name) -> bool:\n'
          '        scans = RTE_MEASUREMENTS.get(name)\n'
          '        if not scans:\n'
@@ -157,56 +188,63 @@ SOURCE_REPLACE = (
          '            return True\n'
          '        if was is not None and self.rte_measurement_busy():\n'
          '            return False\n'
-         "        kept = state.setdefault('rte_measurement_scans', {})\n"
+         "        kept, before = state.setdefault('rte_measurement_boxes', {}), {}\n"
          '        if was is not None:\n'
-         '            kept[was] = self.ppms_simple_mode.get()\n'
-         "            if state.get('ppms_transport_current_var') is not None:\n"
-         "                state.setdefault('rte_measurement_currents', {})[was] = str(self.ppms_transport_current_var.get()).strip()\n"
-         "            if (state.get('rte_outer_ranges') or {}).get('Angle+Field'):\n"
-         "                state.setdefault('rte_measurement_fields', {})[was] = str(self.rte_outer_ranges['Angle+Field'][0].get()).strip()\n"
+         '            kept[was] = (self.ppms_simple_mode.get(), self._rte_tab_snapshot())\n'
+         '            before = {key: str(value) for key, value in kept[was][1][0].items()}\n'
          '        self.rte_measurement = name\n'
          "        combo = state.get('rte_scan_mode_combo')\n"
          '        if combo is not None:\n'
          '            combo.configure(values=scans)\n'
          '        start = RTE_MEASUREMENT_START.get(name, {})\n'
-         "        scan = kept.get(name) if kept.get(name) in scans else start.get('scan') if start.get('scan') in scans else scans[0]\n"
-         '        if scan != self.ppms_simple_mode.get():\n'
-         '            self.ppms_simple_mode.set(scan)\n'
-         '            self._rte_mode_changed()\n'
+         '        scan, own = kept.get(name) or (None, None)\n'
+         '        if scan not in scans:\n'
+         "            scan, own = start.get('scan') if start.get('scan') in scans else scans[0], None\n"
+         '            if was is not None:\n'
+         "                self._rte_tab_restore(state['rte_tab_start'])\n"
+         '        self.ppms_simple_mode.set(scan)\n'
+         '        self._rte_mode_changed()\n'
+         '        if own is None:\n'
+         '            self._rte_show_measurement_start(start)\n'
          '        else:\n'
-         '            if scan == SWITCH_LOOP_SCAN_MODE:\n'
-         "                old, new = (tuple(RTE_MEASUREMENT_START.get(n, {}).get('ranges', {}).get(scan) or SWITCH_LOOP_DEFAULT_RANGE) for n in (was, name))\n"
-         '                if old != new and tuple(str(v.get()).strip() for v in self.ppms_simple_range) == old:\n'
-         '                    for variable, value in zip(self.ppms_simple_range, new):\n'
-         '                        variable.set(value)\n'
-         '            self._rte_follow_scan_times(scan)\n'
+         '            self._rte_tab_restore(own)\n'
+         '            self._rte_show_state_rows()\n'
          "        frame = state.get('ppms_plot_frame')\n"
          '        if frame is not None:\n'
          "            frame.configure(text=f'{name}: {RTE_PLOT_TITLE_TAIL}')\n"
-         '        self._rte_show_measurement_start(start)\n'
+         '        if was is None:\n'
+         '            self.rte_tab_start = self._rte_tab_snapshot()\n'
+         '            return True\n'
+         '        now = {key: str(value) for key, value in self._rte_tab_values().items()}\n'
+         '        altered = [key for key in PPMS_SR830_KEYS if now.get(PPMS_SR830_HARMONIC_ATTRS[key]) != before.get(PPMS_SR830_HARMONIC_ATTRS[key])]\n'
+         "        zurich = now.get('zurich_harmonic') != before.get('zurich_harmonic')\n"
+         "        if altered or zurich or any(now[key] != before.get(key) for key in now if key.startswith('ppms_lockin_selection/')):\n"
+         '            self._rte_apply_tab_harmonics(altered, zurich)\n'
          '        return True\n'
+         '    def _rte_apply_tab_harmonics(self, keys, zurich):\n'
+         '        self._refresh_ppms2_plot_layout()\n'
+         '        if zurich:\n'
+         '            self._apply_ppms2_zurich_harmonic()\n'
+         '        if self.ppms_environment_busy or self.ppms_field_scan_running:\n'
+         '            return\n'
+         '        jobs = [(key, self._rte_harmonic_orders(key)[0]) for key in keys if self.ppms_instrument_controllers[key].connected]\n'
+         '        if jobs:\n'
+         '            self.ppms_field_scan_stop_event.clear()\n'
+         '            self._rte_submit(lambda: [self._rte_set_harmonic(key, harmonic) for key, harmonic in jobs])\n'
          '    def _rte_show_measurement_start(self, start):\n'
          '        state = self.__dict__\n'
          "        shown = state.setdefault('rte_measurement_shown', {})\n"
          "        fields = (state.get('rte_outer_ranges') or {}).get('Angle+Field') or [None]\n"
          "        loop_fields = (state.get('rte_outer_ranges') or {}).get(SWITCH_LOOP_SCAN_MODE) or [None]\n"
-         "        current = state.get('ppms_transport_current_var')\n"
-         '        if current is not None:\n'
-         "            own = str(state.get('rte_measurement_currents', {}).get(state.get('rte_measurement'), start.get('current_ma', f'{RTE_TRANSPORT_CURRENT_RMS_MA:g}')))\n"
-         '            if str(current.get()).strip() != own:\n'
-         '                current.set(own)\n'
-         '        if fields[0] is not None:\n'
-         "            own = str(state.get('rte_measurement_fields', {}).get(state.get('rte_measurement'), start.get('angle_field_g', RTE_OUTER_ROWS['Angle+Field']['defaults'][0])))\n"
-         '            if str(fields[0].get()).strip() != own:\n'
-         '                fields[0].set(own)\n'
+         "        for variable, own in ((state.get('ppms_transport_current_var'), start.get('current_ma', f'{RTE_TRANSPORT_CURRENT_RMS_MA:g}')), (fields[0], start.get('angle_field_g', RTE_OUTER_ROWS['Angle+Field']['defaults'][0]))):\n"
+         '            if variable is not None and str(variable.get()).strip() != str(own):\n'
+         '                variable.set(str(own))\n'
          "        for key, variable, base in (('harmonic_a', state.get('ppms_transport_harmonic_a_var'), '2'), ('pulse_width_us', state.get('rte_pulse_width_us'), f'{SWITCH_DEFAULT_PULSE_WIDTH_US:g}'), ('loop_field_g', loop_fields[0], RTE_OUTER_ROWS[SWITCH_LOOP_SCAN_MODE]['defaults'][0])):\n"
          '            new, was = str(start.get(key, base)), shown.get(key, base)\n'
          '            if variable is None or new == was or str(variable.get()).strip() != was:\n'
          '                continue\n'
          '            variable.set(new)\n'
          '            shown[key] = new\n'
-         "            if key == 'harmonic_a':\n"
-         "                self._ppms_apply_selected_harmonic('830_a')\n"
          "        own, cells = start.get('states') or (), [('states_count', state.get('rte_states_count'), str(len(SWITCH_DEFAULT_STATES)), str(len(start.get('states') or SWITCH_DEFAULT_STATES)))]\n"
          "        for index, variables in enumerate(state.get('rte_state_vars') or ()):\n"
          "            base = SWITCH_DEFAULT_STATES[index] if index < len(SWITCH_DEFAULT_STATES) else ('',) * len(variables)\n"
@@ -757,13 +795,39 @@ RTE_SCAN_BOX_FIRST = True
 # Acquire s 2 on Angle+Field (acquire_s: what a scan's Acquire s shows in this tab); Angle+Current keeps 5 s.
 # The read current is each tab's own since 2026-11-29 (user: "SHHV use the different default current as 1.5mA pls.
 # when I switch from PHE to SHHV, it should change correspondingly."): a tab shows its start-up current (current_ma,
-# 1.5 mA where a tab names none: SHHV, NLH) or what its box held when the tab was left (rte_measurement_currents), so
+# 1.5 mA where a tab names none: SHHV, NLH) or what its box held when the tab was left, so
 # a current typed in PHE does not come along to SHHV, and is there again back in PHE.  The other boxes keep the
 # typed-value rule above.
-# So is the Angle+Field scan's Outer field G list since 2026-12-01 (user's figure of a list typed in one tab: "do not
-# use the same outer field sequence for PHE and SHHV module pls. usually I need to use the different one."): a tab
-# shows its start-up list (angle_field_g; SHHV the list 200 to 1000 G) or what the box held when the tab was left
-# (rte_measurement_fields).  The Angle+Current scan's outer current boxes are still one set for both tabs.
+# So was the Angle+Field scan's Outer field G list on 2026-12-01 (user's figure of a list typed in one tab: "do not
+# use the same outer field sequence for PHE and SHHV module pls. usually I need to use the different one.").
+# Later that day every box became the tab's own (user: "make the all boxes in the RT program separate too pls"), which
+# replaces the typed-value rule between tabs: a tab opens with its start-up values the first time, whatever was typed
+# in another tab, and comes back with what its boxes held when it was left (rte_measurement_boxes: the scan it was
+# on and a copy of the boxes below).  The start-up values of a tab are the page's (the copy taken when the program
+# has opened on RTE_DEFAULT_MEASUREMENT, rte_tab_start) with that tab's RTE_MEASUREMENT_START on top, so a tab shows
+# what a newly started program shows on it.  Inside a tab the rule is unchanged: choosing a scan puts its range back,
+# and Settle s / Acquire s follow the scan only while they hold what the program put there.
+# The tab's boxes are those of the Scan box and the measurement values of the Settings box: range, Loops / Cycles,
+# Settle s, Acquire s, Round trip, the pulse lists, the Avtech width and count, every scan's outer boxes, the states
+# table, 6221 mA RMS, Frequency Hz, Pulse mA / us / Pulses, the four harmonics and the four Measure ticks.
+# Not a tab's (one for the program, as before): the instrument rows and addresses (with the Zurich's reference and
+# TC), the supply choice, Set field, Magnet current A, Voltage limit V / Rate A/s, Compliance V and Stage.  They
+# belong to the magnet, the stage and the sample, and a limit typed to protect the magnet or the sample must not go
+# back to its start-up value (100 V of compliance) in the next tab.  Nor are the safety tick and the file name and
+# folder a tab's (a typed name is kept in every tab: test_a_typed_file_name_is_kept_in_every_measurement).
+# A box that cannot be read when its tab is left (Loops cleared: it is a whole number) comes back with its start-up
+# value; the tab change itself must not fail on it.
+# A harmonic box that a tab change alters is applied as choosing in it is (SR830-1 was already; now SR830-2, -3 and
+# the Zurich too, when the tabs hold different harmonics): the SR830s in one job (_rte_apply_tab_harmonics), since
+# the page is busy from the first write on and a second job would be refused.  Nothing else is sent to an
+# instrument by a tab change.
+RTE_TAB_BOXES = ("ppms_field_scan_loop_var", "ppms_field_scan_stable_var", "ppms_acquisition_time_var", "rte_round_trip", "rte_switch_pulses_var",
+                 "rte_switch2_pulses_var", "rte_avtech_width_ns", "rte_avtech_count", "rte_states_count", "ppms_transport_current_var",
+                 "ppms_transport_frequency_var", "rte_pulse_current_ma", "rte_pulse_width_us", "rte_pulse_count",
+                 "ppms_transport_harmonic_a_var", "ppms_transport_harmonic_b_var", "ppms_transport_harmonic_c_var", "zurich_harmonic")
+RTE_TAB_BOX_GROUPS = ("ppms_simple_range", "rte_outer_ranges", "rte_state_vars", "ppms_lockin_selection")
+# What the program put in a box, which the rules inside a tab compare with: kept and brought back with the boxes.
+RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_settle_default_shown")
 # Figure with the Settings box, 2026-11-29 ("default use these settings for PHE in RT"): read current 0.5 mA RMS (was
 # 1.5); the rest of the figure was the tab's already, and the safety tick is the user's to make.
 # Switch-IP (user, 2026-11-27: "add a Switch-IP module which use 14mA to -14mA step 2mA as default and SR830-1

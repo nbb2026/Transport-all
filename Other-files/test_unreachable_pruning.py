@@ -40,7 +40,9 @@ KNOWN_LOOKUPS = {
     ("RTEPanel.safe_close_ppms", "name"),                                            # a tuple of literals, set to None
 }
 # Functions that read self.__dict__[name] with a name that is not a literal (plain values, never methods).
-KNOWN_DICT_LOOKUPS = set()
+# The page's own boxes and "what the program put there" values, by the names in RTE_TAB_BOXES / RTE_TAB_SHOWN: values of
+# the instance, never a method (test_rt_measurements checks that every listed box is on the page).
+KNOWN_DICT_LOOKUPS = {"_rte_tab_boxes", "_rte_tab_restore"}
 # ----------------------------------------------------------------------------------------------------------
 
 

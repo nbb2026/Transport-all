@@ -1877,6 +1877,12 @@ RTE_MEASUREMENT_START = {
                        states=(("-360", "600", "0", "1000"), ("-270", "100", "-17", "1000"), ("-270", "100", "17", "1000"), ("-360", "-600", "0", "1000"))),
     "Switch-IP": dict(scan="Switch-loop", current_ma="0.5", harmonic_a="2", ranges={"Switch-loop": ("14", "-14", "2")}, pulse_width_us="30"),
 }
+RTE_TAB_BOXES = ("ppms_field_scan_loop_var", "ppms_field_scan_stable_var", "ppms_acquisition_time_var", "rte_round_trip", "rte_switch_pulses_var",
+                 "rte_switch2_pulses_var", "rte_avtech_width_ns", "rte_avtech_count", "rte_states_count", "ppms_transport_current_var",
+                 "ppms_transport_frequency_var", "rte_pulse_current_ma", "rte_pulse_width_us", "rte_pulse_count",
+                 "ppms_transport_harmonic_a_var", "ppms_transport_harmonic_b_var", "ppms_transport_harmonic_c_var", "zurich_harmonic")
+RTE_TAB_BOX_GROUPS = ("ppms_simple_range", "rte_outer_ranges", "rte_state_vars", "ppms_lockin_selection")
+RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_settle_default_shown")
 RTE_DEFAULT_MEASUREMENT = "SHHV"
 RTE_SCAN_BOX_FIRST = True
 RTE_PLOT_TITLE_TAIL = 'X, Y, phase vs measured field / excitation current / sample angle / pulse current'
@@ -9630,6 +9636,36 @@ class RTEPanel(PPMSPanel):
     def rte_measurement_busy(self) -> bool:
         state = self.__dict__
         return bool(state.get('ppms_environment_busy') or state.get('ppms_field_scan_running') or state.get('rte_closed') or state.get('rte_stage_prompt_open'))
+    def _rte_tab_boxes(self):
+        state, boxes = self.__dict__, {name: self.__dict__[name] for name in RTE_TAB_BOXES if self.__dict__.get(name) is not None}
+        for name in RTE_TAB_BOX_GROUPS:
+            group = state.get(name) or ()
+            for key, part in (group.items() if isinstance(group, dict) else enumerate(group)):
+                for index, variable in enumerate(part if isinstance(part, (list, tuple)) else (part,)):
+                    boxes[f'{name}/{key}/{index}'] = variable
+        return boxes
+    def _rte_tab_values(self):
+        values, start = {}, (self.__dict__.get('rte_tab_start') or ({},))[0]
+        for key, variable in self._rte_tab_boxes().items():
+            try:
+                values[key] = variable.get()
+            except (tk.TclError, ValueError):
+                if key in start:
+                    values[key] = start[key]
+        return values
+    def _rte_tab_snapshot(self):
+        state = self.__dict__
+        return self._rte_tab_values(), {name: dict(state[name]) if isinstance(state[name], dict) else state[name] for name in RTE_TAB_SHOWN if name in state}
+    def _rte_tab_restore(self, snapshot):
+        values, shown = snapshot
+        for key, variable in self._rte_tab_boxes().items():
+            if key in values:
+                variable.set(values[key])
+        for name in RTE_TAB_SHOWN:
+            if name in shown:
+                self.__dict__[name] = dict(shown[name]) if isinstance(shown[name], dict) else shown[name]
+            else:
+                self.__dict__.pop(name, None)
     def rte_set_measurement(self, name) -> bool:
         scans = RTE_MEASUREMENTS.get(name)
         if not scans:
@@ -9640,56 +9676,63 @@ class RTEPanel(PPMSPanel):
             return True
         if was is not None and self.rte_measurement_busy():
             return False
-        kept = state.setdefault('rte_measurement_scans', {})
+        kept, before = state.setdefault('rte_measurement_boxes', {}), {}
         if was is not None:
-            kept[was] = self.ppms_simple_mode.get()
-            if state.get('ppms_transport_current_var') is not None:
-                state.setdefault('rte_measurement_currents', {})[was] = str(self.ppms_transport_current_var.get()).strip()
-            if (state.get('rte_outer_ranges') or {}).get('Angle+Field'):
-                state.setdefault('rte_measurement_fields', {})[was] = str(self.rte_outer_ranges['Angle+Field'][0].get()).strip()
+            kept[was] = (self.ppms_simple_mode.get(), self._rte_tab_snapshot())
+            before = {key: str(value) for key, value in kept[was][1][0].items()}
         self.rte_measurement = name
         combo = state.get('rte_scan_mode_combo')
         if combo is not None:
             combo.configure(values=scans)
         start = RTE_MEASUREMENT_START.get(name, {})
-        scan = kept.get(name) if kept.get(name) in scans else start.get('scan') if start.get('scan') in scans else scans[0]
-        if scan != self.ppms_simple_mode.get():
-            self.ppms_simple_mode.set(scan)
-            self._rte_mode_changed()
+        scan, own = kept.get(name) or (None, None)
+        if scan not in scans:
+            scan, own = start.get('scan') if start.get('scan') in scans else scans[0], None
+            if was is not None:
+                self._rte_tab_restore(state['rte_tab_start'])
+        self.ppms_simple_mode.set(scan)
+        self._rte_mode_changed()
+        if own is None:
+            self._rte_show_measurement_start(start)
         else:
-            if scan == SWITCH_LOOP_SCAN_MODE:
-                old, new = (tuple(RTE_MEASUREMENT_START.get(n, {}).get('ranges', {}).get(scan) or SWITCH_LOOP_DEFAULT_RANGE) for n in (was, name))
-                if old != new and tuple(str(v.get()).strip() for v in self.ppms_simple_range) == old:
-                    for variable, value in zip(self.ppms_simple_range, new):
-                        variable.set(value)
-            self._rte_follow_scan_times(scan)
+            self._rte_tab_restore(own)
+            self._rte_show_state_rows()
         frame = state.get('ppms_plot_frame')
         if frame is not None:
             frame.configure(text=f'{name}: {RTE_PLOT_TITLE_TAIL}')
-        self._rte_show_measurement_start(start)
+        if was is None:
+            self.rte_tab_start = self._rte_tab_snapshot()
+            return True
+        now = {key: str(value) for key, value in self._rte_tab_values().items()}
+        altered = [key for key in PPMS_SR830_KEYS if now.get(PPMS_SR830_HARMONIC_ATTRS[key]) != before.get(PPMS_SR830_HARMONIC_ATTRS[key])]
+        zurich = now.get('zurich_harmonic') != before.get('zurich_harmonic')
+        if altered or zurich or any(now[key] != before.get(key) for key in now if key.startswith('ppms_lockin_selection/')):
+            self._rte_apply_tab_harmonics(altered, zurich)
         return True
+    def _rte_apply_tab_harmonics(self, keys, zurich):
+        self._refresh_ppms2_plot_layout()
+        if zurich:
+            self._apply_ppms2_zurich_harmonic()
+        if self.ppms_environment_busy or self.ppms_field_scan_running:
+            return
+        jobs = [(key, self._rte_harmonic_orders(key)[0]) for key in keys if self.ppms_instrument_controllers[key].connected]
+        if jobs:
+            self.ppms_field_scan_stop_event.clear()
+            self._rte_submit(lambda: [self._rte_set_harmonic(key, harmonic) for key, harmonic in jobs])
     def _rte_show_measurement_start(self, start):
         state = self.__dict__
         shown = state.setdefault('rte_measurement_shown', {})
         fields = (state.get('rte_outer_ranges') or {}).get('Angle+Field') or [None]
         loop_fields = (state.get('rte_outer_ranges') or {}).get(SWITCH_LOOP_SCAN_MODE) or [None]
-        current = state.get('ppms_transport_current_var')
-        if current is not None:
-            own = str(state.get('rte_measurement_currents', {}).get(state.get('rte_measurement'), start.get('current_ma', f'{RTE_TRANSPORT_CURRENT_RMS_MA:g}')))
-            if str(current.get()).strip() != own:
-                current.set(own)
-        if fields[0] is not None:
-            own = str(state.get('rte_measurement_fields', {}).get(state.get('rte_measurement'), start.get('angle_field_g', RTE_OUTER_ROWS['Angle+Field']['defaults'][0])))
-            if str(fields[0].get()).strip() != own:
-                fields[0].set(own)
+        for variable, own in ((state.get('ppms_transport_current_var'), start.get('current_ma', f'{RTE_TRANSPORT_CURRENT_RMS_MA:g}')), (fields[0], start.get('angle_field_g', RTE_OUTER_ROWS['Angle+Field']['defaults'][0]))):
+            if variable is not None and str(variable.get()).strip() != str(own):
+                variable.set(str(own))
         for key, variable, base in (('harmonic_a', state.get('ppms_transport_harmonic_a_var'), '2'), ('pulse_width_us', state.get('rte_pulse_width_us'), f'{SWITCH_DEFAULT_PULSE_WIDTH_US:g}'), ('loop_field_g', loop_fields[0], RTE_OUTER_ROWS[SWITCH_LOOP_SCAN_MODE]['defaults'][0])):
             new, was = str(start.get(key, base)), shown.get(key, base)
             if variable is None or new == was or str(variable.get()).strip() != was:
                 continue
             variable.set(new)
             shown[key] = new
-            if key == 'harmonic_a':
-                self._ppms_apply_selected_harmonic('830_a')
         own, cells = start.get('states') or (), [('states_count', state.get('rte_states_count'), str(len(SWITCH_DEFAULT_STATES)), str(len(start.get('states') or SWITCH_DEFAULT_STATES)))]
         for index, variables in enumerate(state.get('rte_state_vars') or ()):
             base = SWITCH_DEFAULT_STATES[index] if index < len(SWITCH_DEFAULT_STATES) else ('',) * len(variables)

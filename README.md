@@ -151,6 +151,15 @@ Switch-OOP and Switch-IP, is the user's too ("put the module between Switch-OOP 
     current on again, the settling (5 time constants and Settle s) and the
     read for Acquire s. So every state is read at 0 G, as MS-fourState reads,
     and the stage only turns at 0 G with the read current off.
+  - **Read field G** (beside States; since 2026-12-02, user: "the readback
+    zero field may not be the real zero field to my sample. can you add a
+    input to define my own zero field like -62G? so after you set each state
+    then return to -62G to read the state.", on Switch-OOP and Switch-IP):
+    the field every state is read at and the stage turns at, in place of the
+    0 G above. It starts at 0 and is each tab's own. It is found on the
+    LS475 like every other field of the scan, and a state written at that
+    field leaves the field alone. Rows have it in `outer_target_field_g`; the
+    run log's `pulse.read_field_g`.
   - **The read current**, its frequency, the compliance and the lock-ins are
     the Settings boxes', unchanged by a state.
   - **Angle °:** typed for every state, or left empty in every state. Empty

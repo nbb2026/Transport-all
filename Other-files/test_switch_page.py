@@ -354,7 +354,7 @@ class SwitchPageTests(unittest.TestCase):
             self.assertEqual([(w.grid_options["row"], w.grid_options["column"]) for w in panel.rte_cycles_widgets], [(2, 5), (2, 6)])
             self.assertEqual({w.grid_removed for w in (*panel.rte_loops_widgets, panel.rte_round_trip_check)}, {True})
             self.assertEqual((panel.rte_scan_units.get(), panel.rte_scan_note.get()),
-                             ("", "Switch: states x Cycles; read at 0 G"))
+                             ("", "States x Cycles; read at Read field G"))
             # "6221 write" and Pulses stay (the pulses of a write are every state's); the width is the state's.
             self.assertEqual([w.grid_removed for w in pulse_row], [False, True, True, False, False])
             self.assertEqual({w.grid_options["row"] for w in pulse_row}, {4})
@@ -537,10 +537,10 @@ class SwitchScanTests(SwitchScan):
                       "1: stage 0°, +100 G, -2 mA, 30 µs\n2: stage 90°, -50 G, +2 mA, 50 µs\n3: stage 90°, +0 G, +0 mA, 30 µs\n\n", question)
         self.assertIn("Each state: the read current off; the stage to the state's angle; the field to the state's; one write of "
                       "1 pulse(s) at the state's current and width", question)
-        self.assertIn("the field back to 0 G; then the read current on again, 0.5 mA RMS at 317.3 Hz", question)
+        self.assertIn("the field back to 0 G (Read field G); then the read current on again, 0.5 mA RMS at 317.3 Hz", question)
         self.assertIn("3 states x 2 cycle(s) x 1 harmonic pass(es) = 6 points.", question)
         self.assertIn("Largest pulse 2 mA (30 µs).", question)
-        self.assertIn("always at 0 G with the read current off. Can the wires follow?", question)
+        self.assertIn("always at 0 G (Read field G) with the read current off. Can the wires follow?", question)
         # One state: the stage at 0 G, the field, the pulse, 0 G again, the read current, the read.  A state
         # written at 0 G leaves the field where it is, and 0 mA sends no pulse.
         cycle = [("stage", "move", 0.0), ("field", 100.0), ("pulse", -2.0, 30.0), ("field", 0.0), ("read on",), ("lockins", "read"),
@@ -691,6 +691,40 @@ class SwitchScanTests(SwitchScan):
         self.assertEqual(sum(1 for line in lines if line[1] == "SR830 #8 X"), 18)
         self.assertEqual(sum(1 for line in lines if line[1] == "SR830 #8 mean X"), 6)
         self.assertEqual(lines[1][4], "#1 -2 mA")
+
+    def test_each_state_is_read_at_the_typed_read_field(self):
+        """User, 2026-12-02: "the readback zero field may not be the real zero
+        field to my sample. can you add a input to define my own zero field
+        like -62G? so after you set each state then return to -62G to read the
+        state." / "in the switch-OOP and IP".  A state written at the read
+        field leaves the field alone, as one at 0 G did."""
+        h = self.make_states([("", "-300", "0", "50"), ("", "-62", "10", "50")])
+        h.panel.rte_controllers["newmark"] = types.SimpleNamespace(connected=False, motion_may_run=False, label="Newmark stage")
+        h.panel.rte_states_read_field_g.set("-62")
+        self.start(h)
+        h.showerror.assert_not_called()
+        question = h.askyesno.call_args.args[1]
+        self.assertIn("the field back to -62 G (Read field G); then", question)
+        self.assertEqual(self.steps(h), [("field", -62.0), ("field", -300.0), ("pulse", 0.0, 50.0), ("field", -62.0), ("read on",), ("lockins", "first"),
+                                         ("pulse", 10.0, 50.0), ("read on",), ("lockins", "read")])
+        rows = self.rows(h)
+        self.assertEqual([float(r["outer_target_field_g"]) for r in rows], [-62.0, -62.0])
+        events = ete.RunLogTests.events(h)
+        (prepared,) = [e for e in events if e["event"] == "run_prepared"]
+        self.assertEqual(prepared["pulse"]["read_field_g"], -62.0)
+        self.assertEqual([(e["purpose"], e["target_field_g"]) for e in events if e["event"] == "field_programmed" and "purpose" in e],
+                         [("write", -300.0), ("read", -62.0)])
+
+    def test_a_read_field_that_cannot_be_used_starts_nothing(self):
+        for typed, said in (("abc", 'Read field G: "abc" is not a number'), ("nan", 'Read field G: "nan" is not a number'), ("", 'Read field G: "" is not a number')):
+            with self.subTest(typed=typed):
+                h = self.make_states([("", "100", "-2", "30")])
+                h.panel.rte_controllers["newmark"] = types.SimpleNamespace(connected=False, motion_may_run=False, label="Newmark stage")
+                h.panel.rte_states_read_field_g.set(typed)
+                self.start(h)
+                self.assertIn(said, str(h.showerror.call_args))
+                self.assertEqual(self.steps(h), [])
+                h.askyesno.assert_not_called()
 
     def test_states_without_angles_leave_the_stage_alone(self):
         """With every Angle box empty the scan is the Switch scan as it was for the stage: not moved, and

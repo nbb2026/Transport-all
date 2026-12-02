@@ -1880,7 +1880,7 @@ RTE_MEASUREMENT_START = {
     "Switch-IP": dict(scan="Switch-loop", current_ma="0.5", harmonic_a="2", ranges={"Switch-loop": ("14", "-14", "2")}, pulse_width_us="30"),
 }
 RTE_TAB_BOXES = ("ppms_field_scan_loop_var", "ppms_field_scan_stable_var", "ppms_acquisition_time_var", "rte_round_trip", "rte_switch_pulses_var",
-                 "rte_switch2_pulses_var", "rte_avtech_width_ns", "rte_avtech_count", "rte_states_count", "ppms_transport_current_var",
+                 "rte_switch2_pulses_var", "rte_avtech_width_ns", "rte_avtech_count", "rte_states_count", "rte_states_read_field_g", "ppms_transport_current_var",
                  "ppms_transport_frequency_var", "rte_pulse_current_ma", "rte_pulse_width_us", "rte_pulse_count",
                  "ppms_transport_harmonic_a_var", "ppms_transport_harmonic_b_var", "ppms_transport_harmonic_c_var", "zurich_harmonic")
 RTE_TAB_BOX_GROUPS = ("ppms_simple_range", "rte_outer_ranges", "rte_state_vars", "ppms_lockin_selection")
@@ -8787,7 +8787,7 @@ RTE_SCAN_NOTES = {
     'Angle+Current': 'Angle+Current: Stage °; outer: 6221 mA',
     'Field+Angle': 'Field+Angle: KEPCO A; outer: stage °',
     FIELD_CURRENT_SCAN_MODE: 'Field+Current: KEPCO A; outer: 6221 mA',
-    SWITCH_SCAN_MODE: 'Switch: states x Cycles; read at 0 G',
+    SWITCH_SCAN_MODE: 'States x Cycles; read at Read field G',
     SWITCH_LOOP_SCAN_MODE: 'Switch-loop: pulse mA; outer: field G',
     SWITCH2_SCAN_MODE: 'Switch2: Avtech pulse V; outer: field G',
 }
@@ -9786,6 +9786,12 @@ class RTEPanel(PPMSPanel):
         count = ttk.Entry(head, textvariable=self.rte_states_count, width=3)
         count.grid(row=0, column=1, padx=(3, 6))
         self.rte_edit_widgets.append((count, 'normal'))
+        self.rte_states_read_field_g = tk.StringVar(value=f'{SWITCH_STATE_READ_FIELD_G:g}')
+        ttk.Label(head, text='Read field G').grid(row=0, column=2, padx=(8, 0))
+        read = ttk.Entry(head, textvariable=self.rte_states_read_field_g, width=6)
+        read.grid(row=0, column=3, padx=(3, 6))
+        self.rte_edit_widgets.append((read, 'normal'))
+        self.rte_states_read_field_entry = read
         for column, title in enumerate(SWITCH_STATE_COLUMNS, 1):
             ttk.Label(frame, text=title).grid(row=0, column=column, padx=2)
         self.rte_state_rows = []
@@ -9876,9 +9882,24 @@ class RTEPanel(PPMSPanel):
             widget.grid_remove()
     def _rte_switch_states_typed(self):
         return rte_switch_states([[variable.get() for variable in row] for row in self.__dict__.get('rte_state_vars') or ()], self.rte_states_count.get())
+    def _rte_states_read_field(self):
+        variable = self.__dict__.get('rte_states_read_field_g')
+        text = str(variable.get()).strip() if variable is not None else f'{SWITCH_STATE_READ_FIELD_G:g}'
+        try:
+            value = float(text)
+        except ValueError:
+            raise ValueError(f'Read field G: "{text}" is not a number') from None
+        if not math.isfinite(value):
+            raise ValueError(f'Read field G: "{text}" is not a number')
+        return value
     def _rte_states_pulse_settings(self, settings):
         states = [dict(state) for state in self._rte_switch_states_typed()]
         supply, compliance_v, checked = self._rte_supply(), float(settings['compliance_v']), None
+        read_field_g = self._rte_states_read_field()
+        try:
+            self._field_setting_inputs(read_field_g, self.rte_field_tolerance.get(), supply)
+        except ValueError as error:
+            raise ValueError(f'Read field G: {error}') from None
         for state in states:
             try:
                 checked = Keithley6221Controller._validate(state['pulse_ma'] * 1e-3, state['width_s'], compliance_v, self.rte_pulse_count.get())
@@ -9886,12 +9907,12 @@ class RTEPanel(PPMSPanel):
             except ValueError as error:
                 raise ValueError(f"State {state['state']}: {error}") from None
             state['width_s'] = checked[1]
-        return dict(width_s=sum(state['width_s'] for state in states) / len(states), compliance_v=checked[2], count=checked[3], states=tuple(states))
+        return dict(width_s=sum(state['width_s'] for state in states) / len(states), compliance_v=checked[2], count=checked[3], states=tuple(states), read_field_g=read_field_g)
     def _rte_states_least_extra_s(self, pulse, plan, passes):
         states = pulse['states']
         repeats = len(plan) // len(states) * len(passes)
         angles = [state['angle_deg'] for state in states if state['angle_deg'] is not None] * repeats
-        fields = 2 * sum(state['field_g'] != SWITCH_STATE_READ_FIELD_G for state in states) * repeats
+        fields = 2 * sum(state['field_g'] != pulse['read_field_g'] for state in states) * repeats
         return sum(abs(b - a) for a, b in zip(angles, angles[1:])) / NEWMARK_SPEED_DEG_S + fields * STFMR_FIELD_SETTLE_REQUIRED_SAMPLES * RTE_FIELD_SETTLE_POLL_S
     @staticmethod
     def _rte_state_text(state):
@@ -9901,16 +9922,16 @@ class RTEPanel(PPMSPanel):
         states = pulse['states']
         return (f'; {len(states)} states x {len(plan) // len(states)} cycle(s), each write {pulse["count"]} pulse(s): '
                 + '; '.join(self._rte_state_text(state) for state in states)
-                + f'; each state read at {SWITCH_STATE_READ_FIELD_G:g} G (± {self.rte_scan_field_tolerance_g:g} G) with {settings["current_rms_ma"]:g} mA RMS')
+                + f'; each state read at {pulse["read_field_g"]:g} G (± {self.rte_scan_field_tolerance_g:g} G) with {settings["current_rms_ma"]:g} mA RMS')
     def _rte_states_run_settings(self, run_settings, pulse):
         states = [dict(state=state['state'], stage_angle_deg=state['angle_deg'], field_g=state['field_g'], pulse_current_ma=state['pulse_ma'], pulse_width_s=state['width_s']) for state in pulse['states']]
         run_settings['plan'] = dict(run_settings['plan'], typed='the states (pulse.states), in their order', unit='state')
-        run_settings['outer'] = dict(unit='G (LS475 target)', tolerance_g=self.__dict__.get('rte_scan_field_tolerance_g'), steps=1, values=[SWITCH_STATE_READ_FIELD_G],
+        run_settings['outer'] = dict(unit='G (LS475 target)', tolerance_g=self.__dict__.get('rte_scan_field_tolerance_g'), steps=1, values=[pulse['read_field_g']],
                                      order='the field every state is read at: each state leaves it for its own field and comes back to it')
-        run_settings['pulse'] = dict(run_settings['pulse'], width_s='per state (pulse.states)', states=states, read_field_g=SWITCH_STATE_READ_FIELD_G,
+        run_settings['pulse'] = dict(run_settings['pulse'], width_s='per state (pulse.states)', states=states, read_field_g=pulse['read_field_g'],
                                      order="read current off, stage to the state's angle at the read field, field to the state's, pulse, field back to the read field, read current on again, settle, read")
     def _rte_states_question(self, plan, passes, limit, pulse, settings, settle_text, least_text, ramp_text=''):
-        states, name, terms = pulse['states'], self._rte_supply_label(), self._rte_magnet_terms(limit)
+        states, name, terms, read = pulse['states'], self._rte_supply_label(), self._rte_magnet_terms(limit), pulse['read_field_g']
         tolerance = self.__dict__.get('rte_scan_field_tolerance_g', MAGNET_FIELD_SET_DEFAULT_TOLERANCE_G)
         cycles, turns = len(plan) // len(states), states[0]['angle_deg'] is not None
         largest = max(states, key=lambda state: abs(state['pulse_ma']))
@@ -9918,15 +9939,15 @@ class RTEPanel(PPMSPanel):
         passes_text = f' Each of the {len(passes)} harmonic passes runs the whole scan, its pulses again.' if len(passes) > 1 else ''
         stage = (f'The Newmark stage turns the SAMPLE HOLDER with its wires attached, at {NEWMARK_SPEED_DEG_S:g}°/s, to each state\'s angle '
                  f'counted from the stage zero (absolute moves, all within ±{NEWMARK_CABLE_LIMIT_DEG:g}° of it), always at '
-                 f'{SWITCH_STATE_READ_FIELD_G:g} G with the read current off. Can the wires follow? It stays where the scan left it.'
+                 f'{read:g} G (Read field G) with the read current off. Can the wires follow? It stays where the scan left it.'
                  if turns else 'The stage is not moved: no state has an angle.')
         return (f'{self.ppms_simple_mode.get()} scan: {len(states)} states in their order, {cycles} cycle(s).\n\n'
                 + '\n'.join(self._rte_state_text(state) for state in states) + '\n\n'
                 'Each state: the read current off; ' + ("the stage to the state's angle; " if turns else '')
                 + f'the field to the state\'s; one write of {pulse["count"]} pulse(s) at the state\'s current and width (compliance '
-                f'{pulse["compliance_v"]:g} V; 0 mA sends no pulse); the field back to {SWITCH_STATE_READ_FIELD_G:g} G; then the read current on '
+                f'{pulse["compliance_v"]:g} V; 0 mA sends no pulse); the field back to {read:g} G (Read field G); then the read current on '
                 f'again, {settings["current_rms_ma"]:g} mA RMS at {settings["frequency_hz"]:g} Hz, {settle_text} of settling, and the lock-ins read.\n\n'
-                f'Each field, {SWITCH_STATE_READ_FIELD_G:g} G too, is found within ±{tolerance:g} G on the LS475 as Set field finds it ({terms}; {start}), '
+                f'Each field, {read:g} G too, is found within ±{tolerance:g} G on the LS475 as Set field finds it ({terms}; {start}), '
                 f'never beyond ±{self._rte_supply().max_current_a():g} A, and is not corrected while it is held.\n\n'
                 f'{len(states)} states x {cycles} cycle(s) x {len(passes)} harmonic pass(es) = {len(plan) * len(passes)} points.{passes_text} '
                 f'Largest pulse {abs(largest["pulse_ma"]):g} mA ({largest["width_s"] * 1e6:g} µs). The scan takes at least {least_text}; '
@@ -9968,7 +9989,7 @@ class RTEPanel(PPMSPanel):
             self._rte_log('stage_move', index=progress, state=state['state'], target_deg=state['angle_deg'], angle_deg=moved['angle_deg'], px=moved['px'], steps_per_degree=moved['steps_per_degree'])
             self._rte_log_check()
             columns.update(stage_target_deg=state['angle_deg'], stage_angle_deg=moved['angle_deg'], stage_position_steps=moved['px'], stage_steps_per_degree=moved['steps_per_degree'])
-        away = state['field_g'] != SWITCH_STATE_READ_FIELD_G
+        away = state['field_g'] != pulse['read_field_g']
         if away:
             reached = self._rte_state_field(supply, state['field_g'], limit, progress, state, len(states), 'write')
             columns.update(write_field_g=float(reached['field_g']), write_current_a=float(reached['current_a']))
@@ -9979,7 +10000,7 @@ class RTEPanel(PPMSPanel):
         self._rte_log('pulse', index=progress, loop=loop, point=point, state=state['state'], write_field_g=columns['write_field_g'], **sent)
         self._rte_log_check()
         if away:
-            self._rte_state_field(supply, SWITCH_STATE_READ_FIELD_G, limit, progress, state, len(states), 'read')
+            self._rte_state_field(supply, pulse['read_field_g'], limit, progress, state, len(states), 'read')
         return columns
     def _rte_mode_changed(self, _event=None):
         mode = self.ppms_simple_mode.get()
@@ -10886,7 +10907,7 @@ class RTEPanel(PPMSPanel):
                 if angle and not supply.connected:
                     raise ValueError(f'Connect {supply.label} for an angle scan: it ' + ('sets the outer field' if mode in RTE_FIELD_OUTER_MODES else 'holds the field'))
             if mode in RTE_FIELD_LIST_MODES:
-                outer = (SWITCH_STATE_READ_FIELD_G,) if mode == SWITCH_SCAN_MODE else rte_outer_list_plan(self.rte_outer_ranges[mode][0].get())
+                outer = (self._rte_states_read_field(),) if mode == SWITCH_SCAN_MODE else rte_outer_list_plan(self.rte_outer_ranges[mode][0].get())
                 for value in outer:
                     _target, tolerance = self._field_setting_inputs(value, self.rte_field_tolerance.get(), supply)
                 self.rte_scan_field_tolerance_g = tolerance

@@ -408,6 +408,9 @@ SOURCE_REPLACE = (
         '                settle.set(new)\n'
         '                self.rte_settle_default_shown = new\n'
     ),
+     '        loops = RTE_MEASUREMENT_START.get(self.__dict__.get(\'rte_measurement\'), {}).get(\'loops\', {}).get(mode)\n'
+     '        if loops is not None:\n'
+     '            self.ppms_field_scan_loop_var.set(loops)\n'
      '        self._rte_follow_scan_times(mode)\n'),
     # How a run is saved (user, 2026-11-28: "standardize the file-saving logic across all parts of the code and ensure
     # that the file and variable naming conventions are consistent"):
@@ -901,6 +904,9 @@ class RteStageLine:
     def get(self):
         return self.text
 
+    def __str__(self):
+        return str(self.variable)
+
     def set(self, text):
         self.text = str(text)
         self.variable.set(re.sub(r" \([0-9.]+ steps/°\)", "", self.text) if self.plain() else self.text)
@@ -1006,6 +1012,11 @@ RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_
 # Later on 2026-11-28 (user's figure of the table: "switching default use this settings."): the same angles with
 # 600 G / 0 mA, 100 G / -17 mA, 100 G / 17 mA and -600 G / 0 mA, 1000 us each.  The angles are Switch-OOP's and the
 # 1000 us is not Switch-IP's 30 us, so the figure is read as Switch-OOP's; Switch-IP keeps SWITCH_DEFAULT_STATES.
+# Switch-IP's Switch-loop since 2026-12-02 (user's figure of the Scan box: "default use the setting in figure for
+# Switch-IP switch-loop"): 12 to -12 mA in 2 mA and back (Round trip was the scan's already), Loops 3 (loops: what a
+# scan's Loops box shows in this tab when the scan is chosen; the other tabs and scans keep what Loops held), Settle s
+# 10, Acquire s 10, Outer field 0 G, Pulse us 50 (the tab's one Pulse us box: the Switch states' widths follow it in
+# this tab, as they followed 30 us), Pulses 1 as before.
 RTE_MEASUREMENT_START = {
     "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="1000", acquire_s={"Angle+Field": "2"}),
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-3", "3", "0.1")}),
@@ -1013,7 +1024,8 @@ RTE_MEASUREMENT_START = {
     "Switch-OOP": dict(scan="Switch", current_ma="0.5", harmonic_a="1", ranges={"Switch-loop": ("24", "-24", "2")},
                        settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="500",
                        states=(("-360", "600", "0", "1000"), ("-270", "100", "-17", "1000"), ("-270", "100", "17", "1000"), ("-360", "-600", "0", "1000"))),
-    "Switch-IP": dict(scan="Switch-loop", current_ma="0.5", harmonic_a="2", ranges={"Switch-loop": ("14", "-14", "2")}, pulse_width_us="30"),
+    "Switch-IP": dict(scan="Switch-loop", current_ma="0.5", harmonic_a="2", ranges={"Switch-loop": ("12", "-12", "2")}, pulse_width_us="50",
+                      loops={"Switch-loop": "3"}, settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="0"),
 }
 SWITCH_LOOP_DEFAULT_RANGE = ("22", "-22", "2")
 SWITCH_LOOP_DEFAULT_FIELDS_G = "200"

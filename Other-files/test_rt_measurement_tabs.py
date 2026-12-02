@@ -164,7 +164,7 @@ class TheTabs(unittest.TestCase):
             self.root.update()
         block = panel.rte_stage_stop_button.master
         self.assertFalse(getattr(block, "_rte_stage_one_row", False))
-        self.assertEqual(int(panel.rte_stage_zero_button.master.grid_info()["row"]), 1)
+        self.assertEqual(int(panel.rte_stage_slot.grid_info()["row"]), 1)
         self.assertIn(panel.rte_note_place, ("beside", "under"))
 
     def test_5_the_scan_box_is_left_of_the_settings_box_in_a_wide_window(self):

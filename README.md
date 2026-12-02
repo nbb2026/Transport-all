@@ -81,6 +81,11 @@ Scan box (user, 2026-11-27; SSE since 2026-12-02):
 | **SSE** | Field, Field+Angle, Field+Current |
 | **Switch-IP** | Switch, Switch-loop, Switch2 |
 
+**Switch-IP's Switch-loop** (user's figure, 2026-12-02: "default use the setting in figure for Switch-IP
+switch-loop") starts at 12 to -12 mA in 2 mA and back, Loops 3, Settle s 10, Acquire s 10, Outer field 0 G,
+Pulse µs 50, Pulses 1 (before: 14 to -14 mA, Loops 1, 30 s, 30 s, 200 G, 30 µs). Loops is set when the scan is
+chosen in this tab only; elsewhere Loops keeps what it held.
+
 **SSE** (user, 2026-12-02: "add a SSE module between AHE and NLH in the RT. the default is -1A to +1A 0.02 A
 step, SR830-1 harmonic 2, 1.5 mA. Other remains the same pls.") opens on the Field scan from -2 to 2 A in 0.05 A (the user's figure of the Scan box, later that day; first -1 to 1 A in 0.02 A)
 with a 1.5 mA RMS read current and SR830-1 on the 2nd harmonic; its scans are AHE's, and everything else is the
@@ -143,7 +148,7 @@ tabs keep Set stage 0° and the steps text.
   These are the Switch-OOP tab's states (the user's second figure of
   2026-11-28; the first had 1000 G, 200 G, ±10 mA and 50 µs). In
   the other tabs the table shows 0°, 0°, 90°, 90°; 500 G; ±20 mA; 1000 µs
-  (30 µs on Switch-IP). A typed cell stays with the tab it was typed in.
+  (50 µs on Switch-IP since 2026-12-02, 30 µs before). A typed cell stays with the tab it was typed in.
 
   - **Settle s and Acquire s** start at 10 s in the Switch scan, on both
     Switch tabs (user, 2026-11-28); a typed value stays with its tab.

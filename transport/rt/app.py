@@ -1877,7 +1877,8 @@ RTE_MEASUREMENT_START = {
     "Switch-OOP": dict(scan="Switch", current_ma="0.5", harmonic_a="1", ranges={"Switch-loop": ("24", "-24", "2")},
                        settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="500",
                        states=(("-360", "600", "0", "1000"), ("-270", "100", "-17", "1000"), ("-270", "100", "17", "1000"), ("-360", "-600", "0", "1000"))),
-    "Switch-IP": dict(scan="Switch-loop", current_ma="0.5", harmonic_a="2", ranges={"Switch-loop": ("14", "-14", "2")}, pulse_width_us="30"),
+    "Switch-IP": dict(scan="Switch-loop", current_ma="0.5", harmonic_a="2", ranges={"Switch-loop": ("12", "-12", "2")}, pulse_width_us="50",
+                      loops={"Switch-loop": "3"}, settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="0"),
 }
 RTE_GEOMETRY_BUTTONS = (("H ∥ I", "H∥I"), ("H ⊥ I", "H⊥I"))
 RTE_GEOMETRY_TABS = ("SSE",)
@@ -1896,6 +1897,9 @@ class RteStageLine:
 
     def get(self):
         return self.text
+
+    def __str__(self):
+        return str(self.variable)
 
     def set(self, text):
         self.text = str(text)
@@ -10068,6 +10072,9 @@ class RTEPanel(PPMSPanel):
         defaults = ('0.01', '1', '0.01') if current else RTE_ANGLE_DEFAULT_RANGE if angle else (RTE_MEASUREMENT_START.get(self.__dict__.get('rte_measurement'), {}).get('ranges', {}).get(mode) or SWITCH_LOOP_DEFAULT_RANGE) if mode == SWITCH_LOOP_SCAN_MODE else () if switch else (RTE_MEASUREMENT_START.get(self.__dict__.get('rte_measurement'), {}).get('ranges', {}).get(mode) or RTE_FIELD_DEFAULT_RANGE)
         for variable, value in zip(self.ppms_simple_range, defaults):
             variable.set(value)
+        loops = RTE_MEASUREMENT_START.get(self.__dict__.get('rte_measurement'), {}).get('loops', {}).get(mode)
+        if loops is not None:
+            self.ppms_field_scan_loop_var.set(loops)
         self._rte_follow_scan_times(mode)
         self._rte_show_scan_units(mode)
         self._rte_show_pulse_row(mode)

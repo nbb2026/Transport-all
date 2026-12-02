@@ -297,9 +297,12 @@ class RTEStageBlockTests(Built, unittest.TestCase):
         finally:
             reference.destroy()
         self.assertEqual((holder.winfo_reqwidth(), holder.winfo_reqheight()), size)
-        self.assertIs(holder.master, panel.rte_stage_stop_button.master, "in the stage block, where it was")
+        # Since 2026-12-02 in a slot it shares with SSE's H ∥ I / H ⊥ I; the slot is where it was.
+        self.assertIs(holder.master, panel.rte_stage_zero_cell)
+        slot = panel.rte_stage_slot
+        self.assertIs(slot.master, panel.rte_stage_stop_button.master, "in the stage block, where it was")
         # Row 1, under Stage °; row 0, right of Go to 0°, where the block is one row (user, 2026-11-27).
-        self.assertEqual(holder.grid_info()["row"], 0 if getattr(holder.master, "_rte_stage_one_row", False) else 1)
+        self.assertEqual(slot.grid_info()["row"], 0 if getattr(slot.master, "_rte_stage_one_row", False) else 1)
         try:
             panel.ppms_environment_busy = False
             panel._update_ppms_control_ui()

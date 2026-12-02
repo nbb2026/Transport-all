@@ -42,6 +42,7 @@ MEASUREMENTS = {  # user, 2026-11-27: the tabs in this order, each with these sc
     'NLH': ('Current',),
     'SHHV': ('Angle+Field', 'Angle+Current'),
     'Switch-OOP': ('Switch', 'Switch-loop', 'Switch2'),
+    'SSE': ('Field', 'Field+Angle', 'Field+Current'),  # user, 2026-12-02: between Switch-OOP and Switch-IP
     'Switch-IP': ('Switch', 'Switch-loop', 'Switch2'),
 }
 PAGES = (*MEASUREMENTS, 'Log')

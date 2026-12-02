@@ -83,7 +83,7 @@ Scan box (user, 2026-11-27; SSE since 2026-12-02):
 
 **Switch-IP's Switch-loop** (user's figure, 2026-12-02: "default use the setting in figure for Switch-IP
 switch-loop") starts at 12 to -12 mA in 2 mA and back, Loops 3, Settle s 10, Acquire s 10, Outer field 0 G,
-Pulse µs 50, Pulses 1 (before: 14 to -14 mA, Loops 1, 30 s, 30 s, 200 G, 30 µs). Loops is set when the scan is
+Pulse µs 50, Pulses 1 (before: 14 to -14 mA, Loops 1, 30 s, 30 s, 200 G, 30 µs). Its read current is 1.5 mA RMS (user, same day: "switch-IP default 6221 1.5mA RMS for readout pls."; 0.5 mA before). Loops is set when the scan is
 chosen in this tab only; elsewhere Loops keeps what it held.
 
 **SSE** (user, 2026-12-02: "add a SSE module between AHE and NLH in the RT. the default is -1A to +1A 0.02 A

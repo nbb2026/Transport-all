@@ -594,7 +594,7 @@ class ThePage(unittest.TestCase):
         # Typed in SHHV: kept for SHHV, not taken to the tabs after it.
         panel.rte_set_measurement("SHHV")
         panel.ppms_transport_current_var.set("2")
-        for name, current in (("NLH", "1.5"), ("AHE", "0.5"), ("Switch-OOP", "0.5"), ("Switch-IP", "0.5"), ("SHHV", "2"), ("PHE", "0.8")):
+        for name, current in (("NLH", "1.5"), ("AHE", "0.5"), ("Switch-OOP", "0.5"), ("Switch-IP", "1.5"), ("SHHV", "2"), ("PHE", "0.8")):
             panel.rte_set_measurement(name)
             self.assertEqual(panel.ppms_transport_current_var.get(), current, name)
         # The harmonic: a typed one is the tab's.
@@ -617,9 +617,10 @@ class ThePage(unittest.TestCase):
         panel.rte_set_measurement("Switch-IP")
         # Since 2026-12-02 (user's figure: "default use the setting in figure for Switch-IP switch-loop"): 12 to
         # -12 mA in 2, Loops 3, Settle s 10, Acquire s 10, Round trip, Outer field 0 G, Pulse us 50, Pulses 1.
+        # Read current 1.5 mA RMS since the same day ("switch-IP default 6221 1.5mA RMS for readout pls.").
         self.assertEqual(self.shown(panel), ("Switch-loop", ["12", "-12", "2"], "3", "10", "10", True, "0", "50", "1",
-                                             "0.5", "317.3", "100", "2"))
-        self.assertEqual([i for i, (a, b) in enumerate(zip(self.shown(panel), oop)) if a != b], [1, 2, 6, 7, 12])
+                                             "1.5", "317.3", "100", "2"))
+        self.assertEqual([i for i, (a, b) in enumerate(zip(self.shown(panel), oop)) if a != b], [1, 2, 6, 7, 9, 12])
         self.assertEqual({key: v.get() for key, v in panel.ppms_lockin_selection.items()},
                          {"830_a": True, "830_b": False, "830_c": False, "zurich": False})
         self.assertFalse(panel.ppms_control_safety_var.get())

@@ -1012,6 +1012,7 @@ RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_
 # Later on 2026-11-28 (user's figure of the table: "switching default use this settings."): the same angles with
 # 600 G / 0 mA, 100 G / -17 mA, 100 G / 17 mA and -600 G / 0 mA, 1000 us each.  The angles are Switch-OOP's and the
 # 1000 us is not Switch-IP's 30 us, so the figure is read as Switch-OOP's; Switch-IP keeps SWITCH_DEFAULT_STATES.
+# Switch-IP's read current is 1.5 mA RMS since 2026-12-02 (user: "switch-IP default 6221 1.5mA RMS for readout pls.").
 # Switch-IP's Switch-loop since 2026-12-02 (user's figure of the Scan box: "default use the setting in figure for
 # Switch-IP switch-loop"): 12 to -12 mA in 2 mA and back (Round trip was the scan's already), Loops 3 (loops: what a
 # scan's Loops box shows in this tab when the scan is chosen; the other tabs and scans keep what Loops held), Settle s
@@ -1024,7 +1025,7 @@ RTE_MEASUREMENT_START = {
     "Switch-OOP": dict(scan="Switch", current_ma="0.5", harmonic_a="1", ranges={"Switch-loop": ("24", "-24", "2")},
                        settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="500",
                        states=(("-360", "600", "0", "1000"), ("-270", "100", "-17", "1000"), ("-270", "100", "17", "1000"), ("-360", "-600", "0", "1000"))),
-    "Switch-IP": dict(scan="Switch-loop", current_ma="0.5", harmonic_a="2", ranges={"Switch-loop": ("12", "-12", "2")}, pulse_width_us="50",
+    "Switch-IP": dict(scan="Switch-loop", current_ma="1.5", harmonic_a="2", ranges={"Switch-loop": ("12", "-12", "2")}, pulse_width_us="50",
                       loops={"Switch-loop": "3"}, settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="0"),
 }
 SWITCH_LOOP_DEFAULT_RANGE = ("22", "-22", "2")

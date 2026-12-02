@@ -31,10 +31,10 @@ setUpModule, tearDownModule = ete.setUpModule, ete.tearDownModule
 MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
     "AHE": ("Field", "Field+Angle", "Field+Current"),
-    "SSE": ("Field", "Field+Angle", "Field+Current"),
     "NLH": ("Current",),
     "SHHV": ("Angle+Field", "Angle+Current"),
     "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
+    "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
 }
 
@@ -42,7 +42,7 @@ MEASUREMENTS = {
 class TheTable(unittest.TestCase):
     def test_the_measurements_their_order_and_their_scans_are_the_users(self):
         self.assertEqual(dict(app.RTE_MEASUREMENTS), MEASUREMENTS)
-        self.assertEqual(tuple(app.RTE_MEASUREMENTS), ("PHE", "AHE", "SSE", "NLH", "SHHV", "Switch-OOP", "Switch-IP"))
+        self.assertEqual(tuple(app.RTE_MEASUREMENTS), ("PHE", "AHE", "NLH", "SHHV", "Switch-OOP", "SSE", "Switch-IP"))
 
     def test_every_scan_is_one_the_page_has(self):
         for name, scans in app.RTE_MEASUREMENTS.items():
@@ -466,8 +466,9 @@ class ThePage(unittest.TestCase):
         """User, 2026-12-02: "add a SSE module between AHE and NLH in the RT.
         the default is -1A to +1A 0.02 A step, SR830-1 harmonic 2, 1.5 mA.
         Other remains the same pls."  The field scans, as AHE has them; the
-        rest is the page's."""
-        self.assertEqual(tuple(app.RTE_MEASUREMENTS)[1:4], ("AHE", "SSE", "NLH"))
+        rest is the page's.  Then: "put the module between Switch-OOP and
+        Switch-IP pls."."""
+        self.assertEqual(tuple(app.RTE_MEASUREMENTS)[-3:], ("Switch-OOP", "SSE", "Switch-IP"))
         self.assertEqual(app.RTE_MEASUREMENTS["SSE"], app.RTE_MEASUREMENTS["AHE"])
         self.assertEqual(app.RTE_MEASUREMENT_START["SSE"], dict(scan="Field", current_ma="1.5", harmonic_a="2", ranges={"Field": ("-1", "1", "0.02")}))
         panel = self.page()

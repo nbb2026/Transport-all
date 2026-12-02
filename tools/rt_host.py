@@ -764,15 +764,16 @@ APPLICATION_ICON_BASENAME = "Transport_RT"
 # and Switch to two modes. also add modes named NLH, AHE, PHE. In the order: PHE, AHE, NLH, SHHV, Switch";
 # then "rename the switch to switch-OOP": the Switch tab, whose scans keep their names).
 # SSE (user, 2026-12-02: "add a SSE module between AHE and NLH in the RT. the default is -1A to +1A 0.02 A step,
-# SR830-1 harmonic 2, 1.5 mA. Other remains the same pls."): the field scans, as AHE has them.
+# SR830-1 harmonic 2, 1.5 mA. Other remains the same pls."): the field scans, as AHE has them.  Later that day:
+# "put the module between Switch-OOP and Switch-IP pls.", so that is its place in the row of tabs.
 # They are tabs of one page: the instruments stay connected when the measurement changes.
 RTE_MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
     "AHE": ("Field", "Field+Angle", "Field+Current"),
-    "SSE": ("Field", "Field+Angle", "Field+Current"),
     "NLH": ("Current",),
     "SHHV": ("Angle+Field", "Angle+Current"),
     "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
+    "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
 }
 # The program starts on SHHV: the page's start-up settings (2nd harmonic, Angle+Field) are that measurement's.

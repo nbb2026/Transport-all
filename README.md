@@ -75,16 +75,17 @@ Scan box (user, 2026-11-27; SSE since 2026-12-02):
 |---|---|
 | **PHE** | Angle+Field, Angle+Current |
 | **AHE** | Field, Field+Angle, Field+Current |
-| **SSE** | Field, Field+Angle, Field+Current |
 | **NLH** | Current |
 | **SHHV** | Angle+Field, Angle+Current |
 | **Switch-OOP** | Switch, Switch-loop, Switch2 |
+| **SSE** | Field, Field+Angle, Field+Current |
 | **Switch-IP** | Switch, Switch-loop, Switch2 |
 
 **SSE** (user, 2026-12-02: "add a SSE module between AHE and NLH in the RT. the default is -1A to +1A 0.02 A
 step, SR830-1 harmonic 2, 1.5 mA. Other remains the same pls.") opens on the Field scan from -1 to 1 A in 0.02 A
 with a 1.5 mA RMS read current and SR830-1 on the 2nd harmonic; its scans are AHE's, and everything else is the
-page's (Settle s 0.5, Acquire s 2, Round trip). A blank file name gives `SSE_<date>_<time>`.
+page's (Settle s 0.5, Acquire s 2, Round trip). A blank file name gives `SSE_<date>_<time>`. Its place, between
+Switch-OOP and Switch-IP, is the user's too ("put the module between Switch-OOP and Switch-IP pls.").
 
 - They are one page: the instruments stay connected, and the settings stay as
   they are, when another measurement's tab is chosen. Only the list of scans
@@ -214,9 +215,9 @@ page's (Settle s 0.5, Acquire s 2, Round trip). A blank file name gives `SSE_<da
 - Everything else is the SHHV & Switch page of Transport-all: Set field, the
   stage controls, the pulse row, the files, run logs and start questions. The
   saved rows and the run's settings have one more entry, `measurement` (PHE,
-  AHE, SSE, NLH, SHHV, Switch-OOP or Switch-IP); the `module` column still says SHHV.
+  AHE, NLH, SHHV, Switch-OOP, SSE or Switch-IP); the `module` column still says SHHV.
 - A run whose file name is left blank is named after its measurement:
-  `PHE_<date>_<time>`, `AHE_…`, `SSE_…`, `NLH_…`, `SHHV_…`, `Switch-OOP_…`, `Switch-IP_…` (the run
+  `PHE_<date>_<time>`, `AHE_…`, `NLH_…`, `SHHV_…`, `Switch-OOP_…`, `SSE_…`, `Switch-IP_…` (the run
   folder, its `.csv` and its `.log`). Save CSV as suggests the same name. A
   typed name is used as typed.
 - In a wide window three things take one row instead of two: the scan note

@@ -350,17 +350,6 @@ class AppShell:
             )
         self._refresh_preview_context(reschedule=False)
 
-    def _copy_preview_context(self) -> None:
-        if self.preview_config is None:
-            return
-        import json
-        from transport.ppms.preview import collect_preview_ui_context
-
-        payload = json.dumps(collect_preview_ui_context(self), indent=2, sort_keys=True)
-        self.root.clipboard_clear()
-        self.root.clipboard_append(payload)
-        self.append_log("[PREVIEW] Copied UI context JSON to clipboard")
-
     def _refresh_preview_context(self, *, reschedule: bool = True) -> None:
         if self.preview_config is None or self.closing:
             return
@@ -418,12 +407,6 @@ class AppShell:
                 foreground="#6f4500",
                 font=(self.ui_font_family, self.ui_font_size, "bold"),
             ).pack(side="left")
-            ttk.Button(
-                banner,
-                text="Copy UI Context",
-                style="Compact.TButton",
-                command=self._copy_preview_context,
-            ).pack(side="right", padx=(4, 0))
             self._preview_mock_button = ttk.Button(
                 banner,
                 text="Disconnect Mock"
@@ -501,6 +484,10 @@ class AppShell:
 
     def thread_log(self, message: str) -> None:
         self.post_ui(lambda text=message: self.append_log(text))
+        # Every program-log line during a run is also a note in that run's log.
+        state = getattr(self, "state", None)
+        if state is not None:
+            state.record_note(message)
 
     def drain_ui_queue(self) -> None:
         deadline = time.perf_counter() + UI_QUEUE_TIME_BUDGET_S
@@ -637,6 +624,14 @@ class AppShell:
         self.state.macro_stop_event.set()
 
         def finish_window_close() -> None:
+            if self.state.closed and not self.state.wait_closed(timeout=0):
+                messagebox.showwarning(
+                    "PPMS hardware shutdown not finished",
+                    "A hardware task has not returned, so the outputs are not confirmed off and the "
+                    "instruments are not released.\n\nCheck every instrument output and power supply now. "
+                    "The program keeps trying in the background after this window closes.",
+                    parent=self.root,
+                )
             try:
                 self.root.destroy()
             except tk.TclError:
@@ -646,7 +641,7 @@ class AppShell:
             try:
                 self.safe_close_hardware()
                 if self.state.closed:
-                    self.state.wait_closed()
+                    self.state.wait_window_may_close()
             finally:
                 self.post_ui(finish_window_close)
 
@@ -674,7 +669,7 @@ def main() -> None:
     finally:
         app.safe_close_hardware()
         if app.state.closed:
-            app.state.wait_closed()
+            app.state.wait_window_may_close()
 
 
 def run() -> None:

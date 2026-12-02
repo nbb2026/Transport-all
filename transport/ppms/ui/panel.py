@@ -188,6 +188,8 @@ class PPMSPanelView:
         tab.columnconfigure(0, weight=1)
         self._build_ui()
         self._build_zurich_ui()
+        self._ui_built = True
+        self._update_ppms_control_ui()
         self._refresh_ppms2_plot_layout()
         self._redraw_ppms_transport_plot()
         self.ppms_poll_after_id = self.root.after(1000, self._ppms_poll_timer)
@@ -531,14 +533,15 @@ class PPMSPanelView:
 
         scan = ttk.LabelFrame(content, text="PPMS scan", padding=7)
         scan.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(7, 0))
+        scan_actions = ttk.Frame(scan)
         self.ppms_field_scan_start_button = ttk.Button(
-            scan, text="Start scan", command=self.start_ppms_field_scan
+            scan_actions, text="Start scan", command=self.start_ppms_field_scan
         )
         self.ppms_field_scan_stop_button = ttk.Button(
-            scan, text="Stop", command=self.stop_ppms_field_scan, state="disabled"
+            scan_actions, text="Stop", command=self.stop_ppms_field_scan, state="disabled"
         )
         self.ppms_field_scan_save_button = ttk.Button(
-            scan,
+            scan_actions,
             text="Save CSV",
             command=self.save_ppms_field_scan_csv,
             state="disabled",
@@ -1217,10 +1220,17 @@ class PPMSPanelView:
             content.columnconfigure(0, weight=2 if wide else 0)
             instruments.grid_configure(columnspan=1 if wide else 2)
             control.grid_configure(columnspan=1 if wide else 2)
-            metrics.grid_configure(row=1 if wide else 4)
+            # Every panel gets an explicit, non-overlapping cell in both layouts.
+            metrics.grid_configure(
+                row=1 if wide else 5,
+                column=1 if wide else 0,
+                columnspan=1 if wide else 2,
+                padx=(6, 0) if wide else 0,
+            )
             scan.grid_configure(
                 row=3 if wide else 4,
                 column=1 if wide else 0,
+                columnspan=1 if wide else 2,
                 padx=(6, 0) if wide else 0,
             )
             harm.grid_configure(
@@ -1434,16 +1444,13 @@ class PPMSPanelView:
             if backend == PPMS_MULTIPYVU_BACKEND
             else PPMS_QDINSTRUMENT_DEFAULT_PORT
         )
-        try:
-            current_port = int(self.ppms_port_var.get())
-        except (ValueError, tk.TclError):
-            current_port = None
-        if current_port in (
-            None,
-            PPMS_QDINSTRUMENT_DEFAULT_PORT,
-            PPMS_MULTIPYVU_DEFAULT_PORT,
+        if (
+            not self.state.ppms_environment_controller.connected
+            and not self.state.environment_busy
         ):
             self.ppms_port_var.set(default_port)
+        if getattr(self, "_ui_built", False):
+            self._update_ppms_control_ui()
 
     def _set_ppms_environment_ui(self, connected: bool) -> None:
         self.shell._set_connection_indicator("ppms_environment", connected)
@@ -1512,6 +1519,9 @@ class PPMSPanelView:
                 state="disabled" if scanning or busy else idle_state
             )
         self._update_ppms_sr830_tc_state()
+        for key, controller in self.state.ppms_instrument_controllers.items():
+            if key in getattr(self, "ppms_device_connect_buttons", {}):
+                self._set_ppms_device_ui(key, controller.connected)
         if hasattr(self, "zurich_connect_button"):
             self._set_zurich_busy(self.state.zurich_busy)
 
@@ -1544,13 +1554,22 @@ class PPMSPanelView:
             )
 
     def _ppms_temperature_approach_code(self, label: str) -> int:
-        return {"Fast settle": 0, "No overshoot": 1}.get(label, 1)
+        try:
+            return {"Fast settle": 0, "No overshoot": 1}[str(label)]
+        except KeyError as error:
+            raise ValueError("Please select a valid PPMS temperature approach") from error
 
     def _ppms_field_approach_code(self, label: str) -> int:
-        return {"Linear": 0, "No overshoot": 1, "Oscillate": 2}.get(label, 1)
+        try:
+            return {"Linear": 0, "No overshoot": 1, "Oscillate": 2}[str(label)]
+        except KeyError as error:
+            raise ValueError("Please select a valid PPMS field approach") from error
 
     def _ppms_field_mode_code(self, label: str) -> int:
-        return {"Persistent": 0, "Driven": 1}.get(label, 0)
+        try:
+            return {"Persistent": 0, "Driven": 1}[str(label)]
+        except KeyError as error:
+            raise ValueError("Please select a valid PPMS field end mode") from error
 
     def _ppms_adjust_low_temperature_rate(self, *_args) -> None:
         try:
@@ -2170,15 +2189,11 @@ class PPMSPanelView:
                 self.ppms_macro_window.grab_release()
             except tk.TclError:
                 pass
+        if not self.shell.closing:
+            self._update_ppms_control_ui()
 
     def log(self, message: str) -> None:
         self.shell.thread_log(message)
-        recorder = self.state.run_recorder
-        if recorder is not None:
-            try:
-                recorder.event("note", text=str(message))
-            except Exception:
-                pass
 
     # --- Live Environment & Helium ---
 
@@ -2632,6 +2647,7 @@ class PPMSPanelView:
             self.state.last_readback = None
             self.state.persistent_watch = None
             self.ppms_control_safety_var.set(False)
+            self.ppms_connection_var.set("Not connected")
             self._set_ppms_environment_ui(False)
 
         future.add_done_callback(lambda _future: self.shell.post_ui(finished))
@@ -2944,7 +2960,7 @@ class PPMSPanelView:
                                 "PPMS source off", text, parent=self.root
                             )
 
-                    self.shell.post_ui(show)
+                    self._show_later(show)
                 return
             self.ppms_connection_var.set(status)
             self.ppms_current_live_var.set(
@@ -3224,15 +3240,7 @@ class PPMSPanelView:
             combo.configure(state="disabled" if locked else "readonly")
 
     def _zurich_needs_md_text(self, harmonic: str) -> str | None:
-        controller = self.state.zurich_controller
-        if (
-            "+" not in str(harmonic)
-            or self.state.zurich_has_md
-            or not controller.mfli_connected
-        ):
-            return None
-        device = str(controller.mfli_device or "This Zurich").upper()
-        return f"{device} has no MF-MD option: it reads one harmonic at a time. Choose Zurich harmonic 1, 2 or 3 (1+2 and 1+2+3 need MF-MD, as on DEV4414)"
+        return self.state.zurich_needs_md_text(harmonic)
 
     def _apply_ppms2_zurich_harmonic(self) -> None:
         if (
@@ -4393,6 +4401,9 @@ class PPMSPanelView:
         if not self.shell.closing:
             self._apply_ppms_environment_readback(data)
 
+    def on_motor_readback(self, data: dict[str, object]) -> None:
+        self._ppms_publish_motor_readback(data)
+
     def on_persistent_follow_up_ended(self, owner: str) -> None:
         if not self.shell.closing:
             self._end_ppms_persistent_follow_up(owner)
@@ -4699,13 +4710,24 @@ class PPMSPanelView:
             text = f"{error}\n\n{zeroing}"
             if not outputs_confirmed:
                 text += "\n\nCHECK IT: the 6221 was not confirmed at zero."
-            messagebox.showerror(label, text, parent=self.root)
+            self._show_error_later(label, text)
         elif not outputs_confirmed:
             text = f"The scan {outcome}, but the 6221 was not confirmed at zero: CHECK IT.\n\n{zeroing}"
-            messagebox.showerror("PPMS outputs", text, parent=self.root)
+            self._show_error_later("PPMS outputs", text)
         if problems:
             text = f"The run log was not closed cleanly: {'; '.join(problems)}\n\nThe live CSV keeps every saved point."
-            messagebox.showerror("PPMS run log", text, parent=self.root)
+            self._show_error_later("PPMS run log", text)
+
+    def _show_later(self, show) -> None:
+        """Open a window from the Tk event loop, not inside the UI queue, so
+        live readbacks, safety warnings and the log keep running behind it."""
+        try:
+            self.root.after(0, show)
+        except tk.TclError:
+            pass
+
+    def _show_error_later(self, title: str, text: str) -> None:
+        self._show_later(lambda: messagebox.showerror(title, text, parent=self.root))
 
     # --- Plot layout & rendering ---
 

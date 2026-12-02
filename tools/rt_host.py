@@ -825,8 +825,10 @@ SOURCE_REPLACE = (
     # in SSE the place of "Set stage 0°" holds two buttons, "H ∥ I" and "H ⊥ I"; pressing one picks it (and drops the
     # other), pressing it again drops it.  The picked one is added to the run name SSE, so a blank file name gives
     # SSE_H∥I_<date>_<time> or SSE_H⊥I_<date>_<time> ("|" cannot be in a Windows file name; ∥ and ⊥ can).  The stage
-    # line shows the angle without "(N steps/°)" in SSE.  Nothing is sent to the stage by either button.  The other
-    # tabs keep Set stage 0° and the steps text (the request names SSE).
+    # line shows the angle without "(N steps/°)" in SSE.  Nothing is sent to the stage by either button.
+    # Since the same day in every tab (user: "delete the set stage 0 button and the (10000 steps/degree) in all module in
+    # RT program."): Set stage 0° is never shown and no stage line has "(N steps/°)"; the slot holds SSE's two buttons
+    # in SSE and nothing in the other tabs.  The stage's zero is still the one the controller keeps.
     (
         "        zero = ttk.Button(stage_box, text='Set stage 0°', width=11, style='Inline.TButton', command=self._rte_stage_set_zero)\n"
         "        if laid_out:\n"
@@ -861,7 +863,7 @@ SOURCE_REPLACE = (
         "        self.rte_geometry_frame = geometry\n",
     ),
     ("        live = ttk.Label(stage_box, textvariable=self.rte_stage_live, width=32)\n",
-     "        self.rte_stage_live = RteStageLine(self.rte_stage_live, lambda: self.__dict__.get('rte_measurement') in RTE_GEOMETRY_TABS)\n"
+     "        self.rte_stage_live = RteStageLine(self.rte_stage_live, lambda: True)\n"
      "        live = ttk.Label(stage_box, textvariable=self.rte_stage_live.variable, width=32)\n"),
     ('    def _rte_run_name(self) -> str:\n',
      "    def _rte_pick_geometry(self, tag):\n"
@@ -881,7 +883,7 @@ SOURCE_REPLACE = (
      "        zero, geometry = state.get('rte_stage_zero_cell'), state.get('rte_geometry_frame')\n"
      "        if zero is not None and geometry is not None:\n"
      "            (geometry.grid if sse else geometry.grid_remove)()\n"
-     "            (zero.grid_remove if sse else zero.grid)()\n"
+     "            zero.grid_remove()\n"
      "            self._rte_show_geometry()\n"
      "        live = state.get('rte_stage_live')\n"
      "        if isinstance(live, RteStageLine):\n"

@@ -297,7 +297,9 @@ class RTEStageBlockTests(Built, unittest.TestCase):
         finally:
             reference.destroy()
         self.assertEqual((holder.winfo_reqwidth(), holder.winfo_reqheight()), size)
-        # Since 2026-12-02 in a slot it shares with SSE's H ∥ I / H ⊥ I; the slot is where it was.
+        # Since 2026-12-02 in a slot it shares with SSE's H ∥ I / H ⊥ I; the slot is where it was.  It is no longer
+        # shown in any tab (user: "delete the set stage 0 button ... in all module in RT program."), but kept red.
+        self.assertFalse(zero.winfo_ismapped())
         self.assertIs(holder.master, panel.rte_stage_zero_cell)
         slot = panel.rte_stage_slot
         self.assertIs(slot.master, panel.rte_stage_stop_button.master, "in the stage block, where it was")

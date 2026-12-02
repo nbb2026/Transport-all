@@ -467,18 +467,19 @@ class ThePage(unittest.TestCase):
         stage 0 button and the (10000 steps/degree). add a H || I button and H
         perpendicular I button here in SSE. after I push it, the default save
         file name should contain the H || I or H p I information. use the
-        corresponding pattern for perpendicular pls."  The other tabs keep Set
-        stage 0° and the steps text; nothing is sent to the stage."""
+        corresponding pattern for perpendicular pls."  Then, the same day:
+        "delete the set stage 0 button and the (10000 steps/degree) in all
+        module in RT program."  Nothing is sent to the stage."""
         panel = self.page()
         parallel, perpendicular = panel.rte_geometry_buttons["H\u2225I"], panel.rte_geometry_buttons["H\u22a5I"]
         panel.rte_set_measurement("AHE")
-        self.assertEqual((panel.rte_geometry_frame.grid_removed, panel.rte_stage_zero_cell.grid_removed), (True, False))
+        self.assertEqual((panel.rte_geometry_frame.grid_removed, panel.rte_stage_zero_cell.grid_removed), (True, True))
         panel.rte_stage_live.set("Stage: -49.600° (10000 steps/°)")
-        self.assertEqual(panel.rte_stage_live.variable.get(), "Stage: -49.600° (10000 steps/°)")
+        self.assertEqual(panel.rte_stage_live.variable.get(), "Stage: -49.600°", "no steps text in any tab")
         self.assertEqual(panel._rte_run_name(), "AHE")
         panel.rte_set_measurement("SSE")
         self.assertEqual((panel.rte_geometry_frame.grid_removed, panel.rte_stage_zero_cell.grid_removed), (False, True))
-        self.assertEqual(panel.rte_stage_live.variable.get(), "Stage: -49.600°", "the steps text goes in SSE")
+        self.assertEqual(panel.rte_stage_live.variable.get(), "Stage: -49.600°")
         self.assertEqual(panel.rte_stage_live.get(), "Stage: -49.600° (10000 steps/°)")
         panel.rte_stage_live.set("Stage: +10.000° (10000 steps/°), moving")
         self.assertEqual(panel.rte_stage_live.variable.get(), "Stage: +10.000°, moving")
@@ -495,7 +496,7 @@ class ThePage(unittest.TestCase):
         parallel.options["command"]()
         panel.rte_set_measurement("Switch-IP")
         self.assertEqual(panel._rte_run_name(), "Switch-IP", "the other tabs' names are as they were")
-        self.assertEqual((panel.rte_geometry_frame.grid_removed, panel.rte_stage_zero_cell.grid_removed), (True, False))
+        self.assertEqual((panel.rte_geometry_frame.grid_removed, panel.rte_stage_zero_cell.grid_removed), (True, True))
         panel.rte_set_measurement("SSE")
         self.assertEqual(panel._rte_run_name(), "SSE_H\u2225I", "the pick stays with SSE")
         self.assertEqual(app.scan_file_stem("SSE_H\u2225I_20261202_120000"), "SSE_H\u2225I_20261202_120000", "a valid Windows file name")

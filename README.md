@@ -94,8 +94,9 @@ Switch-OOP and Switch-IP, is the user's too ("put the module between Switch-OOP 
 In SSE the stage row has **H ∥ I** and **H ⊥ I** in place of Set stage 0°, and its stage line has no
 "(10000 steps/°)" (user, 2026-12-02). Pressing one picks it (the other is dropped; pressing it again drops
 it; the picked one shows ✓). A blank file name is then `SSE_H∥I_<date>_<time>` or `SSE_H⊥I_<date>_<time>`
-("|" cannot be in a Windows file name; ∥ and ⊥ can). The buttons send nothing to the stage. The other
-tabs keep Set stage 0° and the steps text.
+("|" cannot be in a Windows file name; ∥ and ⊥ can). The buttons send nothing to the stage. Since the
+same day no tab shows Set stage 0° or "(N steps/°)" (user: "delete the set stage 0 button and the (10000
+steps/degree) in all module in RT program."); the stage's zero is the one the controller keeps.
 
 - They are one page: the instruments stay connected, and the settings stay as
   they are, when another measurement's tab is chosen. Only the list of scans

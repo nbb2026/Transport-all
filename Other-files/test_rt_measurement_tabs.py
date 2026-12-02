@@ -136,13 +136,15 @@ class TheTabs(unittest.TestCase):
             self.assertLess(abs(note.winfo_rooty() + note.winfo_height() // 2
                                 - panel.rte_start_button.winfo_rooty() - panel.rte_start_button.winfo_height() // 2), 12)
             self.assertTrue(note.winfo_ismapped())
-            # The stage block is one row: Set stage 0 and the stage's line right of Go to 0.
+            # The stage block is one row: the stage's line right of Go to 0 (Set stage 0° is gone from every tab
+            # since 2026-12-02; its slot holds SSE's H ∥ I / H ⊥ I in SSE and nothing here).
             block = panel.rte_stage_stop_button.master
-            holder = panel.rte_stage_zero_button.master
             self.assertEqual((block._rte_stage_place, block._rte_stage_one_row), ("under params", True))
-            self.assertEqual(int(holder.grid_info()["row"]), 0)
-            self.assertGreater(holder.winfo_rootx(), panel.rte_stage_home_button.winfo_rootx() + panel.rte_stage_home_button.winfo_width() - 2)
-            self.assertLess(abs(holder.winfo_rooty() - panel.rte_stage_home_button.winfo_rooty()), 6)
+            self.assertEqual(int(panel.rte_stage_slot.grid_info()["row"]), 0)
+            self.assertFalse(panel.rte_stage_zero_button.winfo_ismapped())
+            live = next(w for w in block.winfo_children() if isinstance(w, tk.ttk.Label) and str(w.cget("textvariable")) == str(panel.rte_stage_live))
+            self.assertGreater(live.winfo_rootx(), panel.rte_stage_home_button.winfo_rootx() + panel.rte_stage_home_button.winfo_width() - 2)
+            self.assertLess(abs(live.winfo_rooty() - panel.rte_stage_home_button.winfo_rooty()), 12)
             settings = block.master.master
             self.assertLessEqual(block.winfo_rootx() + block.winfo_width(), settings.winfo_rootx() + settings.winfo_width())
             # The supply's live line holds the field-setting text on one line.

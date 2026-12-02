@@ -9275,7 +9275,7 @@ class RTEPanel(PPMSPanel):
         for widget in (stage_entry, move, self.rte_stage_home_button, zero):
             self.rte_edit_widgets.append((widget, 'normal'))
         self.rte_stage_live = tk.StringVar(value='Stage: not connected')
-        self.rte_stage_live = RteStageLine(self.rte_stage_live, lambda: self.__dict__.get('rte_measurement') in RTE_GEOMETRY_TABS)
+        self.rte_stage_live = RteStageLine(self.rte_stage_live, lambda: True)
         live = ttk.Label(stage_box, textvariable=self.rte_stage_live.variable, width=32)
         live.grid(row=1, column=2, columnspan=3, sticky='w', padx=(2, 0))
         if laid_out:
@@ -9801,7 +9801,7 @@ class RTEPanel(PPMSPanel):
         zero, geometry = state.get('rte_stage_zero_cell'), state.get('rte_geometry_frame')
         if zero is not None and geometry is not None:
             (geometry.grid if sse else geometry.grid_remove)()
-            (zero.grid_remove if sse else zero.grid)()
+            zero.grid_remove()
             self._rte_show_geometry()
         live = state.get('rte_stage_live')
         if isinstance(live, RteStageLine):

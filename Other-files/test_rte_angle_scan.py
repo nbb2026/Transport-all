@@ -1903,11 +1903,15 @@ class AnglePageTests(unittest.TestCase):
         self.assertIs(go, panel.rte_stage_home_button)
         self.assertEqual((go.options["width"], go.options["style"]), (11, "Inline.TButton"))
         target = next(w for w in Recorder.made if w.options.get("textvariable") is panel.rte_stage_target)
-        live = next(w for w in Recorder.made if w.options.get("textvariable") is panel.rte_stage_live)
+        live = next(w for w in Recorder.made if w.options.get("textvariable") is panel.rte_stage_live.variable)
         layout = {(w.grid_options["row"], w.grid_options["column"]): w for w in Recorder.made if w.parent is block}
+        # Since 2026-12-02 Set stage 0° sits in a slot it shares with SSE's H ∥ I and H ⊥ I buttons.
         self.assertEqual(layout, {
             (0, 0): labels["Stage °"], (0, 1): target, (0, 2): move, (0, 3): stop, (0, 4): go,
-            (1, 0): zero, (1, 2): live})
+            (1, 0): panel.rte_stage_slot, (1, 2): live})
+        self.assertIs(zero.parent, panel.rte_stage_zero_cell)
+        self.assertIs(panel.rte_stage_zero_cell.parent, panel.rte_stage_slot)
+        self.assertIs(panel.rte_geometry_frame.parent, panel.rte_stage_slot)
         self.assertEqual(target.options["width"], 9)
         for button in (move, stop, go, zero):
             # No taller than the entries beside them.

@@ -82,7 +82,9 @@ SOURCE_REPLACE = (
          "RTE_TAB_TITLE = 'SHHV & Switch'\n"
          'RTE_MEASUREMENTS = {}\n'
          'RTE_MEASUREMENT_START = {}\n'
-         'RTE_TAB_BOXES = RTE_TAB_BOX_GROUPS = RTE_TAB_SHOWN = ()\n'
+         'RTE_TAB_BOXES = RTE_TAB_BOX_GROUPS = RTE_TAB_SHOWN = RTE_GEOMETRY_TABS = RTE_GEOMETRY_BUTTONS = ()\n'
+         'class RteStageLine:\n'
+         '    pass\n'
          "RTE_DEFAULT_MEASUREMENT = ''\n"
          'RTE_SCAN_BOX_FIRST = False\n'
          "RTE_PLOT_TITLE_TAIL = 'X, Y, phase vs measured field / excitation current / sample angle / pulse current'\n"
@@ -209,6 +211,7 @@ SOURCE_REPLACE = (
          '        else:\n'
          '            self._rte_tab_restore(own)\n'
          '            self._rte_show_state_rows()\n'
+         "        self._rte_show_tab_stage_parts()\n"
          "        frame = state.get('ppms_plot_frame')\n"
          '        if frame is not None:\n'
          "            frame.configure(text=f'{name}: {RTE_PLOT_TITLE_TAIL}')\n"
@@ -257,7 +260,8 @@ SOURCE_REPLACE = (
          '                shown[key] = new\n'
          '        self._rte_show_state_rows()\n'
          '    def _rte_run_name(self) -> str:\n'
-         "        return self.__dict__.get('rte_measurement') or self.ppms_page_name\n"
+         "        name, geometry = self.__dict__.get('rte_measurement') or self.ppms_page_name, self.__dict__.get('rte_sse_geometry')\n"
+         "        return f'{name}_{geometry.get()}' if name in RTE_GEOMETRY_TABS and geometry is not None and geometry.get() else name\n"
          '    def _append_ppms_live_csv(self, row):\n'
          "        recorder = self.__dict__.get('rte_recorder')\n"
          '        if recorder is None:\n'
@@ -345,7 +349,7 @@ SOURCE_REPLACE = (
      )),
     ('            def arrange_stage_block(_event=None):\n',
      (
-         '            zero_cell = zero.master if zero.master is not stage_box else zero\n'
+         '            zero_cell = self.rte_stage_slot\n'
          '            stage_live, stage_widths = live, {}\n'
          '            def stage_tall_width():\n'
          "                if not getattr(stage_box, '_rte_stage_one_row', False):\n"
@@ -812,7 +816,95 @@ SOURCE_REPLACE = (
      "        self._rte_log_check()\n"
      "        return found\n"
      "    def _rte_scan_move_stage(self, target):\n"),
+    # SSE's stage row (user, 2026-12-02, with a figure of the stage row: "delete the set stage 0 button and the (10000
+    # steps/degree). add a H || I button and H perpendicular I button here in SSE. after I push it, the default save
+    # file name should contain the H || I or H p I information. use the corresponding pattern for perpendicular pls."):
+    # in SSE the place of "Set stage 0°" holds two buttons, "H ∥ I" and "H ⊥ I"; pressing one picks it (and drops the
+    # other), pressing it again drops it.  The picked one is added to the run name SSE, so a blank file name gives
+    # SSE_H∥I_<date>_<time> or SSE_H⊥I_<date>_<time> ("|" cannot be in a Windows file name; ∥ and ⊥ can).  The stage
+    # line shows the angle without "(N steps/°)" in SSE.  Nothing is sent to the stage by either button.  The other
+    # tabs keep Set stage 0° and the steps text (the request names SSE).
+    (
+        "        zero = ttk.Button(stage_box, text='Set stage 0°', width=11, style='Inline.TButton', command=self._rte_stage_set_zero)\n"
+        "        if laid_out:\n"
+        "            zero = red_button_in_place_of(zero, 'Set stage 0°', self._rte_stage_set_zero, row=1, column=0, columnspan=2, sticky='ew')\n"
+        "            self.rte_red_buttons = [zero, *self.__dict__.get('rte_off_buttons', ())]\n"
+        "        else:\n"
+        "            zero.grid(row=1, column=0, columnspan=2, sticky='ew')\n"
+        "        self.rte_stage_zero_button = zero\n",
+        "        slot = ttk.Frame(stage_box)\n"
+        "        slot.grid(row=1, column=0, columnspan=2, sticky='ew')\n"
+        "        slot.columnconfigure(0, weight=1)\n"
+        "        zero_box = ttk.Frame(slot)\n"
+        "        zero_box.grid(row=0, column=0, sticky='ew')\n"
+        "        zero_box.columnconfigure(0, weight=1)\n"
+        "        zero = ttk.Button(zero_box, text='Set stage 0°', width=11, style='Inline.TButton', command=self._rte_stage_set_zero)\n"
+        "        if laid_out:\n"
+        "            zero = red_button_in_place_of(zero, 'Set stage 0°', self._rte_stage_set_zero, row=0, column=0, sticky='ew')\n"
+        "            self.rte_red_buttons = [zero, *self.__dict__.get('rte_off_buttons', ())]\n"
+        "        else:\n"
+        "            zero.grid(row=0, column=0, sticky='ew')\n"
+        "        self.rte_stage_zero_button, self.rte_stage_slot = zero, slot\n"
+        "        self.rte_stage_zero_cell = zero_box\n"
+        "        self.rte_sse_geometry = tk.StringVar(value='')\n"
+        "        geometry = ttk.Frame(slot)\n"
+        "        geometry.grid(row=0, column=0, sticky='ew')\n"
+        "        self.rte_geometry_buttons = {}\n"
+        "        for column, (text, tag) in enumerate(RTE_GEOMETRY_BUTTONS):\n"
+        "            button = ttk.Button(geometry, text=text, width=6, style='Inline.TButton', command=lambda tag=tag: self._rte_pick_geometry(tag))\n"
+        "            button.grid(row=0, column=column, padx=(0 if column == 0 else 2, 0), sticky='ew')\n"
+        "            self.rte_geometry_buttons[tag] = button\n"
+        "        geometry.grid_remove()\n"
+        "        self.rte_geometry_frame = geometry\n",
+    ),
+    ("        live = ttk.Label(stage_box, textvariable=self.rte_stage_live, width=32)\n",
+     "        self.rte_stage_live = RteStageLine(self.rte_stage_live, lambda: self.__dict__.get('rte_measurement') in RTE_GEOMETRY_TABS)\n"
+     "        live = ttk.Label(stage_box, textvariable=self.rte_stage_live.variable, width=32)\n"),
+    ('    def _rte_run_name(self) -> str:\n',
+     "    def _rte_pick_geometry(self, tag):\n"
+     "        geometry = self.rte_sse_geometry\n"
+     "        geometry.set('' if geometry.get() == tag else tag)\n"
+     "        self._rte_show_geometry()\n"
+     "    def _rte_show_geometry(self):\n"
+     "        picked = self.rte_sse_geometry.get()\n"
+     "        for tag, button in (self.__dict__.get('rte_geometry_buttons') or {}).items():\n"
+     "            try:\n"
+     "                button.configure(text=next(text for text, own in RTE_GEOMETRY_BUTTONS if own == tag) + (' ✓' if tag == picked else ''))\n"
+     "            except (tk.TclError, AttributeError):\n"
+     "                pass\n"
+     "    def _rte_show_tab_stage_parts(self):\n"
+     "        state = self.__dict__\n"
+     "        sse = state.get('rte_measurement') in RTE_GEOMETRY_TABS\n"
+     "        zero, geometry = state.get('rte_stage_zero_cell'), state.get('rte_geometry_frame')\n"
+     "        if zero is not None and geometry is not None:\n"
+     "            (geometry.grid if sse else geometry.grid_remove)()\n"
+     "            (zero.grid_remove if sse else zero.grid)()\n"
+     "            self._rte_show_geometry()\n"
+     "        live = state.get('rte_stage_live')\n"
+     "        if isinstance(live, RteStageLine):\n"
+     "            live.set(live.get())\n"
+     "    def _rte_run_name(self) -> str:\n"),
 )
+
+# SSE's geometry buttons (see the SOURCE_REPLACE block "SSE's stage row"): the text on the button and the tag in the file name.
+RTE_GEOMETRY_TABS = ("SSE",)
+RTE_GEOMETRY_BUTTONS = (("H ∥ I", "H∥I"), ("H ⊥ I", "H⊥I"))
+
+
+class RteStageLine:
+    """The stage line under the stage buttons: set() and get() as the StringVar's, which it shows, without the
+    "(N steps/°)" while ``plain()`` says so (SSE)."""
+
+    def __init__(self, variable, plain):
+        self.variable, self.plain, self.text = variable, plain, variable.get()
+
+    def get(self):
+        return self.text
+
+    def set(self, text):
+        self.text = str(text)
+        self.variable.set(re.sub(r" \([0-9.]+ steps/°\)", "", self.text) if self.plain() else self.text)
+
 
 MAIN_WINDOW_TITLE = "Transport_RT_NH"
 # Its own icon (Other-files/assets): the main program's picture in another colour, with the name on it.

@@ -86,6 +86,11 @@ step, SR830-1 harmonic 2, 1.5 mA. Other remains the same pls.") opens on the Fie
 with a 1.5 mA RMS read current and SR830-1 on the 2nd harmonic; its scans are AHE's, and everything else is the
 page's (Settle s 0.5, Acquire s 2, Round trip). A blank file name gives `SSE_<date>_<time>`. Its place, between
 Switch-OOP and Switch-IP, is the user's too ("put the module between Switch-OOP and Switch-IP pls.").
+In SSE the stage row has **H ∥ I** and **H ⊥ I** in place of Set stage 0°, and its stage line has no
+"(10000 steps/°)" (user, 2026-12-02). Pressing one picks it (the other is dropped; pressing it again drops
+it; the picked one shows ✓). A blank file name is then `SSE_H∥I_<date>_<time>` or `SSE_H⊥I_<date>_<time>`
+("|" cannot be in a Windows file name; ∥ and ⊥ can). The buttons send nothing to the stage. The other
+tabs keep Set stage 0° and the steps text.
 
 - They are one page: the instruments stay connected, and the settings stay as
   they are, when another measurement's tab is chosen. Only the list of scans

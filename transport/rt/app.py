@@ -1879,12 +1879,27 @@ RTE_MEASUREMENT_START = {
                        states=(("-360", "600", "0", "1000"), ("-270", "100", "-17", "1000"), ("-270", "100", "17", "1000"), ("-360", "-600", "0", "1000"))),
     "Switch-IP": dict(scan="Switch-loop", current_ma="0.5", harmonic_a="2", ranges={"Switch-loop": ("14", "-14", "2")}, pulse_width_us="30"),
 }
+RTE_GEOMETRY_BUTTONS = (("H ∥ I", "H∥I"), ("H ⊥ I", "H⊥I"))
+RTE_GEOMETRY_TABS = ("SSE",)
 RTE_TAB_BOXES = ("ppms_field_scan_loop_var", "ppms_field_scan_stable_var", "ppms_acquisition_time_var", "rte_round_trip", "rte_switch_pulses_var",
                  "rte_switch2_pulses_var", "rte_avtech_width_ns", "rte_avtech_count", "rte_states_count", "rte_states_read_field_g", "ppms_transport_current_var",
                  "ppms_transport_frequency_var", "rte_pulse_current_ma", "rte_pulse_width_us", "rte_pulse_count",
                  "ppms_transport_harmonic_a_var", "ppms_transport_harmonic_b_var", "ppms_transport_harmonic_c_var", "zurich_harmonic")
 RTE_TAB_BOX_GROUPS = ("ppms_simple_range", "rte_outer_ranges", "rte_state_vars", "ppms_lockin_selection")
 RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_settle_default_shown")
+class RteStageLine:
+    """The stage line under the stage buttons: set() and get() as the StringVar's, which it shows, without the
+    "(N steps/°)" while ``plain()`` says so (SSE)."""
+
+    def __init__(self, variable, plain):
+        self.variable, self.plain, self.text = variable, plain, variable.get()
+
+    def get(self):
+        return self.text
+
+    def set(self, text):
+        self.text = str(text)
+        self.variable.set(re.sub(r" \([0-9.]+ steps/°\)", "", self.text) if self.plain() else self.text)
 RTE_DEFAULT_MEASUREMENT = "SHHV"
 RTE_SCAN_BOX_FIRST = True
 RTE_PLOT_TITLE_TAIL = 'X, Y, phase vs measured field / excitation current / sample angle / pulse current'
@@ -9229,17 +9244,35 @@ class RTEPanel(PPMSPanel):
         self.rte_stage_stop_button.grid(row=0, column=3, padx=2, sticky='ew')
         self.rte_stage_home_button = ttk.Button(stage_box, text='Go to 0°', width=11, style='Inline.TButton', command=self._rte_stage_go_to_zero)
         self.rte_stage_home_button.grid(row=0, column=4, padx=2, sticky='w')
-        zero = ttk.Button(stage_box, text='Set stage 0°', width=11, style='Inline.TButton', command=self._rte_stage_set_zero)
+        slot = ttk.Frame(stage_box)
+        slot.grid(row=1, column=0, columnspan=2, sticky='ew')
+        slot.columnconfigure(0, weight=1)
+        zero_box = ttk.Frame(slot)
+        zero_box.grid(row=0, column=0, sticky='ew')
+        zero_box.columnconfigure(0, weight=1)
+        zero = ttk.Button(zero_box, text='Set stage 0°', width=11, style='Inline.TButton', command=self._rte_stage_set_zero)
         if laid_out:
-            zero = red_button_in_place_of(zero, 'Set stage 0°', self._rte_stage_set_zero, row=1, column=0, columnspan=2, sticky='ew')
+            zero = red_button_in_place_of(zero, 'Set stage 0°', self._rte_stage_set_zero, row=0, column=0, sticky='ew')
             self.rte_red_buttons = [zero, *self.__dict__.get('rte_off_buttons', ())]
         else:
-            zero.grid(row=1, column=0, columnspan=2, sticky='ew')
-        self.rte_stage_zero_button = zero
+            zero.grid(row=0, column=0, sticky='ew')
+        self.rte_stage_zero_button, self.rte_stage_slot = zero, slot
+        self.rte_stage_zero_cell = zero_box
+        self.rte_sse_geometry = tk.StringVar(value='')
+        geometry = ttk.Frame(slot)
+        geometry.grid(row=0, column=0, sticky='ew')
+        self.rte_geometry_buttons = {}
+        for column, (text, tag) in enumerate(RTE_GEOMETRY_BUTTONS):
+            button = ttk.Button(geometry, text=text, width=6, style='Inline.TButton', command=lambda tag=tag: self._rte_pick_geometry(tag))
+            button.grid(row=0, column=column, padx=(0 if column == 0 else 2, 0), sticky='ew')
+            self.rte_geometry_buttons[tag] = button
+        geometry.grid_remove()
+        self.rte_geometry_frame = geometry
         for widget in (stage_entry, move, self.rte_stage_home_button, zero):
             self.rte_edit_widgets.append((widget, 'normal'))
         self.rte_stage_live = tk.StringVar(value='Stage: not connected')
-        live = ttk.Label(stage_box, textvariable=self.rte_stage_live, width=32)
+        self.rte_stage_live = RteStageLine(self.rte_stage_live, lambda: self.__dict__.get('rte_measurement') in RTE_GEOMETRY_TABS)
+        live = ttk.Label(stage_box, textvariable=self.rte_stage_live.variable, width=32)
         live.grid(row=1, column=2, columnspan=3, sticky='w', padx=(2, 0))
         if laid_out:
             live.configure(wraplength=32 * tkfont.nametofont('TkDefaultFont', root=live).measure('0'))
@@ -9405,7 +9438,7 @@ class RTEPanel(PPMSPanel):
                 self._arrange_pair_by_width(controls, scan, settings, gap=controls_gap, stack_gap=4, left_width=scan_stacked_width, right_width=settings_without_block)
             else:
                 self._arrange_pair_by_width(controls, settings, scan, gap=controls_gap, stack_gap=4, right_width=scan_stacked_width, left_width=settings_without_block)
-            zero_cell = zero.master if zero.master is not stage_box else zero
+            zero_cell = self.rte_stage_slot
             stage_live, stage_widths = live, {}
             def stage_tall_width():
                 if not getattr(stage_box, '_rte_stage_one_row', False):
@@ -9699,6 +9732,7 @@ class RTEPanel(PPMSPanel):
         else:
             self._rte_tab_restore(own)
             self._rte_show_state_rows()
+        self._rte_show_tab_stage_parts()
         frame = state.get('ppms_plot_frame')
         if frame is not None:
             frame.configure(text=f'{name}: {RTE_PLOT_TITLE_TAIL}')
@@ -9746,8 +9780,31 @@ class RTEPanel(PPMSPanel):
                 variable.set(new)
                 shown[key] = new
         self._rte_show_state_rows()
+    def _rte_pick_geometry(self, tag):
+        geometry = self.rte_sse_geometry
+        geometry.set('' if geometry.get() == tag else tag)
+        self._rte_show_geometry()
+    def _rte_show_geometry(self):
+        picked = self.rte_sse_geometry.get()
+        for tag, button in (self.__dict__.get('rte_geometry_buttons') or {}).items():
+            try:
+                button.configure(text=next(text for text, own in RTE_GEOMETRY_BUTTONS if own == tag) + (' ✓' if tag == picked else ''))
+            except (tk.TclError, AttributeError):
+                pass
+    def _rte_show_tab_stage_parts(self):
+        state = self.__dict__
+        sse = state.get('rte_measurement') in RTE_GEOMETRY_TABS
+        zero, geometry = state.get('rte_stage_zero_cell'), state.get('rte_geometry_frame')
+        if zero is not None and geometry is not None:
+            (geometry.grid if sse else geometry.grid_remove)()
+            (zero.grid_remove if sse else zero.grid)()
+            self._rte_show_geometry()
+        live = state.get('rte_stage_live')
+        if isinstance(live, RteStageLine):
+            live.set(live.get())
     def _rte_run_name(self) -> str:
-        return self.__dict__.get('rte_measurement') or self.ppms_page_name
+        name, geometry = self.__dict__.get('rte_measurement') or self.ppms_page_name, self.__dict__.get('rte_sse_geometry')
+        return f'{name}_{geometry.get()}' if name in RTE_GEOMETRY_TABS and geometry is not None and geometry.get() else name
     def _append_ppms_live_csv(self, row):
         recorder = self.__dict__.get('rte_recorder')
         if recorder is None:

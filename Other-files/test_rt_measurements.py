@@ -462,6 +462,45 @@ class ThePage(unittest.TestCase):
         panel.rte_set_measurement("SHHV")
         self.assertEqual(box.get(), "500")
 
+    def test_sse_has_h_parallel_and_perpendicular_i_in_place_of_set_stage_0(self):
+        """User, 2026-12-02, with a figure of the stage row: "delete the set
+        stage 0 button and the (10000 steps/degree). add a H || I button and H
+        perpendicular I button here in SSE. after I push it, the default save
+        file name should contain the H || I or H p I information. use the
+        corresponding pattern for perpendicular pls."  The other tabs keep Set
+        stage 0° and the steps text; nothing is sent to the stage."""
+        panel = self.page()
+        parallel, perpendicular = panel.rte_geometry_buttons["H\u2225I"], panel.rte_geometry_buttons["H\u22a5I"]
+        panel.rte_set_measurement("AHE")
+        self.assertEqual((panel.rte_geometry_frame.grid_removed, panel.rte_stage_zero_cell.grid_removed), (True, False))
+        panel.rte_stage_live.set("Stage: -49.600° (10000 steps/°)")
+        self.assertEqual(panel.rte_stage_live.variable.get(), "Stage: -49.600° (10000 steps/°)")
+        self.assertEqual(panel._rte_run_name(), "AHE")
+        panel.rte_set_measurement("SSE")
+        self.assertEqual((panel.rte_geometry_frame.grid_removed, panel.rte_stage_zero_cell.grid_removed), (False, True))
+        self.assertEqual(panel.rte_stage_live.variable.get(), "Stage: -49.600°", "the steps text goes in SSE")
+        self.assertEqual(panel.rte_stage_live.get(), "Stage: -49.600° (10000 steps/°)")
+        panel.rte_stage_live.set("Stage: +10.000° (10000 steps/°), moving")
+        self.assertEqual(panel.rte_stage_live.variable.get(), "Stage: +10.000°, moving")
+        self.assertEqual((parallel.options["text"], perpendicular.options["text"]), ("H \u2225 I", "H \u22a5 I"))
+        self.assertEqual(panel._rte_run_name(), "SSE", "nothing picked yet")
+        parallel.options["command"]()
+        self.assertEqual(panel._rte_run_name(), "SSE_H\u2225I")
+        self.assertEqual((parallel.options["text"], perpendicular.options["text"]), ("H \u2225 I \u2713", "H \u22a5 I"))
+        perpendicular.options["command"]()
+        self.assertEqual(panel._rte_run_name(), "SSE_H\u22a5I")
+        self.assertEqual((parallel.options["text"], perpendicular.options["text"]), ("H \u2225 I", "H \u22a5 I \u2713"))
+        perpendicular.options["command"]()
+        self.assertEqual(panel._rte_run_name(), "SSE", "pressed again: dropped")
+        parallel.options["command"]()
+        panel.rte_set_measurement("Switch-IP")
+        self.assertEqual(panel._rte_run_name(), "Switch-IP", "the other tabs' names are as they were")
+        self.assertEqual((panel.rte_geometry_frame.grid_removed, panel.rte_stage_zero_cell.grid_removed), (True, False))
+        panel.rte_set_measurement("SSE")
+        self.assertEqual(panel._rte_run_name(), "SSE_H\u2225I", "the pick stays with SSE")
+        self.assertEqual(app.scan_file_stem("SSE_H\u2225I_20261202_120000"), "SSE_H\u2225I_20261202_120000", "a valid Windows file name")
+        self.assertEqual(app.scan_file_stem("SSE_H\u22a5I_20261202_120000"), "SSE_H\u22a5I_20261202_120000")
+
     def test_the_sse_tab_starts_as_the_user_gave_it(self):
         """User, 2026-12-02: "add a SSE module between AHE and NLH in the RT.
         the default is -1A to +1A 0.02 A step, SR830-1 harmonic 2, 1.5 mA.

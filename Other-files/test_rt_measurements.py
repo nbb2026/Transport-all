@@ -467,27 +467,29 @@ class ThePage(unittest.TestCase):
         the default is -1A to +1A 0.02 A step, SR830-1 harmonic 2, 1.5 mA.
         Other remains the same pls."  The field scans, as AHE has them; the
         rest is the page's.  Then: "put the module between Switch-OOP and
-        Switch-IP pls."."""
+        Switch-IP pls.".  Then, with a figure of the Scan box ("default use
+        the settings for SSE module in RT in the figure pls."): Field from -2
+        to 2 A in 0.05 A, Loops 1, Settle s 0.5, Acquire s 2, Round trip."""
         self.assertEqual(tuple(app.RTE_MEASUREMENTS)[-3:], ("Switch-OOP", "SSE", "Switch-IP"))
         self.assertEqual(app.RTE_MEASUREMENTS["SSE"], app.RTE_MEASUREMENTS["AHE"])
-        self.assertEqual(app.RTE_MEASUREMENT_START["SSE"], dict(scan="Field", current_ma="1.5", harmonic_a="2", ranges={"Field": ("-1", "1", "0.02")}))
+        self.assertEqual(app.RTE_MEASUREMENT_START["SSE"], dict(scan="Field", current_ma="1.5", harmonic_a="2", ranges={"Field": ("-2", "2", "0.05")}))
         panel = self.page()
         panel.rte_set_measurement("AHE")
         panel.rte_set_measurement("SSE")
         self.assertEqual((panel.ppms_simple_mode.get(), [v.get() for v in panel.ppms_simple_range], str(panel.ppms_field_scan_loop_var.get()),
                           panel.ppms_field_scan_stable_var.get(), panel.ppms_acquisition_time_var.get(), panel.rte_round_trip.get()),
-                         ("Field", ["-1", "1", "0.02"], "1", "0.5", "2", True))
+                         ("Field", ["-2", "2", "0.05"], "1", "0.5", "2", True))
         self.assertEqual((panel.ppms_transport_current_var.get(), panel.ppms_transport_frequency_var.get(),
                           panel.ppms_transport_compliance_var.get()), ("1.5", "317.3", "100"))
         self.assertEqual((panel.ppms_transport_harmonic_a_var.get(), panel.ppms_transport_harmonic_b_var.get(),
                           panel.ppms_transport_harmonic_c_var.get()), ("2", "2", "3"))
         # A value typed in SSE is SSE's: AHE keeps its own, and SSE has the typed one again.
-        panel.ppms_simple_range[1].set("2")
+        panel.ppms_simple_range[1].set("3")
         panel.rte_set_measurement("AHE")
         self.assertEqual([v.get() for v in panel.ppms_simple_range], ["-3", "3", "0.1"])
         self.assertEqual((panel.ppms_transport_current_var.get(), panel.ppms_transport_harmonic_a_var.get()), ("0.5", "1"))
         panel.rte_set_measurement("SSE")
-        self.assertEqual([v.get() for v in panel.ppms_simple_range], ["-1", "2", "0.02"])
+        self.assertEqual([v.get() for v in panel.ppms_simple_range], ["-2", "3", "0.05"])
 
     def test_the_ahe_tab_starts_as_the_users_figure(self):
         """User's figure, 2026-11-27 ("default setting as the figure for AHE

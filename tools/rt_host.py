@@ -846,6 +846,9 @@ RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_
 # SSE (user, 2026-12-02): the Field scan from -1 to 1 A in 0.02 A, a 1.5 mA RMS read current and SR830-1 on the 2nd
 # harmonic, written out here so that they stay the tab's whatever the page's own start values become; everything
 # else (Settle s 0.5, Acquire s 2, Round trip, the other two field scans) is the page's.
+# Later on 2026-12-02 (user's figure of the Scan box: "default use the settings for SSE module in RT in the figure
+# pls."): the Field scan from -2 to 2 A in 0.05 A; the figure's Loops 1, Settle s 0.5, Acquire s 2 and Round trip
+# were the Field scan's already, and the figure shows the Scan box only, so 1.5 mA and harmonic 2 stay.
 # Switch-OOP since 2026-11-28 (user's figure of the Switch scan: "Switch-OOP default use the figure's settings"): the
 # tab opens on the Switch scan, whose states are -360 deg / 1000 G / 0 mA, -270 deg / 200 G / -10 mA, -270 deg /
 # 200 G / 10 mA and -360 deg / -1000 G / 0 mA, 50 us each (states: what the table shows in this tab; a cell follows
@@ -857,7 +860,7 @@ RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_
 RTE_MEASUREMENT_START = {
     "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="1000", acquire_s={"Angle+Field": "2"}),
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-3", "3", "0.1")}),
-    "SSE": dict(scan="Field", current_ma="1.5", harmonic_a="2", ranges={"Field": ("-1", "1", "0.02")}),
+    "SSE": dict(scan="Field", current_ma="1.5", harmonic_a="2", ranges={"Field": ("-2", "2", "0.05")}),
     "Switch-OOP": dict(scan="Switch", current_ma="0.5", harmonic_a="1", ranges={"Switch-loop": ("24", "-24", "2")},
                        settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="500",
                        states=(("-360", "600", "0", "1000"), ("-270", "100", "-17", "1000"), ("-270", "100", "17", "1000"), ("-360", "-600", "0", "1000"))),

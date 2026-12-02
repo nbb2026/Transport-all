@@ -82,7 +82,7 @@ Scan box (user, 2026-11-27; SSE since 2026-12-02):
 | **Switch-IP** | Switch, Switch-loop, Switch2 |
 
 **SSE** (user, 2026-12-02: "add a SSE module between AHE and NLH in the RT. the default is -1A to +1A 0.02 A
-step, SR830-1 harmonic 2, 1.5 mA. Other remains the same pls.") opens on the Field scan from -1 to 1 A in 0.02 A
+step, SR830-1 harmonic 2, 1.5 mA. Other remains the same pls.") opens on the Field scan from -2 to 2 A in 0.05 A (the user's figure of the Scan box, later that day; first -1 to 1 A in 0.02 A)
 with a 1.5 mA RMS read current and SR830-1 on the 2nd harmonic; its scans are AHE's, and everything else is the
 page's (Settle s 0.5, Acquire s 2, Round trip). A blank file name gives `SSE_<date>_<time>`. Its place, between
 Switch-OOP and Switch-IP, is the user's too ("put the module between Switch-OOP and Switch-IP pls.").

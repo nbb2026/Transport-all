@@ -846,7 +846,7 @@ class RunLogTests(RunLogBase):
         self.start(h)
         h.showerror.assert_not_called()
         events = self.events(h)
-        expected = ["run_prepared", "scan_started", "harmonic_pass"]
+        expected = ["run_prepared", "scan_started", "harmonic_pass", "stage_read"]
         for _point in range(3):
             expected += ["field_programmed", "field_settled", "point_saved"]
         self.assertEqual(self.without_notes(events), expected + ["outputs_zeroed", "plot_snapshots", "run_finished"])
@@ -861,13 +861,63 @@ class RunLogTests(RunLogBase):
         self.assertNotIn("stage", events[-1])
         self.assert_closed(h)
 
+    # The sample angle in every results file (user, 2026-12-02: "the RT program should save the sample angle in the
+    # results file correspondingly."): a scan that does not turn the stage reads it once and writes it in every row.
+    def fixed_angle(self, mode, span):
+        h = self.make_mode(mode, span)
+        h.sim.px = 450000                       # 45 deg at 10000 steps/deg
+        self.start(h)
+        h.showerror.assert_not_called()
+        rows = self.rows(h)
+        self.assertEqual({(float(r["stage_angle_deg"]), int(r["stage_position_steps"]), float(r["stage_steps_per_degree"])) for r in rows},
+                         {(45.0, 450000, 10000.0)})
+        header = list(rows[0])
+        at = header.index("measured_field_g")
+        self.assertEqual(header[at + 1:at + 4], ["stage_angle_deg", "stage_position_steps", "stage_steps_per_degree"],
+                         "where the turning scans have them")
+        self.assertNotIn("stage_target_deg", header, "nothing was aimed at")
+        (read,) = [e for e in self.events(h) if e["event"] == "stage_read"]
+        self.assertEqual((read["connected"], read["angle_deg"], read["px"], read["moving"]), (True, 45.0, 450000, False))
+        self.assertEqual([e for e in h.log if e[0] == "stage"], [], "the stage is not moved")
+        self.assertEqual((h.sim.px, h.sim.moves), (450000, []))
+        self.assertEqual(h.panel.ppms_field_scan_status_var.get(), "Completed; KEPCO and 6221 zeroed")
+
+    def test_a_field_scan_saves_the_angle_the_stage_stands_at(self):
+        self.fixed_angle("Field", ("0", "1", "1"))
+
+    def test_a_current_scan_saves_the_angle_the_stage_stands_at(self):
+        self.fixed_angle("Current", ("0.5", "1.5", "0.5"))
+
+    def test_without_the_stage_the_angle_columns_are_blank_and_the_scan_runs(self):
+        h = self.make_mode("Field", ("0", "1", "1"))
+        h.panel.rte_controllers["newmark"] = types.SimpleNamespace(connected=False, motion_may_run=False, label="Newmark stage")
+        self.start(h)
+        h.showerror.assert_not_called()
+        rows = self.rows(h)
+        self.assertEqual(len(rows), 3)
+        self.assertEqual({(r["stage_angle_deg"], r["stage_position_steps"], r["stage_steps_per_degree"]) for r in rows}, {("", "", "")})
+        (read,) = [e for e in self.events(h) if e["event"] == "stage_read"]
+        self.assertEqual(read["connected"], False)
+        self.assertNotIn("angle_deg", read)
+
+    def test_a_stage_that_cannot_be_read_leaves_the_angle_blank_and_the_scan_runs(self):
+        h = self.make_mode("Field", ("0", "1", "1"))
+        h.stage.read_state = Mock(side_effect=RuntimeError("the stage did not answer PX"))
+        self.start(h)
+        h.showerror.assert_not_called()
+        rows = self.rows(h)
+        self.assertEqual({r["stage_angle_deg"] for r in rows}, {""})
+        (read,) = [e for e in self.events(h) if e["event"] == "stage_read"]
+        self.assertEqual((read["connected"], read["error"]), (True, "the stage did not answer PX"))
+        self.assertEqual(h.panel.ppms_field_scan_status_var.get(), "Completed; KEPCO and 6221 zeroed")
+
     def test_a_current_scan_is_logged_in_order(self):
         h = self.make_mode("Current", ("0.5", "1.5", "0.5"))
         self.start(h)
         h.showerror.assert_not_called()
         events = self.events(h)
         self.assertEqual(self.without_notes(events),
-                         ["run_prepared", "scan_started", "harmonic_pass", "point_saved", "point_saved",
+                         ["run_prepared", "scan_started", "harmonic_pass", "stage_read", "point_saved", "point_saved",
                           "point_saved", "outputs_zeroed", "plot_snapshots", "run_finished"])
         self.assertEqual([(e["target"], e["x_column"], e["x"]) for e in events if e["event"] == "point_saved"],
                          [(0.5, "6221_current_rms_ma", 0.5), (1.0, "6221_current_rms_ma", 1.0),
@@ -1534,7 +1584,8 @@ class OuterScanTests(RunLogBase):
                            float(r["kepco_programmed_current_a"]), r["first_point_windows"]) for r in rows],
                          [("Field+Current", index, current, field, "2" if field == -1.0 else "1")
                           for index, current in (("1", 0.5), ("2", 2.0)) for field in (-1.0, 0.0, 1.0)])
-        self.assertNotIn("stage_angle_deg", rows[0])
+        self.assertEqual({r["stage_angle_deg"] for r in rows}, {"0.0"}, "where the stage stood (2026-12-02)")
+        self.assertNotIn("stage_target_deg", rows[0])
         for r in rows:
             self.assertAlmostEqual(float(r["measured_field_g"]), 100.0 * float(r["kepco_programmed_current_a"]))
         self.assertEqual(panel.ppms_field_scan_status_var.get(), "Completed; KEPCO and 6221 zeroed")

@@ -11850,6 +11850,7 @@ class RTEPanel(PPMSPanel):
         supply = self._rte_supply()
         try:
             sweep_peak = math.sqrt(2.0) * max((p[2] for p in plan)) * 0.001 if mode == 'Current' else math.sqrt(2.0) * max(outer) * 0.001 if mode in RTE_CURRENT_OUTER_MODES else None
+            stage_fixed = {} if angle or field_angle or (pulse and pulse.get('states') and pulse['states'][0]['angle_deg'] is not None) else self._rte_scan_stage_columns(mode)
             steps = tuple(enumerate(outer, 1)) if outer else ((None, None),)
             points = [(step_index, step_value, loop, point, target) for step_index, step_value in steps for loop, point, target in plan]
             for index, (step_index, step_value, loop, point, target) in enumerate(points, 1):
@@ -12016,7 +12017,7 @@ class RTEPanel(PPMSPanel):
                     self.thread_log(f'{self.ppms_page_name} {mode} point {index}: the LS475 field changed by {drift_g:+.6g} G during '
                                     f'the acquisition ({before:+.6g} -> {measured:+.6g} G); point saved, scan goes on '
                                     '(later drifts of this pass are in the field_drift_g column only)')
-                stage_columns = {} if not (angle or field_angle) else dict(
+                stage_columns = stage_fixed if not (angle or field_angle) else dict(
                     stage_target_deg=step_value if field_angle else target, stage_angle_deg=stage_state['angle_deg'],
                     stage_position_steps=stage_state['px'],
                     stage_steps_per_degree=stage_state['steps_per_degree'])
@@ -12071,6 +12072,25 @@ class RTEPanel(PPMSPanel):
                 if field_failure and not supply.lakeshore:
                     self.rte_controllers['kepco'].safe_output_off()
             raise
+    def _rte_scan_stage_columns(self, mode):
+        columns = dict(stage_angle_deg='', stage_position_steps='', stage_steps_per_degree='')
+        stage = self.rte_controllers.get('newmark')
+        if stage is None or not stage.connected:
+            self._rte_log('stage_read', connected=False)
+            self._rte_log_check()
+            return columns
+        try:
+            state = stage.read_state()
+            found = dict(stage_angle_deg=float(state['angle_deg']), stage_position_steps=int(state['px']), stage_steps_per_degree=state['steps_per_degree'])
+            moving = bool(state['moving'])
+        except Exception as error:
+            self._rte_log('stage_read', connected=True, error=str(error))
+            self._rte_log_check()
+            self.thread_log(f'{self.ppms_page_name} {mode} scan: the stage angle could not be read ({error}); it is left blank in the results file')
+            return columns
+        self._rte_log('stage_read', connected=True, angle_deg=found['stage_angle_deg'], px=found['stage_position_steps'], steps_per_degree=found['stage_steps_per_degree'], moving=moving)
+        self._rte_log_check()
+        return found
     def _rte_scan_move_stage(self, target):
         stage = self.rte_controllers['newmark']
         try:
@@ -12105,7 +12125,7 @@ class RTEPanel(PPMSPanel):
         if self.rte_closed or self.closing:
             return
         self.rte_field_live.set(f"LS475 field: {row['measured_field_g']:+.7g} G")
-        if 'stage_angle_deg' in row:
+        if row.get('stage_angle_deg') not in (None, ''):
             self.rte_stage_live.set(f"Stage: {row['stage_angle_deg']:+.3f}° ({row['stage_steps_per_degree']} steps/°)")
         self.ppms_current_live_var.set(f"6221 ON: {row['6221_current_rms_ma']:g} mA RMS / {row['6221_frequency_hz']:g} Hz")
         for key, address in self.ppms_plot_addresses.items():

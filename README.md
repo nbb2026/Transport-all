@@ -216,6 +216,20 @@ Switch-OOP and Switch-IP, is the user's too ("put the module between Switch-OOP 
   stage controls, the pulse row, the files, run logs and start questions. The
   saved rows and the run's settings have one more entry, `measurement` (PHE,
   AHE, NLH, SHHV, Switch-OOP, SSE or Switch-IP); the `module` column still says SHHV.
+- **The sample angle is in every results file** (2026-12-02, user: "the RT
+  program should save the sample angle in the results file correspondingly.").
+  The scans that turn the stage (the Angle scans, Field+Angle, a Switch scan
+  whose states have angles) have `stage_target_deg`, `stage_angle_deg`,
+  `stage_position_steps` and `stage_steps_per_degree` at each point, as before.
+  The others (Field, Field+Current, Current, Switch-loop, Switch2, a Switch
+  scan without angles) had no angle: they now read the stage once when the
+  scan starts (it cannot be turned by hand during a scan) and write
+  `stage_angle_deg`, `stage_position_steps` and `stage_steps_per_degree` in
+  every row, after `measured_field_g`. With the stage not connected, or when
+  it cannot be read, the three columns are blank and the scan runs all the
+  same; the run log's `stage_read` entry says which. The angle is the stage's
+  own (from its zero), as in the Angle scans. Nothing is moved: one read of
+  the stage's status and position.
 - A run whose file name is left blank is named after its measurement:
   `PHE_<date>_<time>`, `AHE_…`, `NLH_…`, `SHHV_…`, `Switch-OOP_…`, `SSE_…`, `Switch-IP_…` (the run
   folder, its `.csv` and its `.log`). Save CSV as suggests the same name. A

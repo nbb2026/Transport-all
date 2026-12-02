@@ -1193,13 +1193,18 @@ class AngleScanWorkerTests(StageBase):
             self.run_scan(h=h)
         h.panel.rte_controllers["kepco"].safe_output_off.assert_called_once()
 
-    def test_field_and_current_rows_have_no_stage_columns(self):
+    def test_field_and_current_rows_have_the_angle_columns_blank_without_a_stage(self):
+        """Until 2026-12-02 these rows had no stage column; since then (user:
+        "the RT program should save the sample angle in the results file
+        correspondingly.") they have the angle the stage stands at, blank
+        when no stage is connected, and never a target."""
         for mode, plan in (("Field", ((1, 1, -1.), (1, 2, 1.))), ("Current", ((1, 1, .1), (1, 2, .2)))):
             with self.subTest(mode=mode):
                 panel = rte_tests.RTE.make_worker(self)
                 panel._rte_scan_worker(mode, plan, self.settings(), 5., 0., .001)
                 for row in panel.ppms_field_scan_rows:
-                    self.assertFalse([key for key in row if key.startswith("stage_")])
+                    self.assertEqual({key: row[key] for key in row if key.startswith("stage_")},
+                                     dict(stage_angle_deg="", stage_position_steps="", stage_steps_per_degree=""))
                 self.assertEqual(panel.ppms_field_scan_rows[0]["kepco_voltage_limit_v"],
                                  5. if mode == "Field" else "")
 

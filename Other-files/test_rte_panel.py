@@ -339,7 +339,8 @@ class RTE(unittest.TestCase):
         self.assertEqual(panel.ppms_field_scan_rows[0]['measured_field_g'], -2.)
         self.assertEqual(panel.ppms_field_scan_rows[0]['sr830_8_harmonic'], 1)
         for row in panel.ppms_field_scan_rows:
-            self.assertFalse(any('temperature' in k or 'angle' in k for k in row))
+            self.assertFalse(any('temperature' in k or 'stage_target' in k for k in row))
+            self.assertEqual(row['stage_angle_deg'], '', 'no stage on this harness: the sample angle is blank (2026-12-02)')
         panel.rte_controllers['kepco'].safe_output_off.assert_not_called()
 
     def test_live_current_update_writes_only_amplitude(self):

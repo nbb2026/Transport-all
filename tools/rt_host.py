@@ -755,6 +755,42 @@ SOURCE_REPLACE = (
         return columns
     def _rte_mode_changed(self, _event=None):
 """),
+    # The sample angle in every results file (user, 2026-12-02: "the RT program should save the sample angle in the
+    # results file correspondingly.").  The scans that turn the stage (the Angle scans, Field+Angle, a Switch scan
+    # whose states have angles) had stage_target_deg, stage_angle_deg, stage_position_steps and
+    # stage_steps_per_degree at each point.  The others (Field, Field+Current, Current, Switch-loop, Switch2, a Switch
+    # scan without angles) had no angle at all: they now read the stage once, when the scan starts (it cannot be
+    # turned by hand during a scan), and write stage_angle_deg, stage_position_steps and stage_steps_per_degree in
+    # every row, after measured_field_g where the turning scans have them.  With the stage not connected, or a read
+    # that fails, the three columns are there and blank (the scan does not need the stage), and the run log's
+    # stage_read entry says which.  One read of the stage's status and position; nothing is moved.
+    ("            steps = tuple(enumerate(outer, 1)) if outer else ((None, None),)\n",
+     "            stage_fixed = {} if angle or field_angle or (pulse and pulse.get('states') and pulse['states'][0]['angle_deg'] is not None) else self._rte_scan_stage_columns(mode)\n"
+     "            steps = tuple(enumerate(outer, 1)) if outer else ((None, None),)\n"),
+    ("                stage_columns = {} if not (angle or field_angle) else dict(\n",
+     "                stage_columns = stage_fixed if not (angle or field_angle) else dict(\n"),
+    ("        if 'stage_angle_deg' in row:\n", "        if row.get('stage_angle_deg') not in (None, ''):\n"),
+    ("    def _rte_scan_move_stage(self, target):\n",
+     "    def _rte_scan_stage_columns(self, mode):\n"
+     "        columns = dict(stage_angle_deg='', stage_position_steps='', stage_steps_per_degree='')\n"
+     "        stage = self.rte_controllers.get('newmark')\n"
+     "        if stage is None or not stage.connected:\n"
+     "            self._rte_log('stage_read', connected=False)\n"
+     "            self._rte_log_check()\n"
+     "            return columns\n"
+     "        try:\n"
+     "            state = stage.read_state()\n"
+     "            found = dict(stage_angle_deg=float(state['angle_deg']), stage_position_steps=int(state['px']), stage_steps_per_degree=state['steps_per_degree'])\n"
+     "            moving = bool(state['moving'])\n"
+     "        except Exception as error:\n"
+     "            self._rte_log('stage_read', connected=True, error=str(error))\n"
+     "            self._rte_log_check()\n"
+     "            self.thread_log(f'{self.ppms_page_name} {mode} scan: the stage angle could not be read ({error}); it is left blank in the results file')\n"
+     "            return columns\n"
+     "        self._rte_log('stage_read', connected=True, angle_deg=found['stage_angle_deg'], px=found['stage_position_steps'], steps_per_degree=found['stage_steps_per_degree'], moving=moving)\n"
+     "        self._rte_log_check()\n"
+     "        return found\n"
+     "    def _rte_scan_move_stage(self, target):\n"),
 )
 
 MAIN_WINDOW_TITLE = "Transport_RT_NH"

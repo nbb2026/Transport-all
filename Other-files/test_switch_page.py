@@ -707,7 +707,8 @@ class SwitchScanTests(SwitchScan):
                                          ("field", 100.0), ("pulse", 2.0, 30.0), ("field", 0.0), ("read on",), ("lockins", "read")])
         rows = self.rows(h)
         self.assertEqual([r["state"] for r in rows], ["1", "2"])
-        self.assertNotIn("stage_angle_deg", rows[0])
+        self.assertEqual({r["stage_angle_deg"] for r in rows}, {""}, "the stage is not connected here: blank (2026-12-02)")
+        self.assertNotIn("stage_target_deg", rows[0])
         self.assertEqual(h.panel.ppms_field_scan_status_var.get(), "Completed; KEPCO and 6221 zeroed")
 
     def test_the_table_is_checked_before_anything_is_sent(self):

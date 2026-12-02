@@ -236,6 +236,15 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   stage controls, the pulse row, the files, run logs and start questions. The
   saved rows and the run's settings have one more entry, `measurement` (PHE,
   SHHV, SSE, Switch-IP, NLH, AHE or Switch-OOP); the `module` column still says SHHV.
+- **Lock-in ranges** (2026-12-02, user: "Automatically decrease the lock-in amplifier's sensitivity range by
+  one step when the measured signal falls below 10% of the current full-scale range. Implement appropriate
+  hysteresis and a minimum delay between range adjustments ... In the RT program."; then "use 3 s minimum
+  delay pls"). In this program only: an SR830 steps down one range when the signal is under 10 % of full scale
+  (1 % in the other programs) for 3 readings in a row with the reference locked, and not within 3 s of its
+  last range change, up or down. It steps up on overload, at once. One step is x2 or x2.5, so the signal is
+  then at 20-25 % of the finer range; a range that overloaded is not stepped down to again until the next
+  pass or outer step. The Zurich uses the same 10 % and 3 s, but its own autorange chooses the range (it can
+  move more than one step). The first point's settling floor stays 0.05 % of full scale.
 - **The sample angle is in every results file** (2026-12-02, user: "the RT
   program should save the sample angle in the results file correspondingly.").
   The scans that turn the stage (the Angle scans, Field+Angle, a Switch scan

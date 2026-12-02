@@ -1784,7 +1784,8 @@ def show_trimmed(label, variable) -> None:
 def widget_idle_state(widget) -> str:
     return "readonly" if getattr(widget, "zurich_chooser", False) is True else "normal"
 PPMS_PLOT_ROW_MIN_HEIGHT_PX = 70
-LOCKIN_DOWNRANGE_FRACTION = 0.01
+LOCKIN_DOWNRANGE_FRACTION = 0.10
+LOCKIN_RANGE_MIN_DELAY_S = 3.0
 LOCKIN_DOWNRANGE_READINGS = 3
 MFLI_DOWNRANGE_READINGS_LIMIT = LOCKIN_DOWNRANGE_READINGS * 1024
 LOCKIN_UPRANGE_FRACTION = 0.85
@@ -1795,7 +1796,7 @@ PPMS_SR830_RANGE_LIMIT_S = 180.0
 PPMS_SR830_RANGE_LIMIT_STEPS = 36
 PPMS_FIRST_POINT_MAX_WINDOWS = 10
 PPMS_FIRST_POINT_TOLERANCE_FRACTION = 0.02
-PPMS_FIRST_POINT_FLOOR_FRACTION = PPMS_FIRST_POINT_TOLERANCE_FRACTION * 2.5 * LOCKIN_DOWNRANGE_FRACTION
+PPMS_FIRST_POINT_FLOOR_FRACTION = PPMS_FIRST_POINT_TOLERANCE_FRACTION * 2.5 * 0.01
 PPMS_HARMONIC_ORDERS = DEFAULT_HARMONIC_ORDERS
 PPMS_HARMONIC_LABELS = dict(DEFAULT_HARMONIC_LABELS)
 PPMS_METER_COLORS = {"830_a": "#0072B2", "830_b": "#E69F00", "830_c": "#009E73", "zurich": "#CC79A7"}
@@ -5574,6 +5575,7 @@ class NonLocalACController:
         self.mfli_config["input_range_v"] = new_range
         self.mfli_low_range_count = 0
         self.mfli_range_cooldown = 3
+        self.mfli_range_changed_at = time.monotonic()
         self.mfli_initial_autorange_pending = False
         if reason in self.MFLI_RANGE_FRESH_REASONS:
             self.forget_mfli_range_guard()
@@ -5605,7 +5607,7 @@ class NonLocalACController:
         except (TypeError, ValueError):
             in_use = math.nan
         kept_here = floor > 0.0 and math.isfinite(in_use) and in_use <= floor * (1.0 + 1e-6)
-        if utilization < LOCKIN_DOWNRANGE_FRACTION and not kept_here:
+        if utilization < LOCKIN_DOWNRANGE_FRACTION and not kept_here and time.monotonic() - self.__dict__.get('mfli_range_changed_at', -math.inf) >= LOCKIN_RANGE_MIN_DELAY_S:
             self.mfli_low_range_count += 1
             needed = int(self.__dict__.get("mfli_low_readings_needed") or LOCKIN_DOWNRANGE_READINGS)
             if self.mfli_low_range_count >= needed:
@@ -6944,7 +6946,7 @@ class CombinedControlApp:
                 if state.range_cooldown > 0:
                     state.range_cooldown -= 1
                     state.low_range_count = 0
-                elif enabled and old > max(0, floor) and (not status & 8) and (magnitude < PPMS_SR830_DOWNRANGE_FRACTION * scales[old]):
+                elif enabled and old > max(0, floor) and (not status & 8) and (magnitude < PPMS_SR830_DOWNRANGE_FRACTION * scales[old]) and time.monotonic() - getattr(state, 'range_changed_at', -math.inf) >= LOCKIN_RANGE_MIN_DELAY_S:
                     state.low_range_count += 1
                     if state.low_range_count >= PPMS_SR830_DOWNRANGE_READINGS:
                         requested = old - 1
@@ -6957,6 +6959,7 @@ class CombinedControlApp:
                         state.range_cooldown = PPMS_SR830_RANGE_COOLDOWN_READINGS
                         state.clear_latch_pending = True
                         action = f"SENS {old}->{requested} (low signal)"
+                        state.range_changed_at = time.monotonic()
                 else:
                     state.low_range_count = 0
             if overloaded:
@@ -6974,6 +6977,7 @@ class CombinedControlApp:
                 state.range_cooldown = PPMS_SR830_RANGE_COOLDOWN_READINGS
                 state.overload_floor = max(floor, requested)
                 action = f"SENS {old}->{requested} (overload)"
+                state.range_changed_at = time.monotonic()
             label = ('OVERLOAD; ' if overloaded else '') + (f'autorange {action}' if action else 'reference locked' if not status & 8 else 'reference unlocked')
             self._post_sr830_range_label(key, label, status, action, state.sensitivity_index)
             if action:

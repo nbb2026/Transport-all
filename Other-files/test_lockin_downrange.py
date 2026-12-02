@@ -85,6 +85,13 @@ class PeakFirmware(Firmware):
 
 
 class ZurichTests(unittest.TestCase):
+    def setUp(self):
+        # These tests count readings; Transport_RT's minimum delay between range changes (2026-12-02) is tested on
+        # its own below, on a clock.
+        patcher = mock.patch.object(app, "LOCKIN_RANGE_MIN_DELAY_S", 0.0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def make(self, start, *chosen, firmware=None):
         controller = app.NonLocalACController(lambda _text: None)
         firmware = firmware or Firmware(*chosen)
@@ -105,8 +112,10 @@ class ZurichTests(unittest.TestCase):
         return [a for a in (controller._auto_range_mfli({"input_utilization": peak_v / firmware.range})
                             for _ in range(readings)) if a]
 
-    def test_an_input_above_one_percent_keeps_the_range(self):
-        for utilization in (0.012, 0.05, 0.14, 0.5):
+    def test_an_input_above_ten_percent_keeps_the_range(self):
+        """Transport_RT steps down under 10 % since 2026-12-02 (1 % before)."""
+        self.assertEqual(app.LOCKIN_DOWNRANGE_FRACTION, 0.10)
+        for utilization in (0.101, 0.14, 0.5, 0.84):
             with self.subTest(utilization=utilization):
                 controller, firmware = self.make(0.1, 0.01)
                 self.assertEqual(self.read(controller, utilization, 40), [""] * 40)
@@ -138,8 +147,9 @@ class ZurichTests(unittest.TestCase):
         self.assertEqual(self.follow(controller, firmware, 9e-3, 10), ["RANGE 0.01->0.03 V (overload/high)"])
         self.assertEqual(controller.mfli_low_readings_needed, 6, "twice as many low readings next time")
         actions = self.follow(controller, firmware, 20e-6, 2000)
-        # After six low readings in a row, down to the lowest range (2 % of it).
-        self.assertEqual(actions, ["RANGE 0.03->0.001 V (low)"])
+        # After six low readings in a row, down to the lowest range; 20 uV is 2 % of it, under Transport_RT's 10 %,
+        # so it is asked once more, keeps 1 mV, and is not asked again (the floor).
+        self.assertEqual(actions, ["RANGE 0.03->0.001 V (low)", "RANGE 0.001->0.001 V (low)"])
         self.assertEqual(firmware.range, 0.001)
 
     def test_two_ranges_that_take_turns_do_so_ever_more_rarely(self):
@@ -241,6 +251,103 @@ class ZurichTests(unittest.TestCase):
 
 class FirstPointToleranceTests(unittest.TestCase):
     pass
+
+
+class MinimumDelayTests(unittest.TestCase):
+    """User, 2026-12-02: "Automatically decrease the lock-in amplifier's
+    sensitivity range by one step when the measured signal falls below 10% of
+    the current full-scale range. Implement appropriate hysteresis and a
+    minimum delay between range adjustments ... In the RT program."  The
+    program's clock is a test clock here."""
+
+    def setUp(self):
+        self.now = 1000.0
+        clock = mock.Mock(monotonic=lambda: self.now)
+        patcher = mock.patch.object(app, "time", clock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def sr830(self, index=13):
+        obj = app.CombinedControlApp.__new__(app.CombinedControlApp)
+        self.state = {"SENS": index}
+        instrument = mock.Mock()
+        instrument.write.side_effect = lambda command: self.state.update(SENS=int(command.split()[1]))
+        instrument.query.side_effect = lambda command: str(self.state["SENS"])
+        obj.ppms_instrument_controllers = {"830_a": mock.Mock(instrument=instrument, lock=__import__("threading").RLock(), label="SR830-1")}
+        obj._ppms_query_numbers = lambda key, command, n: ((self.state["SENS"],) if command == "SENS?" else (10,))
+        obj._post_sr830_range_label = mock.Mock()
+        return obj
+
+    def reading(self, obj, fraction, status=0, seconds=0.5):
+        self.now += seconds
+        return obj._ppms_autorange_sr830("830_a", fraction * app.NONLOCAL_SR830_FULL_SCALE_V[self.state["SENS"]], status)
+
+    def test_under_ten_percent_steps_down_one_step_after_three_readings(self):
+        obj = self.sr830()
+        for _ in range(2):
+            self.reading(obj, 0.09)
+        self.assertEqual(self.state["SENS"], 13)
+        self.reading(obj, 0.09)
+        self.assertEqual(self.state["SENS"], 12, "one step")
+        obj = self.sr830()
+        for _ in range(20):
+            self.reading(obj, 0.11)
+        self.assertEqual(self.state["SENS"], 13, "at 11 % the range stays")
+
+    def test_no_step_down_within_the_minimum_delay_of_the_last_change(self):
+        self.assertEqual(app.LOCKIN_RANGE_MIN_DELAY_S, 3.0, "the user's number, 2026-12-02")
+        obj = self.sr830()
+        changes = []
+        for _ in range(200):                      # a signal far under every range, read every 0.1 s
+            before = self.state["SENS"]
+            self.reading(obj, 1e-6 / app.NONLOCAL_SR830_FULL_SCALE_V[self.state["SENS"]], seconds=0.1)
+            if self.state["SENS"] != before:
+                changes.append(self.now)
+        self.assertGreater(len(changes), 1)
+        self.assertTrue(all(b - a >= app.LOCKIN_RANGE_MIN_DELAY_S for a, b in zip(changes, changes[1:])), changes)
+
+    def test_an_overload_is_answered_at_once_and_resets_the_delay(self):
+        obj = self.sr830()
+        for _ in range(3):
+            self.reading(obj, 0.05)
+        self.assertEqual(self.state["SENS"], 12)
+        self.reading(obj, 1.0, status=4, seconds=0.1)              # overload just after the step down
+        self.assertEqual(self.state["SENS"], 13, "up at once")
+        for _ in range(40):
+            self.reading(obj, 0.05)
+        self.assertEqual(self.state["SENS"], 13, "never back down to the range that overloaded: no back and forth")
+
+    def test_a_signal_on_the_threshold_does_not_swing(self):
+        # Just under 10 % of 13's range is about 20-25 % of 12's: the finer range keeps it.
+        obj = self.sr830()
+        scale = app.NONLOCAL_SR830_FULL_SCALE_V
+        changes = 0
+        for _ in range(300):
+            before = self.state["SENS"]
+            self.now += 0.5
+            obj._ppms_autorange_sr830("830_a", 0.099 * scale[13], 0)
+            changes += self.state["SENS"] != before
+        self.assertEqual((self.state["SENS"], changes), (12, 1))
+        self.assertLess(0.099 * scale[13] / scale[12], app.LOCKIN_UPRANGE_FRACTION)
+
+    def test_the_first_points_tolerance_floor_is_not_loosened(self):
+        """Review, 2026-12-02: the floor was 2.5 x the step-down threshold of the
+        tolerance; with 10 % it would have been ten times looser."""
+        self.assertAlmostEqual(app.PPMS_FIRST_POINT_FLOOR_FRACTION, 0.0005)
+
+    def test_the_zurich_waits_the_same_minimum_delay(self):
+        controller = app.NonLocalACController(lambda _text: None)
+        firmware = Firmware(0.01, 0.001, 0.001)
+        firmware.range = 0.1
+        controller.mfli_bridge = firmware
+        controller.mfli_config = {"input_range_v": 0.1}
+        times = []
+        for _ in range(400):
+            self.now += 0.1
+            if controller._auto_range_mfli({"input_utilization": 0.002}):
+                times.append(self.now)
+        self.assertGreaterEqual(len(times), 2)
+        self.assertTrue(all(b - a >= app.LOCKIN_RANGE_MIN_DELAY_S for a, b in zip(times, times[1:])), times)
 
 
 if __name__ == "__main__":

@@ -889,6 +889,32 @@ SOURCE_REPLACE = (
      "        if isinstance(live, RteStageLine):\n"
      "            live.set(live.get())\n"
      "    def _rte_run_name(self) -> str:\n"),
+    # Lock-in ranges (user, 2026-12-02: "Automatically decrease the lock-in amplifier's sensitivity range by one step
+    # when the measured signal falls below 10% of the current full-scale range. Implement appropriate hysteresis and a
+    # minimum delay between range adjustments to prevent the lock-in amplifier from getting stuck in a continuous loop
+    # of switching back and forth between sensitivity ranges. In the RT program.").  Transport_RT only: main and the
+    # other programs keep the 1 % of 2026-11-16.
+    #  * Down at 10 % of full scale (was 1 %), one step, after 3 low readings in a row with the reference locked, as
+    #    before.  Up only on overload, at once, as before (the Zurich: 85 % of its input range, as before).
+    #  * Hysteresis: one SR830 step is x2 or x2.5, so a signal just under 10 % lands at 20-25 % of the finer range, far
+    #    from overload; and a range that overloaded is a floor the scan never steps down below again (as before).
+    #  * Minimum delay: no step down within LOCKIN_RANGE_MIN_DELAY_S (3 s, the user's number, same day) of the last range change (up or down), on top of
+    #    the 3 readings' cooldown and the 5-time-constant wait after a change.  An overload is answered at once.
+    ('LOCKIN_DOWNRANGE_FRACTION = 0.01\n', 'LOCKIN_DOWNRANGE_FRACTION = 0.10\nLOCKIN_RANGE_MIN_DELAY_S = 3.0\n'),
+    # The first point's settling tolerance floor stays what it was (0.05 % of full scale): it was written as 2.5 x the
+    # 1 % step-down threshold, and following the 10 % would make it ten times looser (review, 2026-12-02).
+    ('PPMS_FIRST_POINT_FLOOR_FRACTION = PPMS_FIRST_POINT_TOLERANCE_FRACTION * 2.5 * LOCKIN_DOWNRANGE_FRACTION\n',
+     'PPMS_FIRST_POINT_FLOOR_FRACTION = PPMS_FIRST_POINT_TOLERANCE_FRACTION * 2.5 * 0.01\n'),
+    ('                elif enabled and old > max(0, floor) and (not status & 8) and (magnitude < PPMS_SR830_DOWNRANGE_FRACTION * scales[old]):\n',
+     "                elif enabled and old > max(0, floor) and (not status & 8) and (magnitude < PPMS_SR830_DOWNRANGE_FRACTION * scales[old]) and time.monotonic() - getattr(state, 'range_changed_at', -math.inf) >= LOCKIN_RANGE_MIN_DELAY_S:\n"),
+    ('                        action = f"SENS {old}->{requested} (low signal)"\n',
+     '                        action = f"SENS {old}->{requested} (low signal)"\n                        state.range_changed_at = time.monotonic()\n'),
+    ('                action = f"SENS {old}->{requested} (overload)"\n',
+     '                action = f"SENS {old}->{requested} (overload)"\n                state.range_changed_at = time.monotonic()\n'),
+    ('        if utilization < LOCKIN_DOWNRANGE_FRACTION and not kept_here:\n',
+     "        if utilization < LOCKIN_DOWNRANGE_FRACTION and not kept_here and time.monotonic() - self.__dict__.get('mfli_range_changed_at', -math.inf) >= LOCKIN_RANGE_MIN_DELAY_S:\n"),
+    ('        self.mfli_range_cooldown = 3\n        self.mfli_initial_autorange_pending = False\n',
+     '        self.mfli_range_cooldown = 3\n        self.mfli_range_changed_at = time.monotonic()\n        self.mfli_initial_autorange_pending = False\n'),
 )
 
 # SSE's geometry buttons (see the SOURCE_REPLACE block "SSE's stage row"): the text on the button and the tag in the file name.

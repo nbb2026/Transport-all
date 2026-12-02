@@ -162,6 +162,7 @@ class AutorangeTests(unittest.TestCase):
             obj._ppms_autorange_sr830("830_a", small, 0)
         self.assertEqual(state["SENS"], 14, "never back down to the range that overloaded")
         obj._ppms_clear_sr830_range_floor()
+        obj.ppms_sr830_range_states["830_a"].range_changed_at -= app.LOCKIN_RANGE_MIN_DELAY_S     # the minimum delay passed
         for _ in range(3):
             obj._ppms_autorange_sr830("830_a", small, 0)
         self.assertEqual(state["SENS"], 13, "after the floor is cleared it steps down again")

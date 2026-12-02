@@ -475,7 +475,7 @@ SOURCE_REPLACE = (
     ('                    for widget, options in zip(pulse_widgets, pulse_beside if pulse else self.rte_pulse_under_options):\n                        widget.grid_configure(**options)\n',
      '                    for widget, options in zip(pulse_widgets, pulse_beside if pulse else self.rte_pulse_under_options):\n                        widget.grid_configure(**options)\n                    self._rte_hide_state_parts()\n'),
     ("    SWITCH_SCAN_MODE: 'Switch: 6221 pulse mA; outer: field G',\n",
-     "    SWITCH_SCAN_MODE: 'States x Cycles; read at Read field G',\n"),
+     "    SWITCH_SCAN_MODE: 'States x Cycles; read at Zero G',\n"),
     ('            turns = mode in RTE_STAGE_MODES\n',
      "            turns = mode in RTE_STAGE_MODES or (mode == SWITCH_SCAN_MODE and self._rte_switch_states_typed()[0]['angle_deg'] is not None)\n"),
     ('else rte_pulse_list(self.rte_switch_pulses_var.get()) if mode == SWITCH_SCAN_MODE else None)\n',
@@ -559,11 +559,13 @@ SOURCE_REPLACE = (
         count.grid(row=0, column=1, padx=(3, 6))
         self.rte_edit_widgets.append((count, 'normal'))
         self.rte_states_read_field_g = tk.StringVar(value=f'{SWITCH_STATE_READ_FIELD_G:g}')
-        ttk.Label(head, text='Read field G').grid(row=0, column=2, padx=(8, 0))
-        read = ttk.Entry(head, textvariable=self.rte_states_read_field_g, width=6)
-        read.grid(row=0, column=3, padx=(3, 6))
+        read = ttk.Entry(scan_rows, textvariable=self.rte_states_read_field_g, width=6)
+        self.rte_states_read_widgets = [ttk.Label(scan_rows, text='Zero G'), read]
+        self.rte_states_read_widgets[0].grid(row=1, column=1, sticky='e', padx=(4, 0))
+        read.grid(row=1, column=2, padx=2, sticky='ew')
+        for widget in self.rte_states_read_widgets:
+            widget.grid_remove()
         self.rte_edit_widgets.append((read, 'normal'))
-        self.rte_states_read_field_entry = read
         for column, title in enumerate(SWITCH_STATE_COLUMNS, 1):
             ttk.Label(frame, text=title).grid(row=0, column=column, padx=2)
         self.rte_state_rows = []
@@ -604,10 +606,8 @@ SOURCE_REPLACE = (
         frame = self.__dict__.get('rte_states_frame')
         if frame is None:
             return
-        if mode == SWITCH_SCAN_MODE:
-            frame.grid()
-        else:
-            frame.grid_remove()
+        for widget in (frame, *(self.__dict__.get('rte_states_read_widgets') or ())):
+            widget.grid() if mode == SWITCH_SCAN_MODE else widget.grid_remove()
         combo = self.__dict__.get('rte_scan_mode_combo')
         if combo is not None:
             combo.grid(row=0, column=0, sticky='n' if mode == SWITCH_SCAN_MODE else '')
@@ -660,9 +660,9 @@ SOURCE_REPLACE = (
         try:
             value = float(text)
         except ValueError:
-            raise ValueError(f'Read field G: "{text}" is not a number') from None
+            raise ValueError(f'Zero G: "{text}" is not a number') from None
         if not math.isfinite(value):
-            raise ValueError(f'Read field G: "{text}" is not a number')
+            raise ValueError(f'Zero G: "{text}" is not a number')
         return value
     def _rte_states_pulse_settings(self, settings):
         states = [dict(state) for state in self._rte_switch_states_typed()]
@@ -671,7 +671,7 @@ SOURCE_REPLACE = (
         try:
             self._field_setting_inputs(read_field_g, self.rte_field_tolerance.get(), supply)
         except ValueError as error:
-            raise ValueError(f'Read field G: {error}') from None
+            raise ValueError(f'Zero G: {error}') from None
         for state in states:
             try:
                 checked = Keithley6221Controller._validate(state['pulse_ma'] * 1e-3, state['width_s'], compliance_v, self.rte_pulse_count.get())
@@ -711,13 +711,13 @@ SOURCE_REPLACE = (
         passes_text = f' Each of the {len(passes)} harmonic passes runs the whole scan, its pulses again.' if len(passes) > 1 else ''
         stage = (f'The Newmark stage turns the SAMPLE HOLDER with its wires attached, at {NEWMARK_SPEED_DEG_S:g}°/s, to each state\'s angle '
                  f'counted from the stage zero (absolute moves, all within ±{NEWMARK_CABLE_LIMIT_DEG:g}° of it), always at '
-                 f'{read:g} G (Read field G) with the read current off. Can the wires follow? It stays where the scan left it.'
+                 f'{read:g} G (Zero G) with the read current off. Can the wires follow? It stays where the scan left it.'
                  if turns else 'The stage is not moved: no state has an angle.')
         return (f'{self.ppms_simple_mode.get()} scan: {len(states)} states in their order, {cycles} cycle(s).\n\n'
                 + '\n'.join(self._rte_state_text(state) for state in states) + '\n\n'
                 'Each state: the read current off; ' + ("the stage to the state's angle; " if turns else '')
                 + f'the field to the state\'s; one write of {pulse["count"]} pulse(s) at the state\'s current and width (compliance '
-                f'{pulse["compliance_v"]:g} V; 0 mA sends no pulse); the field back to {read:g} G (Read field G); then the read current on '
+                f'{pulse["compliance_v"]:g} V; 0 mA sends no pulse); the field back to {read:g} G (Zero G); then the read current on '
                 f'again, {settings["current_rms_ma"]:g} mA RMS at {settings["frequency_hz"]:g} Hz, {settle_text} of settling, and the lock-ins read.\n\n'
                 f'Each field, {read:g} G too, is found within ±{tolerance:g} G on the LS475 as Set field finds it ({terms}; {start}), '
                 f'never beyond ±{self._rte_supply().max_current_a():g} A, and is not corrected while it is held.\n\n'
@@ -938,7 +938,7 @@ SWITCH_STATES_MAX = 12
 SWITCH_STATE_COLUMNS = ("Angle \u00b0", "Field G", "Pulse mA", "Pulse \u00b5s")
 SWITCH_DEFAULT_STATES = (("0", "500", "20", "1000"), ("0", "500", "-20", "1000"), ("90", "500", "20", "1000"), ("90", "500", "-20", "1000"))
 # The field every state is read at, and the stage turns at (user's choice: "At 0 G, as MS-fourState").  Since 2026-12-02
-# it is the start value of the Switch scan's "Read field G" box (user: "the readback zero field may not be the real zero
+# it is the start value of the Switch scan's "Zero G" box (user: "the readback zero field may not be the real zero
 # field to my sample. can you add a input to define my own zero field like -62G? so after you set each state then return
 # to -62G to read the state." / "in the switch-OOP and IP"), each Switch tab's own.
 SWITCH_STATE_READ_FIELD_G = 0.0

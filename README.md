@@ -151,7 +151,7 @@ Switch-OOP and Switch-IP, is the user's too ("put the module between Switch-OOP 
     current on again, the settling (5 time constants and Settle s) and the
     read for Acquire s. So every state is read at 0 G, as MS-fourState reads,
     and the stage only turns at 0 G with the read current off.
-  - **Read field G** (beside States; since 2026-12-02, user: "the readback
+  - **Zero G** (where Loops is in the other scans; since 2026-12-02, user: "the readback
     zero field may not be the real zero field to my sample. can you add a
     input to define my own zero field like -62G? so after you set each state
     then return to -62G to read the state.", on Switch-OOP and Switch-IP):

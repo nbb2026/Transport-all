@@ -763,10 +763,13 @@ APPLICATION_ICON_BASENAME = "Transport_RT"
 # The measurements of this program, in tab order, each with the scans it offers (user, 2026-11-27: "split SHHV
 # and Switch to two modes. also add modes named NLH, AHE, PHE. In the order: PHE, AHE, NLH, SHHV, Switch";
 # then "rename the switch to switch-OOP": the Switch tab, whose scans keep their names).
+# SSE (user, 2026-12-02: "add a SSE module between AHE and NLH in the RT. the default is -1A to +1A 0.02 A step,
+# SR830-1 harmonic 2, 1.5 mA. Other remains the same pls."): the field scans, as AHE has them.
 # They are tabs of one page: the instruments stay connected when the measurement changes.
 RTE_MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
     "AHE": ("Field", "Field+Angle", "Field+Current"),
+    "SSE": ("Field", "Field+Angle", "Field+Current"),
     "NLH": ("Current",),
     "SHHV": ("Angle+Field", "Angle+Current"),
     "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
@@ -839,6 +842,9 @@ RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_
 # 3 A in 0.1 A and back, a 0.5 mA RMS read current, SR830-1 on the 1st harmonic; Settle s 0.5, Acquire s 2 and
 # Round trip were the Field scan's already.  The figure shows the Field scan, so Field+Angle and Field+Current
 # keep the -1 to 1 A in 0.02 A of 2026-11-22.
+# SSE (user, 2026-12-02): the Field scan from -1 to 1 A in 0.02 A, a 1.5 mA RMS read current and SR830-1 on the 2nd
+# harmonic, written out here so that they stay the tab's whatever the page's own start values become; everything
+# else (Settle s 0.5, Acquire s 2, Round trip, the other two field scans) is the page's.
 # Switch-OOP since 2026-11-28 (user's figure of the Switch scan: "Switch-OOP default use the figure's settings"): the
 # tab opens on the Switch scan, whose states are -360 deg / 1000 G / 0 mA, -270 deg / 200 G / -10 mA, -270 deg /
 # 200 G / 10 mA and -360 deg / -1000 G / 0 mA, 50 us each (states: what the table shows in this tab; a cell follows
@@ -850,6 +856,7 @@ RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_
 RTE_MEASUREMENT_START = {
     "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="1000", acquire_s={"Angle+Field": "2"}),
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-3", "3", "0.1")}),
+    "SSE": dict(scan="Field", current_ma="1.5", harmonic_a="2", ranges={"Field": ("-1", "1", "0.02")}),
     "Switch-OOP": dict(scan="Switch", current_ma="0.5", harmonic_a="1", ranges={"Switch-loop": ("24", "-24", "2")},
                        settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="500",
                        states=(("-360", "600", "0", "1000"), ("-270", "100", "-17", "1000"), ("-270", "100", "17", "1000"), ("-360", "-600", "0", "1000"))),

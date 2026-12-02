@@ -19,6 +19,7 @@ from test_ppms_motor_debug import app
 MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
     "AHE": ("Field", "Field+Angle", "Field+Current"),
+    "SSE": ("Field", "Field+Angle", "Field+Current"),
     "NLH": ("Current",),
     "SHHV": ("Angle+Field", "Angle+Current"),
     "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
@@ -58,7 +59,7 @@ class TheTabs(unittest.TestCase):
             self.root.update()
 
     def test_1_the_tabs_are_the_measurements_then_the_log_and_it_starts_on_shhv(self):
-        self.assertEqual(self.titles(), ("PHE", "AHE", "NLH", "SHHV", "Switch-OOP", "Switch-IP", "Log"))
+        self.assertEqual(self.titles(), ("PHE", "AHE", "SSE", "NLH", "SHHV", "Switch-OOP", "Switch-IP", "Log"))
         notebook = self.a.notebook
         self.assertEqual(notebook.select(), str(self.a.rte_panel_tab))
         self.assertEqual(notebook.tab("current", "text"), "SHHV")
@@ -68,7 +69,7 @@ class TheTabs(unittest.TestCase):
         notebook, panel = self.a.notebook, self.a.rte_panel
         for name in ("PHE", "Switch-OOP", "AHE", "Switch-IP", "NLH", "SHHV"):
             self.choose(name)
-            self.assertEqual(self.titles(), ("PHE", "AHE", "NLH", "SHHV", "Switch-OOP", "Switch-IP", "Log"), name)
+            self.assertEqual(self.titles(), ("PHE", "AHE", "SSE", "NLH", "SHHV", "Switch-OOP", "Switch-IP", "Log"), name)
             self.assertEqual(notebook.select(), str(self.a.rte_panel_tab), name)
             self.assertEqual(notebook.tab("current", "text"), name)
             self.assertEqual(panel.rte_measurement, name)

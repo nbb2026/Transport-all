@@ -69,17 +69,17 @@ beside the exe. Tests: `test_update_bat.py`.
 ## What is in the window
 
 The first seven tabs are the measurements; each offers its own scans in the
-Scan box (user, 2026-11-27; SSE since 2026-12-02):
+Scan box (user, 2026-11-27; SSE since 2026-12-02; in this order since 2026-12-02):
 
 | Tab | Scans |
 |---|---|
 | **PHE** | Angle+Field, Angle+Current |
-| **AHE** | Field, Field+Angle, Field+Current |
-| **NLH** | Current |
 | **SHHV** | Angle+Field, Angle+Current |
-| **Switch-OOP** | Switch, Switch-loop, Switch2 |
 | **SSE** | Field, Field+Angle, Field+Current |
 | **Switch-IP** | Switch, Switch-loop, Switch2 |
+| **NLH** | Current |
+| **AHE** | Field, Field+Angle, Field+Current |
+| **Switch-OOP** | Switch, Switch-loop, Switch2 |
 
 **Switch-IP's Switch-loop** (user's figure, 2026-12-02: "default use the setting in figure for Switch-IP
 switch-loop") starts at 12 to -12 mA in 2 mA and back, Loops 3, Settle s 10, Acquire s 10, Outer field 0 G,
@@ -235,7 +235,7 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
 - Everything else is the SHHV & Switch page of Transport-all: Set field, the
   stage controls, the pulse row, the files, run logs and start questions. The
   saved rows and the run's settings have one more entry, `measurement` (PHE,
-  AHE, NLH, SHHV, Switch-OOP, SSE or Switch-IP); the `module` column still says SHHV.
+  SHHV, SSE, Switch-IP, NLH, AHE or Switch-OOP); the `module` column still says SHHV.
 - **The sample angle is in every results file** (2026-12-02, user: "the RT
   program should save the sample angle in the results file correspondingly.").
   The scans that turn the stage (the Angle scans, Field+Angle, a Switch scan

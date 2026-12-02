@@ -30,19 +30,19 @@ setUpModule, tearDownModule = ete.setUpModule, ete.tearDownModule
 
 MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
-    "AHE": ("Field", "Field+Angle", "Field+Current"),
-    "NLH": ("Current",),
     "SHHV": ("Angle+Field", "Angle+Current"),
-    "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
     "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
+    "NLH": ("Current",),
+    "AHE": ("Field", "Field+Angle", "Field+Current"),
+    "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
 }
 
 
 class TheTable(unittest.TestCase):
     def test_the_measurements_their_order_and_their_scans_are_the_users(self):
         self.assertEqual(dict(app.RTE_MEASUREMENTS), MEASUREMENTS)
-        self.assertEqual(tuple(app.RTE_MEASUREMENTS), ("PHE", "AHE", "NLH", "SHHV", "Switch-OOP", "SSE", "Switch-IP"))
+        self.assertEqual(tuple(app.RTE_MEASUREMENTS), ("PHE", "SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP"))
 
     def test_every_scan_is_one_the_page_has(self):
         for name, scans in app.RTE_MEASUREMENTS.items():
@@ -510,7 +510,7 @@ class ThePage(unittest.TestCase):
         Switch-IP pls.".  Then, with a figure of the Scan box ("default use
         the settings for SSE module in RT in the figure pls."): Field from -2
         to 2 A in 0.05 A, Loops 1, Settle s 0.5, Acquire s 2, Round trip."""
-        self.assertEqual(tuple(app.RTE_MEASUREMENTS)[-3:], ("Switch-OOP", "SSE", "Switch-IP"))
+        self.assertEqual(tuple(app.RTE_MEASUREMENTS).index("SSE"), 2, "PHE, SHHV, SSE, ... since the user's order of 2026-12-02")
         self.assertEqual(app.RTE_MEASUREMENTS["SSE"], app.RTE_MEASUREMENTS["AHE"])
         self.assertEqual(app.RTE_MEASUREMENT_START["SSE"], dict(scan="Field", current_ma="1.5", harmonic_a="2", ranges={"Field": ("-2", "2", "0.05")}))
         panel = self.page()

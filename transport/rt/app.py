@@ -1863,12 +1863,12 @@ SWITCH_6221_MODES = (SWITCH_SCAN_MODE, SWITCH_LOOP_SCAN_MODE)
 SWITCH_LOOP_DEFAULT_RANGE = ("22", "-22", "2")
 RTE_MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
-    "AHE": ("Field", "Field+Angle", "Field+Current"),
-    "NLH": ("Current",),
     "SHHV": ("Angle+Field", "Angle+Current"),
-    "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
     "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
+    "NLH": ("Current",),
+    "AHE": ("Field", "Field+Angle", "Field+Current"),
+    "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
 }
 RTE_MEASUREMENT_START = {
     "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="1000", acquire_s={"Angle+Field": "2"}),

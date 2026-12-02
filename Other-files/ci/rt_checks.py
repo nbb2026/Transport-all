@@ -36,14 +36,14 @@ SCREENS = (  # (screen width, height, window width or 0 for the program's own)
     (1920, 1080, 0),
     (1600, 1586, 0),
 )
-MEASUREMENTS = {  # user, 2026-11-27: the tabs in this order, each with these scans
+MEASUREMENTS = {  # the tabs in the user's order (2026-12-02), each with its scans
     'PHE': ('Angle+Field', 'Angle+Current'),
-    'AHE': ('Field', 'Field+Angle', 'Field+Current'),
-    'NLH': ('Current',),
     'SHHV': ('Angle+Field', 'Angle+Current'),
-    'Switch-OOP': ('Switch', 'Switch-loop', 'Switch2'),
-    'SSE': ('Field', 'Field+Angle', 'Field+Current'),  # user, 2026-12-02: between Switch-OOP and Switch-IP
+    'SSE': ('Field', 'Field+Angle', 'Field+Current'),
     'Switch-IP': ('Switch', 'Switch-loop', 'Switch2'),
+    'NLH': ('Current',),
+    'AHE': ('Field', 'Field+Angle', 'Field+Current'),
+    'Switch-OOP': ('Switch', 'Switch-loop', 'Switch2'),
 }
 PAGES = (*MEASUREMENTS, 'Log')
 

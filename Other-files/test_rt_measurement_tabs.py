@@ -67,7 +67,7 @@ class TheTabs(unittest.TestCase):
 
     def test_2_choosing_a_tab_brings_the_one_page_there_with_its_scans(self):
         notebook, panel = self.a.notebook, self.a.rte_panel
-        for name in ("PHE", "Switch-OOP", "AHE", "Switch-IP", "NLH", "SHHV"):
+        for name in ("PHE", "Switch-OOP", "AHE", "Switch-IP", "SSE", "NLH", "SHHV"):
             self.choose(name)
             self.assertEqual(self.titles(), ("PHE", "AHE", "SSE", "NLH", "SHHV", "Switch-OOP", "Switch-IP", "Log"), name)
             self.assertEqual(notebook.select(), str(self.a.rte_panel_tab), name)
@@ -77,7 +77,7 @@ class TheTabs(unittest.TestCase):
             self.assertEqual(panel.ppms_simple_mode.get(), panel.rte_scan_mode_combo.get())
             self.assertIn(panel.ppms_simple_mode.get(), MEASUREMENTS[name])
             self.assertTrue(panel.rte_start_button.winfo_ismapped(), name)
-            self.assertEqual(len(notebook.tabs()), 7)
+            self.assertEqual(len(notebook.tabs()), len(MEASUREMENTS) + 1, "the measurements and the Log")
 
     def test_3_the_log_tab_shows_the_log_and_the_measurement_is_kept(self):
         self.choose("Switch-OOP")

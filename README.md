@@ -245,6 +245,11 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   then at 20-25 % of the finer range; a range that overloaded is not stepped down to again until the next
   pass or outer step. The Zurich uses the same 10 % and 3 s, but its own autorange chooses the range (it can
   move more than one step). The first point's settling floor stays 0.05 % of full scale.
+  **At a scan's first point the range is made right** (2026-12-03, user: "the SR830 autorange should be
+  applied or checked at each point pls.", then "maybe not every point. but in the initial scan point, it
+  should be right."): during the first point of a pass or outer step every reading is a check, and under
+  10 % the SR830 steps down at once, waits 5 time constants and at least 3 s, and is read again, until the
+  reading is in range. The later points keep the rule above (three low points in a row).
 - **The sample angle is in every results file** (2026-12-02, user: "the RT
   program should save the sample angle in the results file correspondingly.").
   The scans that turn the stage (the Angle scans, Field+Angle, a Switch scan

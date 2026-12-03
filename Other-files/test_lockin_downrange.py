@@ -330,6 +330,52 @@ class MinimumDelayTests(unittest.TestCase):
         self.assertEqual((self.state["SENS"], changes), (12, 1))
         self.assertLess(0.099 * scale[13] / scale[12], app.LOCKIN_UPRANGE_FRACTION)
 
+    def test_at_a_scans_first_point_the_range_goes_down_until_it_is_right(self):
+        """User, 2026-12-03: "the SR830 autorange should be applied or checked
+        at each point pls. In the RT program." then "maybe not every point.
+        but in the initial scan point, it should be right."  During the first
+        point every reading is a check: one step down at once while it is
+        under 10 %, each after the wait the rule returns."""
+        obj = self.sr830(20)                                   # 10 mV full scale
+        scale = app.NONLOCAL_SR830_FULL_SCALE_V
+        volts, steps = 1.9e-6, []                              # about the figure's 2 uV
+        obj.ppms_range_first_point = True
+        for _ in range(40):
+            before = self.state["SENS"]
+            wait = obj._ppms_autorange_sr830("830_a", volts, 0)
+            if self.state["SENS"] != before:
+                steps.append(self.state["SENS"])
+                self.assertGreaterEqual(wait, app.LOCKIN_RANGE_MIN_DELAY_S, "waited at least the minimum delay")
+            self.now += max(wait, 0.05)
+        final = self.state["SENS"]
+        self.assertEqual(steps, list(range(19, final - 1, -1)), "one code at a time")
+        self.assertEqual(scale[final], 1e-5, "1.9 uV is 19 % of the 10 uV range: right")
+        self.assertGreaterEqual(volts, 0.10 * scale[final])
+        self.assertLess(volts, 0.10 * scale[final + 1])
+
+    def test_after_the_first_point_three_low_points_in_a_row_are_needed_again(self):
+        obj = self.sr830(13)
+        obj.ppms_range_first_point = False
+        low = 0.05 * app.NONLOCAL_SR830_FULL_SCALE_V[13]
+        for _ in range(2):
+            self.now += 5.0
+            obj._ppms_autorange_sr830("830_a", low, 0)
+        self.assertEqual(self.state["SENS"], 13)
+        self.now += 5.0
+        obj._ppms_autorange_sr830("830_a", low, 0)
+        self.assertEqual(self.state["SENS"], 12)
+
+    def test_the_first_point_check_is_on_only_while_the_first_point_is_taken(self):
+        obj = app.CombinedControlApp.__new__(app.CombinedControlApp)
+        seen = []
+        obj._acquire_ppms_first_point_windows = lambda *args: seen.append(obj.ppms_range_first_point) or ("sample", 2)
+        self.assertEqual(obj._acquire_ppms_first_point(317.3, ("830_a",), 1.0), ("sample", 2))
+        self.assertEqual((seen, obj.ppms_range_first_point), ([True], False))
+        obj._acquire_ppms_first_point_windows = mock.Mock(side_effect=RuntimeError("stopped"))
+        with self.assertRaises(RuntimeError):
+            obj._acquire_ppms_first_point(317.3, ("830_a",), 1.0)
+        self.assertFalse(obj.ppms_range_first_point, "also after a failure")
+
     def test_the_first_points_tolerance_floor_is_not_loosened(self):
         """Review, 2026-12-02: the floor was 2.5 x the step-down threshold of the
         tolerance; with 10 % it would have been ten times looser."""

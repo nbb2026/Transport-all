@@ -6943,12 +6943,12 @@ class CombinedControlApp:
             if not overloaded and not allow_down:
                 pass
             elif not overloaded:
-                if state.range_cooldown > 0:
+                if state.range_cooldown > 0 and not self.__dict__.get('ppms_range_first_point'):
                     state.range_cooldown -= 1
                     state.low_range_count = 0
                 elif enabled and old > max(0, floor) and (not status & 8) and (magnitude < PPMS_SR830_DOWNRANGE_FRACTION * scales[old]) and time.monotonic() - getattr(state, 'range_changed_at', -math.inf) >= LOCKIN_RANGE_MIN_DELAY_S:
                     state.low_range_count += 1
-                    if state.low_range_count >= PPMS_SR830_DOWNRANGE_READINGS:
+                    if state.low_range_count >= (1 if self.__dict__.get('ppms_range_first_point') else PPMS_SR830_DOWNRANGE_READINGS):
                         requested = old - 1
                         controller.instrument.write(f"SENS {requested}")
                         actual = float(controller.instrument.query("SENS?").strip())
@@ -6981,7 +6981,7 @@ class CombinedControlApp:
             label = ('OVERLOAD; ' if overloaded else '') + (f'autorange {action}' if action else 'reference locked' if not status & 8 else 'reference unlocked')
             self._post_sr830_range_label(key, label, status, action, state.sensitivity_index)
             if action:
-                return self._ppms_sr830_settle_s(key, 5.0)
+                return max(self._ppms_sr830_settle_s(key, 5.0), LOCKIN_RANGE_MIN_DELAY_S if 'low signal' in action else 0.)
             return 0.
     @staticmethod
     def _format_voltage_range(value) -> str:
@@ -7084,6 +7084,7 @@ class CombinedControlApp:
                     raise PPMSScanCancelled("Autorange wait stopped; current point not saved")
                 start = time.monotonic()
                 count, sums, overloaded_samples = 0, {}, 0
+                first_reading = bool(self.__dict__.get('ppms_range_first_point'))
                 if trace is not None:
                     trace.clear()
                 continue
@@ -7150,6 +7151,12 @@ class CombinedControlApp:
                 return False
         return checked
     def _acquire_ppms_first_point(self, frequency, lockins, acquisition_s):
+        self.ppms_range_first_point = True
+        try:
+            return self._acquire_ppms_first_point_windows(frequency, lockins, acquisition_s)
+        finally:
+            self.ppms_range_first_point = False
+    def _acquire_ppms_first_point_windows(self, frequency, lockins, acquisition_s):
         self._ppms_clear_sr830_range_floor()
         previous = None
         sample = None

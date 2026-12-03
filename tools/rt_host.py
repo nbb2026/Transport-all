@@ -915,6 +915,31 @@ SOURCE_REPLACE = (
      "        if utilization < LOCKIN_DOWNRANGE_FRACTION and not kept_here and time.monotonic() - self.__dict__.get('mfli_range_changed_at', -math.inf) >= LOCKIN_RANGE_MIN_DELAY_S:\n"),
     ('        self.mfli_range_cooldown = 3\n        self.mfli_initial_autorange_pending = False\n',
      '        self.mfli_range_cooldown = 3\n        self.mfli_range_changed_at = time.monotonic()\n        self.mfli_initial_autorange_pending = False\n'),
+# The range is right at a scan's first point (user, 2026-12-03, with a figure of a noisy 2nd-harmonic angle scan:
+    # "the SR830 autorange should be applied or checked at each point pls. In the RT program.", then "maybe not every
+    # point. but in the initial scan point, it should be right.").  During the first point of a pass or outer step
+    # (_acquire_ppms_first_point) every reading is a check: under 10 % of full scale (reference locked, not at the
+    # overload floor) -> one step down at once, wait 5 time constants and at least the 3 s minimum delay, read again,
+    # until the reading is in range; then the point is acquired.  An overload steps up at once and that range is the
+    # floor, so the first point cannot go down and up twice; its ranging has the old time limit
+    # (PPMS_SR830_RANGE_LIMIT_S, or 36 waits).  The later points keep the rule as it was: a point's first reading
+    # counts, three low ones in a row, three skipped after a change.
+    ('    def _acquire_ppms_first_point(self, frequency, lockins, acquisition_s):\n',
+     '    def _acquire_ppms_first_point(self, frequency, lockins, acquisition_s):\n'
+     '        self.ppms_range_first_point = True\n'
+     '        try:\n'
+     '            return self._acquire_ppms_first_point_windows(frequency, lockins, acquisition_s)\n'
+     '        finally:\n'
+     '            self.ppms_range_first_point = False\n'
+     '    def _acquire_ppms_first_point_windows(self, frequency, lockins, acquisition_s):\n'),
+    ('                if state.range_cooldown > 0:\n                    state.range_cooldown -= 1\n',
+     "                if state.range_cooldown > 0 and not self.__dict__.get('ppms_range_first_point'):\n                    state.range_cooldown -= 1\n"),
+    ('                    if state.low_range_count >= PPMS_SR830_DOWNRANGE_READINGS:\n',
+     "                    if state.low_range_count >= (1 if self.__dict__.get('ppms_range_first_point') else PPMS_SR830_DOWNRANGE_READINGS):\n"),
+    ('                start = time.monotonic()\n                count, sums, overloaded_samples = 0, {}, 0\n',
+     "                start = time.monotonic()\n                count, sums, overloaded_samples = 0, {}, 0\n                first_reading = bool(self.__dict__.get('ppms_range_first_point'))\n"),
+    ('            if action:\n                return self._ppms_sr830_settle_s(key, 5.0)\n            return 0.\n',
+     "            if action:\n                return max(self._ppms_sr830_settle_s(key, 5.0), LOCKIN_RANGE_MIN_DELAY_S if 'low signal' in action else 0.)\n            return 0.\n"),
 )
 
 # SSE's geometry buttons (see the SOURCE_REPLACE block "SSE's stage row"): the text on the button and the tag in the file name.

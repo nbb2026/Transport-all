@@ -566,7 +566,7 @@ class PPMSScanRunner:
                     and old > max(0, floor)
                     and not (status & 8)
                     and magnitude < PPMS_SR830_DOWNRANGE_FRACTION * scales[old]
-                    and time.monotonic() - state.range_changed_at >= LOCKIN_RANGE_MIN_DELAY_S
+                    and time.monotonic() - getattr(state, "range_changed_at", -math.inf) >= LOCKIN_RANGE_MIN_DELAY_S
                 ):
                     state.low_range_count += 1
                     if state.low_range_count >= PPMS_SR830_DOWNRANGE_READINGS:

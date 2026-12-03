@@ -144,9 +144,10 @@ class PpmsSR830RuleTests(Rule):
 
     def test_a_much_smaller_signal_walks_down_and_stops(self):
         device, step = self.make(17)
-        volts = 3e-6                                       # 0.3 % of 1 mV
+        volts = 3e-6                                       # 0.3 % of 1 mV; 15 % of 20 uV, where it stops
         actions = [a for a in self.run_readings(device, step, None, 60, volts=volts) if a]
-        self.assertEqual(actions, ["SENS 17->16 (low signal)", "SENS 16->15 (low signal)"])
+        self.assertEqual(actions, [f"SENS {index}->{index - 1} (low signal)" for index in (17, 16, 15, 14, 13)])
+        self.assertEqual(device.index, 12)
         self.assertEqual(self.run_readings(device, step, None, 60, volts=volts), [""] * 60)
 
     def test_an_unlocked_reference_never_steps_down(self):

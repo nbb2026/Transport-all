@@ -54,6 +54,16 @@ class SR830:
         return (1 if self.index < self.overloads_below else 0) | (0 if locked else 8)
 
 
+def no_range_delay(case):
+    """These tests count readings: the minimum delay between range changes
+    (2026-12-03) is zero here and has its own tests, on a clock, in
+    test_lockin_range_delay."""
+    for module in (runner_mod, zurich_ctrl):
+        patcher = mock.patch.object(module, "LOCKIN_RANGE_MIN_DELAY_S", 0.0)
+        patcher.start()
+        case.addCleanup(patcher.stop)
+
+
 class Rule(unittest.TestCase):
     """One SR830 range rule, driven reading by reading: step(r_v, status)
     returns the action text ("" when the range is kept)."""
@@ -62,6 +72,7 @@ class Rule(unittest.TestCase):
         patcher = mock.patch.object(time, "sleep")
         patcher.start()
         self.addCleanup(patcher.stop)
+        no_range_delay(self)
 
     def run_readings(self, device, step, fraction, readings, locked=True, volts=None):
         """``readings`` readings of a signal at ``fraction`` of the range in
@@ -109,32 +120,34 @@ class PpmsSR830RuleTests(Rule):
     def new_set_up(self):
         self.runner.clear_sr830_range_floor()
 
-    def test_the_rule_is_one_percent_of_the_range(self):
-        self.assertEqual(sr830_ctrl.LOCKIN_DOWNRANGE_FRACTION, 0.01)
+    def test_the_rule_is_ten_percent_of_the_range(self):
+        # 10 % since 2026-12-03 (owner's number); 1 % from 2026-11-16 until then.
+        self.assertEqual(sr830_ctrl.LOCKIN_DOWNRANGE_FRACTION, 0.10)
         self.assertEqual(runner_mod.PPMS_SR830_DOWNRANGE_FRACTION, sr830_ctrl.LOCKIN_DOWNRANGE_FRACTION)
         self.assertEqual(runner_mod.PPMS_SR830_DOWNRANGE_READINGS, 3)
         self.assertEqual(sr830_ctrl.LOCKIN_UPRANGE_FRACTION, 0.85)   # the Zurich's step-up rule
 
-    def test_a_reading_above_one_percent_keeps_the_range(self):
-        for fraction in (0.012, 0.05, 0.14, 0.5, 0.98):
+    def test_a_reading_above_ten_percent_keeps_the_range(self):
+        for fraction in (0.101, 0.14, 0.5, 0.98):
             with self.subTest(fraction=fraction):
                 device, step = self.make(17)
                 self.assertEqual(self.run_readings(device, step, fraction, 30), [""] * 30)
                 self.assertEqual(device.index, 17)
 
-    def test_three_readings_under_one_percent_step_one_code_down(self):
+    def test_three_readings_under_ten_percent_step_one_code_down(self):
         device, step = self.make(17)                      # 1 mV full scale
-        volts = 0.009 * SCALES[17]                        # 9 uV: 0.9 %
+        volts = 0.09 * SCALES[17]                         # 90 uV: 9 %
         actions = self.run_readings(device, step, None, 12, volts=volts)
         self.assertEqual(actions[:3], ["", "", "SENS 17->16 (low signal)"])
-        self.assertEqual(actions[3:], [""] * 9)           # 1.8 % of 500 uV: it stays
+        self.assertEqual(actions[3:], [""] * 9)           # 18 % of 500 uV: it stays
         self.assertEqual(device.index, 16)
 
     def test_a_much_smaller_signal_walks_down_and_stops(self):
         device, step = self.make(17)
-        volts = 3e-6                                       # 0.3 % of 1 mV
+        volts = 3e-6                                       # 0.3 % of 1 mV; 15 % of 20 uV, where it stops
         actions = [a for a in self.run_readings(device, step, None, 60, volts=volts) if a]
-        self.assertEqual(actions, ["SENS 17->16 (low signal)", "SENS 16->15 (low signal)"])
+        self.assertEqual(actions, [f"SENS {index}->{index - 1} (low signal)" for index in (17, 16, 15, 14, 13)])
+        self.assertEqual(device.index, 12)
         self.assertEqual(self.run_readings(device, step, None, 60, volts=volts), [""] * 60)
 
     def test_an_unlocked_reference_never_steps_down(self):
@@ -221,6 +234,9 @@ class PeakFirmware(Firmware):
 
 
 class ZurichTests(unittest.TestCase):
+    def setUp(self):
+        no_range_delay(self)
+
     def make(self, start, *chosen, firmware=None):
         from transport.ppms.controllers.zurich import ZurichMFLIController
         controller = ZurichMFLIController(lambda _text: None)
@@ -242,8 +258,8 @@ class ZurichTests(unittest.TestCase):
         return [a for a in (controller._auto_range_mfli({"input_utilization": peak_v / firmware.range})
                             for _ in range(readings)) if a]
 
-    def test_an_input_above_one_percent_keeps_the_range(self):
-        for utilization in (0.012, 0.05, 0.14, 0.5):
+    def test_an_input_above_ten_percent_keeps_the_range(self):
+        for utilization in (0.101, 0.14, 0.5):
             with self.subTest(utilization=utilization):
                 controller, firmware = self.make(0.1, 0.01)
                 self.assertEqual(self.read(controller, utilization, 40), [""] * 40)
@@ -275,8 +291,9 @@ class ZurichTests(unittest.TestCase):
         self.assertEqual(self.follow(controller, firmware, 9e-3, 10), ["RANGE 0.01->0.03 V (overload/high)"])
         self.assertEqual(controller.mfli_low_readings_needed, 6, "twice as many low readings next time")
         actions = self.follow(controller, firmware, 20e-6, 2000)
-        # After six low readings in a row, down to the lowest range (2 % of it).
-        self.assertEqual(actions, ["RANGE 0.03->0.001 V (low)"])
+        # After six low readings in a row, down to the lowest range; 20 uV is 2 % of it, under 10 %, so it is asked
+        # once more, keeps 1 mV, and is not asked again (the floor).
+        self.assertEqual(actions, ["RANGE 0.03->0.001 V (low)", "RANGE 0.001->0.001 V (low)"])
         self.assertEqual(firmware.range, 0.001)
 
     def test_two_ranges_that_take_turns_do_so_ever_more_rarely(self):

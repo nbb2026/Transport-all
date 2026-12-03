@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
-LOCKIN_DOWNRANGE_FRACTION = 0.01
+# A lock-in steps one range down when the signal is under this fraction of full scale (owner, 2026-12-03:
+# "decrease the lock-in amplifier's sensitivity range by one step when the measured signal falls below 10% of
+# the current full-scale range"; 1 % before), after LOCKIN_DOWNRANGE_READINGS low readings in a row, and not
+# within LOCKIN_RANGE_MIN_DELAY_S of its last range change, up or down ("a minimum delay between range
+# adjustments"; 3 s as in Transport_RT).  An overload steps up at once.
+LOCKIN_DOWNRANGE_FRACTION = 0.10
 LOCKIN_DOWNRANGE_READINGS = 3
+LOCKIN_RANGE_MIN_DELAY_S = 3.0
 LOCKIN_UPRANGE_FRACTION = 0.85
 
 STFMR_LOCKIN_SR830_TIME_CONSTANTS = {
@@ -36,6 +42,7 @@ SR830_DISPLAY_XY_COMMANDS = ("DDEF 1,0,0", "DDEF 2,0,0")
 __all__ = [
     "LOCKIN_DOWNRANGE_FRACTION",
     "LOCKIN_DOWNRANGE_READINGS",
+    "LOCKIN_RANGE_MIN_DELAY_S",
     "LOCKIN_UPRANGE_FRACTION",
     "NONLOCAL_LOCKIN_FILTER_ORDER",
     "NONLOCAL_LOCKIN_TIME_CONSTANT_S",

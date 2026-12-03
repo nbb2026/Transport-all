@@ -19,6 +19,7 @@ from transport.ppms.controllers.qdinstrument import (
 )
 from transport.ppms.controllers.sr830 import (
     LOCKIN_DOWNRANGE_FRACTION,
+    LOCKIN_RANGE_MIN_DELAY_S,
     NONLOCAL_SR830_FULL_SCALE_V,
     SR830_TIME_CONSTANTS_S,
 )
@@ -77,9 +78,8 @@ PPMS_SR830_RANGE_LIMIT_S = 180.0
 PPMS_SR830_RANGE_LIMIT_STEPS = 36
 PPMS_FIRST_POINT_MAX_WINDOWS = 10
 PPMS_FIRST_POINT_TOLERANCE_FRACTION = 0.02
-PPMS_FIRST_POINT_FLOOR_FRACTION = (
-    PPMS_FIRST_POINT_TOLERANCE_FRACTION * 2.5 * LOCKIN_DOWNRANGE_FRACTION
-)
+# 0.05 % of full scale, as it was while the step-down threshold was 1 %: it does not follow the threshold.
+PPMS_FIRST_POINT_FLOOR_FRACTION = PPMS_FIRST_POINT_TOLERANCE_FRACTION * 2.5 * 0.01
 PPMS_ZURICH_TIME_CONSTANT_S = 1.0
 PPMS_ACQUISITION_S = 1.0
 PPMS_TEMPERATURE_ACQUISITION_S = 5.0
@@ -111,6 +111,7 @@ class SR830RangeState:
     sensitivity_index: int = 0
     low_range_count: int = 0
     range_cooldown: int = 0
+    range_changed_at: float = -math.inf
     overload_floor: int | None = None
     clear_latch_pending: bool = False
 
@@ -576,6 +577,7 @@ class PPMSScanRunner:
                     and old > max(0, floor)
                     and not (status & 8)
                     and magnitude < PPMS_SR830_DOWNRANGE_FRACTION * scales[old]
+                    and time.monotonic() - getattr(state, "range_changed_at", -math.inf) >= LOCKIN_RANGE_MIN_DELAY_S
                 ):
                     state.low_range_count += 1
                     if state.low_range_count >= PPMS_SR830_DOWNRANGE_READINGS:
@@ -590,6 +592,7 @@ class PPMSScanRunner:
                         state.low_range_count = 0
                         state.range_cooldown = PPMS_SR830_RANGE_COOLDOWN_READINGS
                         state.clear_latch_pending = True
+                        state.range_changed_at = time.monotonic()
                         action = f"SENS {old}->{requested} (low signal)"
                 else:
                     state.low_range_count = 0
@@ -616,6 +619,7 @@ class PPMSScanRunner:
                 state.low_range_count = 0
                 state.range_cooldown = PPMS_SR830_RANGE_COOLDOWN_READINGS
                 state.overload_floor = max(floor, requested)
+                state.range_changed_at = time.monotonic()
                 action = f"SENS {old}->{requested} (overload)"
             label = ("OVERLOAD; " if overloaded else "") + (
                 f"autorange {action}"

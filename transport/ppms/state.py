@@ -10,12 +10,22 @@ from transport.core.scan_lifecycle import ScanCloseHandoff
 from transport.ppms.controllers.environment import PPMSRemoteReadbackController
 from transport.ppms.controllers.visa import SafeVisaIdentityController
 from transport.ppms.controllers.zurich import ZurichMFLIController
+from transport.ppms.engine.field_lifecycle import (
+    PPMS_PERSIST_CLOSE_TIMEOUT_S,
+    PPMSFieldOwnershipState,
+    finalize_ppms_field_persistent,
+)
 from transport.ppms.engine.planning import (
     PPMS_FIELD_COMMANDING_MODES,
     PPMS_SR830_KEYS,
     PPMS_SR830_LABELS,
 )
-from transport.ppms.protocol import validate_ppms_field_command
+from transport.ppms.protocol import (
+    PPMS_FIELD_APPROACH_DEFAULT,
+    PPMS_FIELD_END_MODE_PERSISTENT,
+    PPMS_FIELD_SHUTDOWN_FALLBACK_RATE_OE_S,
+    validate_ppms_field_command,
+)
 
 PPMS_DEFAULT_RESOURCES = {
     "6221": "GPIB0::30::INSTR",
@@ -103,6 +113,8 @@ class PPMSAppState:
         self.last_readback: dict[str, object] | None = None
         self.environment_busy = False
         self.scan_running = False
+        self.field_ownership = PPMSFieldOwnershipState()
+        self.forced_disconnect_authorized = False
         self.active_scan_mode = ""
         self.zurich_busy = False
         self.zurich_reading = False
@@ -208,6 +220,38 @@ class PPMSAppState:
         device = str(controller.mfli_device or "This Zurich").upper()
         return f"{device} has no MF-MD option: it reads one harmonic at a time. Choose Zurich harmonic 1, 2 or 3 (1+2 and 1+2+3 need MF-MD, as on DEV4414)"
 
+    def close_persistent_failure_message(self) -> str | None:
+        """Return an explicit warning when close-time Persistent release failed."""
+        result = self.field_ownership.last_release_result
+        if (
+            result is not None
+            and not result.confirmed
+            and result.outcome != "skipped_disconnected"
+        ):
+            return result.message
+        if self.field_ownership.release_state == "zero_failed":
+            return "PPMS zeroing/Persistent before close failed; check MultiVu"
+        return None
+
+    def authorize_forced_disconnect(self) -> None:
+        """Authorize the active shutdown worker to disconnect PPMS without Persistent."""
+        self.forced_disconnect_authorized = True
+
+    def force_disconnect_ppms_on_close(
+        self, *, log_warning: Callable[[str], None] | None = None
+    ) -> None:
+        """Disconnect the PPMS environment controller after explicit user override."""
+        try:
+            self.ppms_environment_controller.disconnect()
+        except BaseException as error:
+            for sink in (log_warning, self.logger):
+                if sink is not None:
+                    try:
+                        sink(f"PPMS safe-close warning: {error}")
+                    except BaseException:
+                        pass
+                    return
+
     def wait_closed(self, timeout: float | None = None) -> bool:
         """Wait until hardware shutdown and lease release have completed."""
         return self._close_done.wait(timeout=timeout)
@@ -224,6 +268,8 @@ class PPMSAppState:
         log_warning: Callable[[str], None] | None = None,
         field_rate_fn: Callable[[], float] | None = None,
         field_approach_fn: Callable[[], int] | None = None,
+        close_persist_timeout_s: float = PPMS_PERSIST_CLOSE_TIMEOUT_S,
+        disconnect_on_unconfirmed_persistent: bool = True,
     ) -> None:
         """Close hardware and executors once with an atomic admission boundary."""
         with self._lifecycle_lock:
@@ -270,25 +316,69 @@ class PPMSAppState:
 
         def cleanup(after_worker: bool) -> None:
             errors: list[str] = []
+            persistent_confirmed_or_na = True
             if (
                 scan_was_running
                 and not after_worker
                 and self.active_scan_mode in PPMS_FIELD_COMMANDING_MODES
                 and not self.scan_field_zero_accepted
-                and self.ppms_environment_controller.connected
+                and getattr(self.ppms_environment_controller, "connected", False)
             ):
                 try:
-                    rate = field_rate_fn() if field_rate_fn is not None else 100.0
+                    rate = (
+                        field_rate_fn()
+                        if field_rate_fn is not None
+                        else PPMS_FIELD_SHUTDOWN_FALLBACK_RATE_OE_S
+                    )
                     _target, rate = validate_ppms_field_command(0.0, rate)
                     approach = (
-                        field_approach_fn() if field_approach_fn is not None else 0
+                        field_approach_fn()
+                        if field_approach_fn is not None
+                        else PPMS_FIELD_APPROACH_DEFAULT
                     )
                     self.ppms_environment_controller.set_field(
-                        0.0, rate, approach, 1
+                        0.0, rate, approach, PPMS_FIELD_END_MODE_PERSISTENT
                     )
+                    self.field_ownership.mark_zeroing_requested()
+                    self.scan_field_zero_accepted = True
+                    if hasattr(self.ppms_environment_controller, "read_environment"):
+                        result = finalize_ppms_field_persistent(
+                            self.ppms_environment_controller,
+                            intended_target_oe=0.0,
+                            rate_oe_s=rate,
+                            approach_code=approach,
+                            timeout_s=close_persist_timeout_s,
+                            logger=report_warning,
+                            already_commanded=True,
+                        )
+                        if not result.confirmed and result.outcome != "skipped_disconnected":
+                            self.field_ownership.record_release(result)
+                            persistent_confirmed_or_na = False
+                            errors.append(result.message)
+                        elif result.confirmed:
+                            self.field_ownership.record_release(result)
                 except BaseException as error:
+                    self.field_ownership.mark_zero_failed()
+                    persistent_confirmed_or_na = False
                     errors.append(
-                        f"PPMS: zeroing the field before close failed: {error}"
+                        f"PPMS: zeroing/persisting the field before close failed: {error}"
+                    )
+            elif getattr(self.ppms_environment_controller, "connected", False):
+                try:
+                    result = finalize_ppms_field_persistent(
+                        self.ppms_environment_controller,
+                        intended_target_oe=None,
+                        timeout_s=close_persist_timeout_s,
+                        logger=report_warning,
+                    )
+                    self.field_ownership.record_release(result)
+                    if not result.confirmed and result.outcome != "skipped_disconnected":
+                        persistent_confirmed_or_na = False
+                        errors.append(result.message)
+                except BaseException as error:
+                    persistent_confirmed_or_na = False
+                    errors.append(
+                        f"PPMS: confirming Persistent before close failed: {error}"
                     )
 
             for controller in self.ppms_instrument_controllers.values():
@@ -297,10 +387,15 @@ class PPMSAppState:
                 except BaseException as error:
                     errors.append(str(error))
 
-            try:
-                self.ppms_environment_controller.disconnect()
-            except BaseException as error:
-                errors.append(str(error))
+            if (
+                persistent_confirmed_or_na
+                or disconnect_on_unconfirmed_persistent
+                or self.forced_disconnect_authorized
+            ):
+                try:
+                    self.ppms_environment_controller.disconnect()
+                except BaseException as error:
+                    errors.append(str(error))
 
             try:
                 self.zurich_executor.shutdown(wait=True, cancel_futures=False)

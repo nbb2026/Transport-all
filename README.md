@@ -193,6 +193,8 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
     run's settings list the states under `pulse.states`.
   - In a wide Scan box the table stands beside the scan's rows; in a narrow
     one it is in the first row, beside the scan list.
+- **SHHV** opens on Angle+Field 0 to -360 in 5, Loops 1, Settle s 0.5, **Acquire s 2** (user's figure,
+  2026-12-03: "default use this parameters in the SHHV in RT"; only Acquire s changed, it was 5).
 - **PHE** opens as the user's figure of 2026-11-28: Angle+Field from 0
   to -360° in 5° steps, 1 loop, Settle s 0.5, Acquire s 2, no round trip,
   outer field 1000 G (one field), read current 0.5 mA RMS (1.5 until

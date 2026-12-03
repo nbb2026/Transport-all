@@ -1112,7 +1112,10 @@ RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_
 # scan's Loops box shows in this tab when the scan is chosen; the other tabs and scans keep what Loops held), Settle s
 # 10, Acquire s 10, Outer field 0 G, Pulse us 50 (the tab's one Pulse us box: the Switch states' widths follow it in
 # this tab, as they followed 30 us), Pulses 1 as before.
+# SHHV's Angle+Field since 2026-12-03 (user's figure of the Scan box: "default use this parameters in the SHHV in RT"):
+# 0 to -360 in 5, Loops 1 and Settle s 0.5 were the scan's already; Acquire s 2 is new (was 5).
 RTE_MEASUREMENT_START = {
+    "SHHV": dict(acquire_s={"Angle+Field": "2"}),
     "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="1000", acquire_s={"Angle+Field": "2"}),
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-3", "3", "0.1")}),
     "SSE": dict(scan="Field", current_ma="1.5", harmonic_a="2", ranges={"Field": ("-2", "2", "0.05")}),

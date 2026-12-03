@@ -456,8 +456,8 @@ class RTE(unittest.TestCase):
             # Round trip off (user, 2026-10-18: "default not click Round trip").
             self.assertFalse(panel.rte_round_trip.get())
             self.assertEqual([v.get() for v in panel.ppms_simple_range], ['0', '-360', '5'])
-            # Acquire s 5 (user's figure, 2026-11-16; 2 since 2026-10-18).
-            self.assertEqual(panel.ppms_acquisition_time_var.get(), '5')
+            # Acquire s 2 (user's figure, 2026-12-03: "default use this parameters in the SHHV in RT"; 5 from 2026-11-16).
+            self.assertEqual(panel.ppms_acquisition_time_var.get(), '2')
             measurement = panel.ppms_instruments_frame.parent
             rack = panel.rte_connection_widgets['kepco'][0].parent
             for key in ('6221', '2400'):

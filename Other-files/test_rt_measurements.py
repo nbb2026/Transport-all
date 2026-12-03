@@ -436,7 +436,7 @@ class ThePage(unittest.TestCase):
         panel.rte_set_measurement("PHE")
         self.assertEqual((box.get(), panel.ppms_transport_harmonic_a_var.get(), panel.ppms_acquisition_time_var.get()), ("1000", "1", "2"))
         panel.rte_set_measurement("SHHV")
-        self.assertEqual((box.get(), panel.ppms_transport_harmonic_a_var.get(), panel.ppms_acquisition_time_var.get()), (fields, "2", f"{app.RTE_ACQUISITION_S:g}"))
+        self.assertEqual((box.get(), panel.ppms_transport_harmonic_a_var.get(), panel.ppms_acquisition_time_var.get()), (fields, "2", "2"))  # SHHV Angle+Field Acquire s 2 since 2026-12-03 (user's figure)
         # Typed in PHE: SHHV still shows its own list, and PHE has the typed one again.
         panel.rte_set_measurement("PHE")
         box.set("350, 700")
@@ -715,7 +715,7 @@ class ThePage(unittest.TestCase):
             self.assertEqual(three()[:2], times, scan)
         # The other measurements show their scans' times as before, and the box keeps 500 G only for this tab.
         panel.rte_set_measurement("SHHV")
-        self.assertEqual(three(), (f"{app.RTE_SETTLE_S:g}", f"{app.RTE_ACQUISITION_S:g}", "200"))
+        self.assertEqual(three(), (f"{app.RTE_SETTLE_S:g}", "2", "200"))  # SHHV Angle+Field Acquire s 2 since 2026-12-03
         panel.rte_set_measurement("AHE")
         self.assertEqual(three()[:2], ("0.5", "2"))
 

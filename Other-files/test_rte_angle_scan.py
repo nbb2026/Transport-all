@@ -3302,7 +3302,7 @@ class OuterRowPageTests(unittest.TestCase):
         panel = AnglePageTests.build_page(self)
         outer = [widget for widget, _options in panel.rte_outer_widgets]
         label, entry = [widget for widget, _options in panel.rte_outer_list_widgets]
-        self.assertEqual(panel.ppms_acquisition_time_var.get(), "5", "the start-up mode's Acquire s")
+        self.assertEqual(panel.ppms_acquisition_time_var.get(), "2", "the start-up mode's Acquire s (SHHV Angle+Field: 2 since 2026-12-03)")
         self.mode(panel, "Field+Angle")
         self.assertFalse(label.grid_removed or entry.grid_removed, "the list row shown")
         self.assertTrue(all(w.grid_removed for w in outer), "the range row removed")
@@ -3334,7 +3334,7 @@ class OuterRowPageTests(unittest.TestCase):
         self.mode(panel, "Angle+Field")
         self.assertIs(entry.options["textvariable"], panel.rte_outer_ranges["Angle+Field"][0])
         self.assertEqual(panel.rte_outer_label.get(), "Outer field G:")
-        self.assertEqual(panel.ppms_acquisition_time_var.get(), "5")
+        self.assertEqual(panel.ppms_acquisition_time_var.get(), "2")  # SHHV Angle+Field: 2 since 2026-12-03
         self.mode(panel, "Field+Angle")
         self.assertEqual(panel.rte_outer_ranges["Field+Angle"][0].get(), "90, 0, -90")
         # Field alone: the same sweep, no outer row.

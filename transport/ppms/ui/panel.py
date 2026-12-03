@@ -43,6 +43,12 @@ from transport.ppms.controllers.zurich import (
     zurich_mfli_label,
 )
 from transport.ppms.engine.errors import PPMSScanCancelled
+from transport.ppms.engine.field_lifecycle import (
+    PPMS_PERSIST_CLOSE_TIMEOUT_S,
+    finalize_ppms_field_persistent,
+    is_ppms_field_driven_stable,
+    is_ppms_field_persistent,
+)
 from transport.ppms.engine.macro import MacroRunner
 from transport.ppms.engine.motor import PPMSMotorDebug, PPMSMotorService
 from transport.ppms.engine.planning import (
@@ -69,7 +75,6 @@ from transport.ppms.engine.runner import (
     NONLOCAL_FSCAN_START_HZ,
     NONLOCAL_FSCAN_STOP_HZ,
     PPMS_ACQUISITION_S,
-    PPMS_FIELD_RATE_DEFAULT_OE_S,
     PPMS_PERSISTENT_CONFIRM_S,
     PPMS_PERSISTENT_MARGIN_S,
     PPMS_ROTATOR_MOVE_ALLOWANCE_S,
@@ -89,9 +94,19 @@ from transport.ppms.engine.runner import (
     ppms_sr830_address,
 )
 from transport.ppms.protocol import (
+    PPMS_FIELD_APPROACH_DEFAULT_LABEL,
+    PPMS_FIELD_END_MODE_PERSISTENT,
+    PPMS_FIELD_MANUAL_END_MODE_DEFAULT_LABEL,
+    PPMS_FIELD_PERSIST_ZERO_APPROACH,
+    PPMS_FIELD_RATE_DEFAULT_OE_S,
+    PPMS_TEMPERATURE_APPROACH_DEFAULT_LABEL,
+    PPMS_TEMPERATURE_DEFAULT_RATE_K_MIN,
     PPMS_TEMPERATURE_LOW_BOUNDARY_K,
     PPMS_TEMPERATURE_LOW_MAX_RATE_K_MIN,
+    ppms_field_approach_code,
+    ppms_field_mode_code,
     ppms_scan_temperature_segments,
+    ppms_temperature_approach_code,
     validate_ppms_field_command,
     validate_ppms_temperature_command,
 )
@@ -149,6 +164,7 @@ class PPMSPanelView:
             field_ready_fn=ppms_field_is_ready,
             stop_scan_fn=self.stop_ppms_field_scan,
             post_ui=shell.post_ui,
+            field_ownership=state.field_ownership,
         )
 
         self.ppms_poll_inflight = False
@@ -242,17 +258,25 @@ class PPMSPanelView:
             ],
         }
         self.ppms_temperature_target_var = tk.StringVar(value="300")
-        self.ppms_temperature_rate_var = tk.StringVar(value="10")
+        self.ppms_temperature_rate_var = tk.StringVar(
+            value=f"{PPMS_TEMPERATURE_DEFAULT_RATE_K_MIN:g}"
+        )
         self.ppms_temperature_target_var.trace_add(
             "write", self._ppms_adjust_low_temperature_rate
         )
-        self.ppms_temperature_approach_var = tk.StringVar(value="No overshoot")
+        self.ppms_temperature_approach_var = tk.StringVar(
+            value=PPMS_TEMPERATURE_APPROACH_DEFAULT_LABEL
+        )
         self.ppms_field_target_var = tk.StringVar(value="0")
         self.ppms_field_rate_var = tk.StringVar(
             value=f"{PPMS_FIELD_RATE_DEFAULT_OE_S:g}"
         )
-        self.ppms_field_approach_var = tk.StringVar(value="No overshoot")
-        self.ppms_field_mode_var = tk.StringVar(value="Persistent")
+        self.ppms_field_approach_var = tk.StringVar(
+            value=PPMS_FIELD_APPROACH_DEFAULT_LABEL
+        )
+        self.ppms_field_mode_var = tk.StringVar(
+            value=PPMS_FIELD_MANUAL_END_MODE_DEFAULT_LABEL
+        )
         self.ppms_field_step_var = tk.StringVar(value="1000")
         self.ppms_field_scan_start_var = tk.StringVar(value="0")
         self.ppms_field_scan_end_var = tk.StringVar(value="0")
@@ -1009,9 +1033,9 @@ class PPMSPanelView:
         )
         self.ppms_zero_persist_button = ttk.Button(
             actions,
-            text="Zero field + persist after scan",
+            text="0 Oe + 300 K after scan",
             command=self._queue_ppms_zero_persist,
-            width=26,
+            width=0,
             state="disabled",
         )
         self.ppms_zero_persist_button.grid(row=0, column=3)
@@ -1554,28 +1578,23 @@ class PPMSPanelView:
             )
 
     def _ppms_temperature_approach_code(self, label: str) -> int:
-        try:
-            return {"Fast settle": 0, "No overshoot": 1}[str(label)]
-        except KeyError as error:
-            raise ValueError("Please select a valid PPMS temperature approach") from error
+        return ppms_temperature_approach_code(label)
 
     def _ppms_field_approach_code(self, label: str) -> int:
-        try:
-            return {"Linear": 0, "No overshoot": 1, "Oscillate": 2}[str(label)]
-        except KeyError as error:
-            raise ValueError("Please select a valid PPMS field approach") from error
+        return ppms_field_approach_code(label)
 
     def _ppms_field_mode_code(self, label: str) -> int:
-        try:
-            return {"Persistent": 0, "Driven": 1}[str(label)]
-        except KeyError as error:
-            raise ValueError("Please select a valid PPMS field end mode") from error
+        return ppms_field_mode_code(label)
 
     def _ppms_adjust_low_temperature_rate(self, *_args) -> None:
         try:
             target = float(self.ppms_temperature_target_var.get())
             if math.isfinite(target) and target > 0:
-                rate = "1" if target < 10 else "10"
+                rate = (
+                    f"{PPMS_TEMPERATURE_LOW_MAX_RATE_K_MIN:g}"
+                    if target < 10
+                    else f"{PPMS_TEMPERATURE_DEFAULT_RATE_K_MIN:g}"
+                )
                 if self.ppms_temperature_rate_var.get() != rate:
                     self.ppms_temperature_rate_var.set(rate)
         except (ValueError, TypeError, tk.TclError):
@@ -1643,9 +1662,12 @@ class PPMSPanelView:
         try:
             if (
                 float(self.ppms_temperature_target_var.get()) < 10
-                and float(self.ppms_temperature_rate_var.get()) > 1
+                and float(self.ppms_temperature_rate_var.get())
+                > PPMS_TEMPERATURE_LOW_MAX_RATE_K_MIN
             ):
-                self.ppms_temperature_rate_var.set("1")
+                self.ppms_temperature_rate_var.set(
+                    f"{PPMS_TEMPERATURE_LOW_MAX_RATE_K_MIN:g}"
+                )
         except (ValueError, TypeError, tk.TclError):
             pass
         try:
@@ -1659,7 +1681,9 @@ class PPMSPanelView:
                     and rate > PPMS_TEMPERATURE_LOW_MAX_RATE_K_MIN
                 ):
                     rate = PPMS_TEMPERATURE_LOW_MAX_RATE_K_MIN
-                    self.ppms_temperature_rate_var.set("1")
+                    self.ppms_temperature_rate_var.set(
+                        f"{PPMS_TEMPERATURE_LOW_MAX_RATE_K_MIN:g}"
+                    )
             validate_ppms_temperature_command(target, rate, current)
             approach = self._ppms_temperature_approach_code(
                 self.ppms_temperature_approach_var.get()
@@ -1807,24 +1831,28 @@ class PPMSPanelView:
         def operation():
             remote = self.state.ppms_environment_controller
             data = remote.read_environment()
-            status = str(data.get("field_status", "")).strip().lower()
-            if status in ("persistent", "stablepersistent"):
+            status = str(data.get("field_status", "")).strip()
+            if is_ppms_field_persistent(status):
                 return dict(
                     data,
                     command_verification="Field confirmed Persistent; no set command sent",
                 )
-            if status not in ("stabledriven", "driven", "holding", "stable"):
+            if not is_ppms_field_driven_stable(status):
                 raise RuntimeError(
                     f"Field not yet stable, not switching to Persistent: {data.get('field_status')}"
                 )
             target, _ = validate_ppms_field_command(float(data["field_oe"]), rate)
-            result = remote.set_field(target, rate, 0, 0)
+            result = remote.set_field(
+                target,
+                rate,
+                PPMS_FIELD_PERSIST_ZERO_APPROACH,
+                PPMS_FIELD_END_MODE_PERSISTENT,
+            )
             return dict(
                 result,
                 command_verification=(
                     "Field confirmed Persistent"
-                    if str(result.get("field_status", "")).strip().lower()
-                    in ("persistent", "stablepersistent")
+                    if is_ppms_field_persistent(result.get("field_status", ""))
                     else "Persistent requested; the switch may take time, watch the live field status"
                 ),
             )
@@ -2625,21 +2653,31 @@ class PPMSPanelView:
                 )
             return
         self.state.environment_busy = True
-        self.ppms_connection_var.set("Disconnecting PPMS client…")
+        self.ppms_connection_var.set("Confirming Persistent before disconnecting PPMS…")
         self._set_ppms_environment_ui(True)
-        future = self.state.ppms_executor.submit(
-            self.state.ppms_environment_controller.disconnect
-        )
 
-        def finished() -> None:
-            self.state.environment_busy = False
-            try:
-                future.result()
-            except BaseException as error:
-                if not self.shell.closing:
-                    messagebox.showerror(
-                        "PPMS disconnect failed", str(error), parent=self.root
-                    )
+        def publish_readback(data: dict[str, object]) -> None:
+            if not self.shell.closing:
+                snap = dict(data)
+                self.shell.post_ui(lambda d=snap: self._apply_ppms_environment_readback(d))
+
+        def release_and_disconnect():
+            remote = self.state.ppms_environment_controller
+            release = finalize_ppms_field_persistent(
+                remote,
+                intended_target_oe=None,
+                timeout_s=PPMS_PERSIST_CLOSE_TIMEOUT_S,
+                on_readback=publish_readback,
+                logger=self.shell.thread_log,
+            )
+            if release.confirmed or release.outcome == "skipped_disconnected":
+                remote.disconnect()
+                return release, True
+            return release, False
+
+        future = self.state.ppms_executor.submit(release_and_disconnect)
+
+        def reset_disconnected_ui(status_text: str = "Not connected") -> None:
             self.ppms_temperature_var.set("-- K")
             self.ppms_temperature_status_var.set("Status: --")
             self.ppms_field_var.set("-- Oe")
@@ -2647,8 +2685,54 @@ class PPMSPanelView:
             self.state.last_readback = None
             self.state.persistent_watch = None
             self.ppms_control_safety_var.set(False)
-            self.ppms_connection_var.set("Not connected")
+            self.ppms_connection_var.set(status_text)
             self._set_ppms_environment_ui(False)
+
+        def force_disconnect() -> None:
+            self.state.environment_busy = True
+            self.ppms_connection_var.set("Disconnecting PPMS client (override)…")
+            self._set_ppms_environment_ui(True)
+            override_future = self.state.ppms_executor.submit(
+                self.state.ppms_environment_controller.disconnect
+            )
+
+            def override_done() -> None:
+                self.state.environment_busy = False
+                try:
+                    override_future.result()
+                except BaseException as error:
+                    if not self.shell.closing:
+                        messagebox.showerror(
+                            "PPMS disconnect failed", str(error), parent=self.root
+                        )
+                reset_disconnected_ui("Disconnected (Persistent NOT confirmed; check MultiVu)")
+
+            override_future.add_done_callback(lambda _f: self.shell.post_ui(override_done))
+
+        def finished() -> None:
+            self.state.environment_busy = False
+            try:
+                release, disconnected = future.result()
+            except BaseException as error:
+                if not self.shell.closing:
+                    messagebox.showerror(
+                        "PPMS disconnect failed", str(error), parent=self.root
+                    )
+                reset_disconnected_ui()
+                return
+            if not disconnected:
+                self.ppms_connection_var.set(release.message)
+                self._set_ppms_environment_ui(True)
+                if not self.shell.closing and messagebox.askyesno(
+                    "PPMS disconnect — Persistent not confirmed",
+                    f"{release.message}\n\nDisconnect PPMS client anyway? "
+                    "(The magnet may still be Driven; check MultiVu.)",
+                    icon="warning",
+                    parent=self.root,
+                ):
+                    force_disconnect()
+                return
+            reset_disconnected_ui()
 
         future.add_done_callback(lambda _future: self.shell.post_ui(finished))
 
@@ -4237,7 +4321,7 @@ class PPMSPanelView:
         self.state.scan_stop_button = ""
         self.state.zero_persist_pending = False
         self.ppms_zero_persist_button.configure(
-            text="Zero field + persist after scan"
+            text="0 Oe + 300 K after scan"
         )
         self.state.active_scan_mode = mode
         self.ppms_plot_addresses = dict(zip(active_lockins, addresses))
@@ -4336,16 +4420,16 @@ class PPMSPanelView:
         if self.state.zero_persist_pending:
             self.state.zero_persist_pending = False
             self.ppms_zero_persist_button.configure(
-                text="Zero field + persist after scan"
+                text="0 Oe + 300 K after scan"
             )
             self.ppms_field_scan_status_var.set(
-                "Zero field + persist after this scan: cancelled"
+                "Zero field + 300 K after this scan: cancelled"
             )
             return
         self.state.zero_persist_pending = True
-        self.ppms_zero_persist_button.configure(text="Queued: zero + persist")
+        self.ppms_zero_persist_button.configure(text="Queued: 0 Oe + 300 K")
         self.ppms_field_scan_status_var.set(
-            "Queued: after this scan completes normally, the field is zeroed and switched to Persistent; click again to cancel"
+            "Queued: after this scan completes normally, outputs turn off, field zeros + Persistent, then warms to 300 K; click again to cancel"
         )
 
     def save_ppms_field_scan_csv(self) -> None:
@@ -4508,7 +4592,7 @@ class PPMSPanelView:
     def on_zero_persist_button_reset(self) -> None:
         if not self.shell.closing:
             self.ppms_zero_persist_button.configure(
-                text="Zero field + persist after scan"
+                text="0 Oe + 300 K after scan"
             )
 
     def capture_plot_snapshots(self, recorder, points: int) -> None:
@@ -4714,6 +4798,11 @@ class PPMSPanelView:
         elif not outputs_confirmed:
             text = f"The scan {outcome}, but the 6221 was not confirmed at zero: CHECK IT.\n\n{zeroing}"
             self._show_error_later("PPMS outputs", text)
+        elif self.state.field_ownership.release_state == "release_failed":
+            self._show_error_later(
+                label,
+                f"Scan data was saved, but PPMS Persistent release was not confirmed.\n\n{zeroing}",
+            )
         if problems:
             text = f"The run log was not closed cleanly: {'; '.join(problems)}\n\nThe live CSV keeps every saved point."
             self._show_error_later("PPMS run log", text)
@@ -4723,7 +4812,7 @@ class PPMSPanelView:
         live readbacks, safety warnings and the log keep running behind it."""
         try:
             self.root.after(0, show)
-        except tk.TclError:
+        except (tk.TclError, AttributeError):
             pass
 
     def _show_error_later(self, title: str, text: str) -> None:
@@ -5019,7 +5108,9 @@ class PPMSPanelView:
                     series_markers=markers[channel],
                 )
 
-    def safe_close_ppms(self) -> None:
+    def safe_close_ppms(
+        self, *, disconnect_on_unconfirmed_persistent: bool = True
+    ) -> None:
         if self.ppms_poll_after_id is not None:
             try:
                 self.root.after_cancel(self.ppms_poll_after_id)
@@ -5044,6 +5135,7 @@ class PPMSPanelView:
             log_warning=self.shell.append_log,
             field_rate_fn=field_rate,
             field_approach_fn=field_approach,
+            disconnect_on_unconfirmed_persistent=disconnect_on_unconfirmed_persistent,
         )
 
 

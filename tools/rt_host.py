@@ -940,6 +940,45 @@ SOURCE_REPLACE = (
      "                start = time.monotonic()\n                count, sums, overloaded_samples = 0, {}, 0\n                first_reading = bool(self.__dict__.get('ppms_range_first_point'))\n"),
     ('            if action:\n                return self._ppms_sr830_settle_s(key, 5.0)\n            return 0.\n',
      "            if action:\n                return max(self._ppms_sr830_settle_s(key, 5.0), LOCKIN_RANGE_MIN_DELAY_S if 'low signal' in action else 0.)\n            return 0.\n"),
+    # Angle+Field, sweeps that alternate (user, 2026-12-03: "Improve the SHHV-Angle+field scan mode, First, move to
+    # either 0° or −360°, depending on which angle is closer to the current position. For example, if the initial
+    # position is 0°, sweep from 0° to −360° at the first magnetic field, then from −360° to 0° at the second magnetic
+    # field, and from 0° to −360° at the third magnetic field. Continue alternating the sweep direction for subsequent
+    # magnetic fields."): the stage is read once when the scan (each harmonic pass) starts; the first field's sweep
+    # starts at whichever of the first and the last angle of the Start / End / Step sweep is nearer, and each next
+    # field's sweep runs the other way, so the stage is never turned back between fields.  A sweep that ends where it
+    # starts (Round trip) is never reversed.  With Loops above 1 the whole of a field's angles is reversed.  The
+    # "point" and "loop" of a row count in the order measured.  A stage that cannot be read: first sweep from Start.
+    # Angle+Current keeps going back to Start (not asked).
+    ("            points = [(step_index, step_value, loop, point, target) for step_index, step_value in steps for loop, point, target in plan]\n",
+     "            points = self._rte_alternating_angle_points(mode, steps, plan) if mode == 'Angle+Field' and outer else [(step_index, step_value, loop, point, target) for step_index, step_value in steps for loop, point, target in plan]\n"),
+    ('    def _rte_scan_move_stage(self, target):\n',
+     "    def _rte_alternating_angle_points(self, mode, steps, plan):\n"
+     "        first, last = plan[0][2], plan[-1][2]\n"
+     "        back = False\n"
+     "        if first != last:\n"
+     "            here = self._rte_scan_stage_columns(mode)['stage_angle_deg']\n"
+     "            back = here != '' and math.isfinite(here) and abs(here - last) < abs(here - first)\n"
+     "            self._rte_log('angle_sweep_order', stage_angle_deg=here, first_sweep_from_deg=last if back else first, first_sweep_to_deg=first if back else last, alternating=True)\n"
+     "            self._rte_log_check()\n"
+     "        turned = [(loop, point, target) for (loop, point, _old), (_loop, _point, target) in zip(plan, reversed(plan))]\n"
+     "        points = []\n"
+     "        for step_index, step_value in steps:\n"
+     "            points += [(step_index, step_value, loop, point, target) for loop, point, target in (turned if back else plan)]\n"
+     "            back = back != (first != last)\n"
+     "        return points\n"
+     "    def _rte_scan_move_stage(self, target):\n"),
+    ("            turning = sum(abs(b - a) for a, b in zip(angles, angles[1:]))\n            steps_s = len(outer)",
+     "            turning = sum(abs(b - a) for a, b in zip(angles, angles[1:]))\n"
+     "            if mode == 'Angle+Field':\n"
+     "                turning = sum(abs(b[2] - a[2]) for a, b in zip(plan, plan[1:])) * len(outer) * len(passes)\n"
+     "            steps_s = len(outer)"),
+    ("{len(plan)} angles. The stage goes back '\n                f'to {first:g}° as the first move of each {unit}\\'s sweep, after the {unit} has changed.\\n\\n'\n",
+     "{len(plan)} angles. ' + (f'The first field\\'s sweep starts at whichever of {first:g}° and {plan[-1][2]:g}° is nearer to where the stage is, and each next field\\'s sweep runs the other way, so the stage is not turned back between fields.\\n\\n' if mode == 'Angle+Field' and plan[-1][2] != first else f'The stage goes back '\n                f'to {first:g}° as the first move of each {unit}\\'s sweep, after the {unit} has changed.\\n\\n') + (\n"),
+    ("{moves} stage moves ({steps - 1} of them back to '\n                f'{first:g}°), {turning:g}° of turning in all.\\n\\n'\n",
+     "{moves} stage moves' + ('' if mode == 'Angle+Field' and plan[-1][2] != first else f' ({steps - 1} of them back to {first:g}°)') + (\n                f', {turning:g}° of turning in all.\\n\\n'\n"),
+    ("                f'within ±{NEWMARK_CABLE_LIMIT_DEG:g}° of it). Can the wires follow?\\n\\nStart the scan?')\n    def _rte_run_settings(",
+     "                f'within ±{NEWMARK_CABLE_LIMIT_DEG:g}° of it). Can the wires follow?\\n\\nStart the scan?')))\n    def _rte_run_settings("),
 )
 
 # SSE's geometry buttons (see the SOURCE_REPLACE block "SSE's stage row"): the text on the button and the tag in the file name.

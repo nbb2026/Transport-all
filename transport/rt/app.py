@@ -11045,6 +11045,8 @@ class RTEPanel(PPMSPanel):
         if outer and angle:
             angles = [target for _loop, _point, target in plan] * (len(outer) * len(passes))
             turning = sum(abs(b - a) for a, b in zip(angles, angles[1:]))
+            if mode == 'Angle+Field':
+                turning = sum(abs(b[2] - a[2]) for a, b in zip(plan, plan[1:])) * len(outer) * len(passes)
             steps_s = len(outer) * STFMR_FIELD_SETTLE_REQUIRED_SAMPLES * RTE_FIELD_SETTLE_POLL_S if mode in RTE_FIELD_OUTER_MODES else (len(outer) - 1) * duration
             least_s += turning / NEWMARK_SPEED_DEG_S + len(passes) * steps_s
         if current_outer:
@@ -11689,18 +11691,18 @@ class RTEPanel(PPMSPanel):
         passes_text = f' Each of the {len(passes)} harmonic passes runs the whole {unit} x angle scan.' if len(passes) > 1 else ''
         return (f'{mode} scan.\n\n{outer_text}\n\n'
                 f'Angles of each {unit}, the INNER loop: from {first:g}° to {last:g}° (step '
-                f'{abs(float(self.ppms_simple_range[2].get())):g}°{trip}): {len(plan)} angles. The stage goes back '
-                f'to {first:g}° as the first move of each {unit}\'s sweep, after the {unit} has changed.\n\n'
+                f'{abs(float(self.ppms_simple_range[2].get())):g}°{trip}): {len(plan)} angles. ' + (f'The first field\'s sweep starts at whichever of {first:g}° and {plan[-1][2]:g}° is nearer to where the stage is, and each next field\'s sweep runs the other way, so the stage is not turned back between fields.\n\n' if mode == 'Angle+Field' and plan[-1][2] != first else f'The stage goes back '
+                f'to {first:g}° as the first move of each {unit}\'s sweep, after the {unit} has changed.\n\n') + (
                 f'{len(outer)} {unit} steps x {len(plan)} angles x {len(passes)} harmonic pass(es) = '
-                f'{len(plan) * steps} points.{passes_text} {moves} stage moves ({steps - 1} of them back to '
-                f'{first:g}°), {turning:g}° of turning in all.\n\n'
+                f'{len(plan) * steps} points.{passes_text} {moves} stage moves' + ('' if mode == 'Angle+Field' and plan[-1][2] != first else f' ({steps - 1} of them back to {first:g}°)') + (
+                f', {turning:g}° of turning in all.\n\n'
                 f'Each angle waits {settle_text} before it is read; the scan takes at least {least_text} (the '
                 f'turning counted, the move to the first angle not).{ramp_text}\n\n'
                 f'When the scan ends (completed, stopped or failed) the 6221 and then the {name} are zeroed; the '
                 'stage stays where the scan left it.\n\n'
                 'The Newmark stage turns the SAMPLE HOLDER with its wires attached, at '
                 f'{NEWMARK_SPEED_DEG_S:g}°/s, to each angle counted from the stage zero (absolute moves, all '
-                f'within ±{NEWMARK_CABLE_LIMIT_DEG:g}° of it). Can the wires follow?\n\nStart the scan?')
+                f'within ±{NEWMARK_CABLE_LIMIT_DEG:g}° of it). Can the wires follow?\n\nStart the scan?')))
     def _rte_run_settings(self, mode, plan, passes, settings, limit, field_current, stable, duration, pass_settles, settle_s, typed_name, outer=None):
         state = self.__dict__
         def box(variable):
@@ -11948,7 +11950,7 @@ class RTEPanel(PPMSPanel):
             sweep_peak = math.sqrt(2.0) * max((p[2] for p in plan)) * 0.001 if mode == 'Current' else math.sqrt(2.0) * max(outer) * 0.001 if mode in RTE_CURRENT_OUTER_MODES else None
             stage_fixed = {} if angle or field_angle or (pulse and pulse.get('states') and pulse['states'][0]['angle_deg'] is not None) else self._rte_scan_stage_columns(mode)
             steps = tuple(enumerate(outer, 1)) if outer else ((None, None),)
-            points = [(step_index, step_value, loop, point, target) for step_index, step_value in steps for loop, point, target in plan]
+            points = self._rte_alternating_angle_points(mode, steps, plan) if mode == 'Angle+Field' and outer else [(step_index, step_value, loop, point, target) for step_index, step_value in steps for loop, point, target in plan]
             for index, (step_index, step_value, loop, point, target) in enumerate(points, 1):
                 self._rte_wait(0)
                 progress = index + settings.get('progress_offset', 0)
@@ -12187,6 +12189,20 @@ class RTEPanel(PPMSPanel):
         self._rte_log('stage_read', connected=True, angle_deg=found['stage_angle_deg'], px=found['stage_position_steps'], steps_per_degree=found['stage_steps_per_degree'], moving=moving)
         self._rte_log_check()
         return found
+    def _rte_alternating_angle_points(self, mode, steps, plan):
+        first, last = plan[0][2], plan[-1][2]
+        back = False
+        if first != last:
+            here = self._rte_scan_stage_columns(mode)['stage_angle_deg']
+            back = here != '' and math.isfinite(here) and abs(here - last) < abs(here - first)
+            self._rte_log('angle_sweep_order', stage_angle_deg=here, first_sweep_from_deg=last if back else first, first_sweep_to_deg=first if back else last, alternating=True)
+            self._rte_log_check()
+        turned = [(loop, point, target) for (loop, point, _old), (_loop, _point, target) in zip(plan, reversed(plan))]
+        points = []
+        for step_index, step_value in steps:
+            points += [(step_index, step_value, loop, point, target) for loop, point, target in (turned if back else plan)]
+            back = back != (first != last)
+        return points
     def _rte_scan_move_stage(self, target):
         stage = self.rte_controllers['newmark']
         try:

@@ -250,6 +250,15 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   should be right."): during the first point of a pass or outer step every reading is a check, and under
   10 % the SR830 steps down at once, waits 5 time constants and at least 3 s, and is read again, until the
   reading is in range. The later points keep the rule above (three low points in a row).
+- **Angle+Field sweeps alternate** (2026-12-03, user: "First, move to either 0° or −360°, depending on
+  which angle is closer to the current position ... Continue alternating the sweep direction for subsequent
+  magnetic fields."): the stage is read when the scan (each harmonic pass) starts; the first field's sweep
+  starts at whichever of the first and the last angle of Start / End / Step is nearer (as far from both: the
+  first), and each next field's sweep runs the other way, so the stage is not turned back between fields.
+  The rows of every second field are therefore in the opposite angle order (`point` counts in the order
+  measured; `stage_angle_deg` says where). Round trip ends where it starts and is not reversed; with Loops
+  above 1 the whole of a field's angles is reversed; a stage that cannot be read starts at Start. The log
+  has `angle_sweep_order`. Angle+Current still goes back to Start for each current.
 - **The sample angle is in every results file** (2026-12-02, user: "the RT
   program should save the sample angle in the results file correspondingly.").
   The scans that turn the stage (the Angle scans, Field+Angle, a Switch scan

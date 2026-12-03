@@ -1229,8 +1229,8 @@ class OuterScanTests(RunLogBase):
         rows = self.rows(h)
         self.assertEqual([(r["outer_target_field_g"], r["outer_field_index"], float(r["stage_angle_deg"]))
                           for r in rows],
-                         [("100.0", "1", 0.0), ("100.0", "1", 10.0), ("20.0", "2", 0.0), ("20.0", "2", 10.0),
-                          ("100.0", "3", 0.0), ("100.0", "3", 10.0)])
+                         [("100.0", "1", 0.0), ("100.0", "1", 10.0), ("20.0", "2", 10.0), ("20.0", "2", 0.0),
+                          ("100.0", "3", 0.0), ("100.0", "3", 10.0)], "the second field's sweep runs back (2026-12-03)")
         for r in rows:
             target = float(r["outer_target_field_g"])
             self.assertAlmostEqual(float(r["measured_field_g"]), target, delta=2.0, msg="within the tolerance")
@@ -1260,6 +1260,86 @@ class OuterScanTests(RunLogBase):
         drawn = next(c for c in reversed(h.draw.call_args_list) if c.args[1])
         self.assertEqual({" ".join(name.split(" ")[1:3]) for name in drawn.args[1]},
                          {"#1 +100", "#2 +20", "#3 +100"})
+
+    # ---- Angle+Field, sweeps that alternate (user, 2026-12-03: "First, move to either 0° or −360°, depending on
+    # which angle is closer to the current position ... Continue alternating the sweep direction for subsequent
+    # magnetic fields.") ----
+
+    def angle_rows(self, h):
+        return [(r["outer_field_index"], float(r["stage_angle_deg"])) for r in self.rows(h)]
+
+    def moves(self, h):
+        return [entry[2] for entry in h.log if entry[:2] == ("stage", "move")]
+
+    def test_the_sweeps_alternate_from_the_start_angle(self):
+        h = self.make_field_list("100, 20 100 50", span=("0", "20", "10"))
+        self.start(h)
+        h.showerror.assert_not_called()
+        question = h.askyesno.call_args.args[1]
+        self.assertIn("3 angles. The first field's sweep starts at whichever of 0° and 20° is nearer to where the "
+                      "stage is, and each next field's sweep runs the other way, so the stage is not turned back "
+                      "between fields.", question)
+        self.assertIn("12 stage moves, 80° of turning in all.", question)
+        self.assertNotIn("of them back to", question)
+        self.assertEqual(self.moves(h), [0.0, 10.0, 20.0, 20.0, 10.0, 0.0, 0.0, 10.0, 20.0, 20.0, 10.0, 0.0])
+        self.assertEqual(self.angle_rows(h), [("1", 0.0), ("1", 10.0), ("1", 20.0), ("2", 20.0), ("2", 10.0), ("2", 0.0),
+                                              ("3", 0.0), ("3", 10.0), ("3", 20.0), ("4", 20.0), ("4", 10.0), ("4", 0.0)])
+        (order,) = [e for e in self.events(h) if e["event"] == "angle_sweep_order"]
+        self.assertEqual((order["stage_angle_deg"], order["first_sweep_from_deg"], order["first_sweep_to_deg"]), (0.0, 0.0, 20.0))
+        self.assertEqual({entry[-1] for entry in h.log}, {h.worker}, "the stage is read on the worker")
+        self.assertEqual(h.panel.ppms_field_scan_status_var.get(), "Completed; KEPCO and 6221 zeroed; stage at +0.000°")
+
+    def test_a_stage_nearer_the_end_angle_starts_there(self):
+        h = self.make_field_list("100, 20 100", span=("0", "20", "10"))
+        h.sim.px = 150000                       # 15°: nearer 20° than 0°
+        self.start(h)
+        h.showerror.assert_not_called()
+        self.assertEqual(self.moves(h), [20.0, 10.0, 0.0, 0.0, 10.0, 20.0, 20.0, 10.0, 0.0])
+        self.assertEqual([angle for _step, angle in self.angle_rows(h)], [20.0, 10.0, 0.0, 0.0, 10.0, 20.0, 20.0, 10.0, 0.0])
+        (order,) = [e for e in self.events(h) if e["event"] == "angle_sweep_order"]
+        self.assertEqual((order["stage_angle_deg"], order["first_sweep_from_deg"], order["first_sweep_to_deg"]), (15.0, 20.0, 0.0))
+
+    def test_a_stage_half_way_starts_at_the_start_angle(self):
+        h = self.make_field_list("100, 20", span=("0", "20", "10"))
+        h.sim.px = 100000                       # 10°: as far from both
+        self.start(h)
+        self.assertEqual(self.moves(h), [0.0, 10.0, 20.0, 20.0, 10.0, 0.0])
+
+    def test_a_round_trip_is_not_reversed(self):
+        h = self.make_field_list("100, 20", span=("0", "20", "10"))
+        h.sim.px = 190000
+        h.panel.rte_round_trip.set(True)
+        self.start(h)
+        h.showerror.assert_not_called()
+        question = h.askyesno.call_args.args[1]
+        self.assertIn("The stage goes back to 0° as the first move of each field's sweep", question)
+        self.assertIn("10 stage moves (1 of them back to 0°), 80° of turning in all.", question)
+        self.assertEqual(self.moves(h), [0.0, 10.0, 20.0, 10.0, 0.0] * 2)
+        self.assertEqual([e for e in self.events(h) if e["event"] == "angle_sweep_order"], [])
+
+    def test_an_unreadable_stage_starts_at_the_start_angle(self):
+        h = self.make_field_list("100, 20", span=("0", "20", "10"))
+        h.sim.px = 190000
+        stage = h.panel.rte_controllers["newmark"]
+        real, calls = stage.read_state, []
+
+        def read_state(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("no answer")
+            return real(*args, **kwargs)
+        with patch.object(stage, "read_state", side_effect=read_state):
+            self.start(h)
+        self.assertEqual(self.moves(h), [0.0, 10.0, 20.0, 20.0, 10.0, 0.0])
+        (order,) = [e for e in self.events(h) if e["event"] == "angle_sweep_order"]
+        self.assertEqual((order["stage_angle_deg"], order["first_sweep_from_deg"]), ("", 0.0))
+
+    def test_angle_current_still_goes_back_to_the_start_angle(self):
+        h = self.make_outer("Angle+Current", ("0.01", "0.02", "0.01"), span=("0", "20", "10"))
+        self.start(h)
+        h.showerror.assert_not_called()
+        self.assertEqual(self.moves(h), [0.0, 10.0, 20.0] * 2)
+        self.assertEqual([e for e in self.events(h) if e["event"] == "angle_sweep_order"], [])
 
     def test_angle_field_refuses_a_bad_list_before_anything_moves(self):
         for typed, message in (("", "Outer field G: type the fields in G in the order to scan"),

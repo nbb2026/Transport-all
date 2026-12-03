@@ -33,6 +33,7 @@ from transport.common.harmonics import DEFAULT_HARMONIC_MODE_ORDERS
 from transport.ppms.controllers.sr830 import (
     LOCKIN_DOWNRANGE_FRACTION,
     LOCKIN_DOWNRANGE_READINGS,
+    LOCKIN_RANGE_MIN_DELAY_S,
     LOCKIN_UPRANGE_FRACTION,
     NONLOCAL_LOCKIN_FILTER_ORDER,
     NONLOCAL_LOCKIN_TIME_CONSTANT_S,
@@ -1692,6 +1693,7 @@ class ZurichMFLIController:
         self.mfli_config["input_range_v"] = new_range
         self.mfli_low_range_count = 0
         self.mfli_range_cooldown = 3
+        self.mfli_range_changed_at = time.monotonic()
         self.mfli_initial_autorange_pending = False
         if reason in self.MFLI_RANGE_FRESH_REASONS:
             self.forget_mfli_range_guard()
@@ -1723,7 +1725,8 @@ class ZurichMFLIController:
         except (TypeError, ValueError):
             in_use = math.nan
         kept_here = floor > 0.0 and math.isfinite(in_use) and in_use <= floor * (1.0 + 1e-6)
-        if utilization < LOCKIN_DOWNRANGE_FRACTION and not kept_here:
+        waited = time.monotonic() - self.__dict__.get("mfli_range_changed_at", -math.inf) >= LOCKIN_RANGE_MIN_DELAY_S
+        if utilization < LOCKIN_DOWNRANGE_FRACTION and not kept_here and waited:
             self.mfli_low_range_count += 1
             needed = int(self.__dict__.get("mfli_low_readings_needed") or LOCKIN_DOWNRANGE_READINGS)
             if self.mfli_low_range_count >= needed:

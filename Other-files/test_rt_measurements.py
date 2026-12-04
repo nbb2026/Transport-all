@@ -405,8 +405,15 @@ class ThePage(unittest.TestCase):
         self.assertEqual(panel.rte_outer_ranges["Angle+W-Field"][0].get(), fields)
         self.assertEqual(panel.rte_outer_label.get(), "Outer field G:")
         self.assertEqual(([v.get() for v in panel.ppms_simple_range], panel.ppms_field_scan_stable_var.get(), panel.ppms_acquisition_time_var.get(), panel.rte_round_trip.get()),
-                         (["0", "-360", "5"], "0.5", "2", False))
+                         (["0", "-360", "5"], "1", "3", False))
         self.assertEqual(panel.rte_scan_note.get(), "Angle+W-Field: Stage °; outer: field G")
+        # Every SHHV scan: Settle s 1, Acquire s 3 (user's figure, 2026-12-04: "use settle 1s acquire 3s for all SHHV scan's default settings pls.").
+        for scan in app.RTE_MEASUREMENTS["SHHV"]:
+            panel.ppms_simple_mode.set(scan)
+            panel._rte_mode_changed()
+            self.assertEqual((panel.ppms_field_scan_stable_var.get(), panel.ppms_acquisition_time_var.get()), ("1", "3"), scan)
+        panel.ppms_simple_mode.set("Angle+W-Field")
+        panel._rte_mode_changed()
         self.assertEqual(panel.rte_outer_list_entry.options["width"], width, "the list box is no wider for the long list")
         # Angle+Field keeps its own list.
         panel.ppms_simple_mode.set("Angle+Field")
@@ -464,7 +471,7 @@ class ThePage(unittest.TestCase):
         panel.rte_set_measurement("PHE")
         self.assertEqual((box.get(), panel.ppms_transport_harmonic_a_var.get(), panel.ppms_acquisition_time_var.get()), ("200, 1000", "1", "2"))
         panel.rte_set_measurement("SHHV")
-        self.assertEqual((box.get(), panel.ppms_transport_harmonic_a_var.get(), panel.ppms_acquisition_time_var.get()), (fields, "2", "2"))  # SHHV Angle+Field Acquire s 2 since 2026-12-03 (user's figure)
+        self.assertEqual((box.get(), panel.ppms_transport_harmonic_a_var.get(), panel.ppms_acquisition_time_var.get()), (fields, "2", "3"))  # SHHV: Settle s 1, Acquire s 3 since 2026-12-04 (user's figure)
         # Typed in PHE: SHHV still shows its own list, and PHE has the typed one again.
         panel.rte_set_measurement("PHE")
         box.set("350, 700")
@@ -743,7 +750,7 @@ class ThePage(unittest.TestCase):
             self.assertEqual(three()[:2], times, scan)
         # The other measurements show their scans' times as before, and the box keeps 500 G only for this tab.
         panel.rte_set_measurement("SHHV")
-        self.assertEqual(three(), (f"{app.RTE_SETTLE_S:g}", "2", "200"))  # SHHV Angle+Field Acquire s 2 since 2026-12-03
+        self.assertEqual(three(), ("1", "3", "200"))  # SHHV: Settle s 1, Acquire s 3 since 2026-12-04
         panel.rte_set_measurement("AHE")
         self.assertEqual(three()[:2], ("0.5", "2"))
 

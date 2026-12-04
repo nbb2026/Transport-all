@@ -371,7 +371,7 @@ class SwitchPageTests(unittest.TestCase):
             panel._rte_mode_changed()
             self.assertEqual({w.grid_removed for w in pulse_row}, {True})
             self.assertTrue(panel.rte_states_frame.grid_removed)
-            self.assertEqual(panel.ppms_field_scan_stable_var.get(), "0.5", "Settle s back to 0.5 in the other modes")
+            self.assertEqual(panel.ppms_field_scan_stable_var.get(), "1", "Settle s back to SHHV's 1 (since 2026-12-04; 0.5 before) in the other modes")
             self.assertEqual({w.grid_removed for w in panel.rte_cycles_widgets}, {True})
             self.assertEqual({w.grid_removed for w in (*panel.rte_loops_widgets, panel.rte_round_trip_check)}, {False})
             self.assertEqual({w.grid_removed for w in panel.rte_switch_pulse_list_widgets}, {True})

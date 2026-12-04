@@ -1845,8 +1845,9 @@ RTE_DEFAULT_SCAN_MODE = 'Angle+Field'
 RTE_ANGLE_DEFAULT_RANGE = ('0', '-360', '5')
 FIELD_ANGLE_SCAN_MODE = 'Field+Angle'
 FIELD_CURRENT_SCAN_MODE = 'Field+Current'
-RTE_SCAN_MODES = ('Field', 'Current', 'Angle+Field', 'Angle+Current', FIELD_ANGLE_SCAN_MODE, FIELD_CURRENT_SCAN_MODE, 'Switch', 'Switch-loop', 'Switch2')
-RTE_ANGLE_MODES = ('Angle', 'Angle+Field', 'Angle+Current')
+RTE_SCAN_MODES = ('Field', 'Current', 'Angle+Field', 'Angle+W-Field', 'Angle+Current', FIELD_ANGLE_SCAN_MODE, FIELD_CURRENT_SCAN_MODE, 'Switch', 'Switch-loop', 'Switch2')
+RTE_ANGLE_FIELD_MODES = ('Angle+Field', 'Angle+W-Field')
+RTE_ANGLE_MODES = ('Angle', *RTE_ANGLE_FIELD_MODES, 'Angle+Current')
 RTE_STAGE_MODES = (*RTE_ANGLE_MODES, FIELD_ANGLE_SCAN_MODE)
 RTE_FIELD_SWEEP_MODES = ('Field', FIELD_ANGLE_SCAN_MODE, FIELD_CURRENT_SCAN_MODE)
 RTE_CURRENT_OUTER_MODES = ('Angle+Current', FIELD_CURRENT_SCAN_MODE)
@@ -1864,7 +1865,7 @@ SWITCH_6221_MODES = (SWITCH_SCAN_MODE, SWITCH_LOOP_SCAN_MODE)
 SWITCH_LOOP_DEFAULT_RANGE = ("22", "-22", "2")
 RTE_MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
-    "SHHV": ("Angle+Field", "Angle+Current"),
+    "SHHV": ("Angle+Field", "Angle+W-Field", "Angle+Current"),
     "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
     "NLH": ("Current",),
@@ -1872,7 +1873,7 @@ RTE_MEASUREMENTS = {
     "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
 }
 RTE_MEASUREMENT_START = {
-    "SHHV": dict(acquire_s={"Angle+Field": "2"}),
+    "SHHV": dict(acquire_s={"Angle+Field": "2", "Angle+W-Field": "2"}),
     "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="200, 1000", acquire_s={"Angle+Field": "2"}),
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-3", "3", "0.1")}),
     "SSE": dict(scan="Field", current_ma="1.5", harmonic_a="2", ranges={"Field": ("-2", "2", "0.05")}),
@@ -1910,8 +1911,8 @@ RTE_DEFAULT_MEASUREMENT = "SHHV"
 RTE_SCAN_BOX_FIRST = True
 RTE_PLOT_TITLE_TAIL = 'X, Y, phase vs measured field / excitation current / sample angle / pulse current'
 RTE_LIVE_BESIDE_PAD_PX = 10
-RTE_FIELD_OUTER_MODES = ('Angle+Field', *SWITCH_MODES)
-RTE_FIELD_LIST_MODES = ('Angle+Field', *SWITCH_MODES)
+RTE_FIELD_OUTER_MODES = ('Angle+Field', 'Angle+W-Field', *SWITCH_MODES)
+RTE_FIELD_LIST_MODES = ('Angle+Field', 'Angle+W-Field', *SWITCH_MODES)
 RTE_SCAN_ROWS_LAST_COLUMN = 14
 RTE_SR830_ADDRESSES = (9, 10, 11)
 SWITCH_DEFAULT_PULSES_MA = '14, 12, 10, 8, 6, 4, 2, 0, -2, -4, -6, -8, -10, -12, -14, -12, -10, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10, 12, 14'
@@ -1935,6 +1936,7 @@ RTE_OUTER_ROWS = {
     'Angle+Field': dict(label='Outer field G:',
                          defaults=('200, 300, 400, 500, 600, 700, 800, 900, 1000',),
                          index_column='outer_field_index', listed=True),
+    'Angle+W-Field': dict(label='Outer field G:', defaults=('200, 300, 400, 500, 600, 700, 800, 900, 1000, 1200, 1400, 1600, 1800, 2000, 2400, 2800, 3200, 4000, 4500, 5000, 5500, 6000',), index_column='outer_field_index', listed=True, long=True),
     'Angle+Current': dict(label='Outer 6221 mA RMS:', defaults=('0.01', '1', '0.01'),
                           index_column='outer_current_index'),
     SWITCH_SCAN_MODE: dict(label='Outer field G:', defaults=(SWITCH_DEFAULT_FIELDS_G,),
@@ -8815,6 +8817,7 @@ RTE_SCAN_NOTES = {
     'Current': 'Field: KEPCO A; readback: signed LS475 G',
     'Angle': 'Angle: Stage °; field: KEPCO current A',
     'Angle+Field': 'Angle+Field: Stage °; outer: field G',
+    'Angle+W-Field': 'Angle+W-Field: Stage °; outer: field G',
     'Angle+Current': 'Angle+Current: Stage °; outer: 6221 mA',
     'Field+Angle': 'Field+Angle: KEPCO A; outer: stage °',
     FIELD_CURRENT_SCAN_MODE: 'Field+Current: KEPCO A; outer: 6221 mA',
@@ -9379,7 +9382,7 @@ class RTEPanel(PPMSPanel):
         list_label = ttk.Label(scan_rows, textvariable=self.rte_outer_label)
         try:
             entry_font = tkfont.nametofont('TkTextFont', root=self.root)
-            sample = max((RTE_OUTER_LIST_WIDTH_TEXT, *(row['defaults'][0] for row in RTE_OUTER_ROWS.values() if row.get('listed'))), key=entry_font.measure)
+            sample = max((RTE_OUTER_LIST_WIDTH_TEXT, *(row['defaults'][0] for row in RTE_OUTER_ROWS.values() if row.get('listed') and not row.get('long'))), key=entry_font.measure)
             list_chars = rte_outer_list_chars(sample, entry_font.measure, entry_font.measure('0'))
         except Exception:
             list_chars = RTE_OUTER_LIST_ENTRY_CHARS
@@ -11046,7 +11049,7 @@ class RTEPanel(PPMSPanel):
         if outer and angle:
             angles = [target for _loop, _point, target in plan] * (len(outer) * len(passes))
             turning = sum(abs(b - a) for a, b in zip(angles, angles[1:]))
-            if mode == 'Angle+Field':
+            if mode in RTE_ANGLE_FIELD_MODES:
                 turning = sum(abs(b[2] - a[2]) for a, b in zip(plan, plan[1:])) * len(outer) * len(passes)
             steps_s = len(outer) * STFMR_FIELD_SETTLE_REQUIRED_SAMPLES * RTE_FIELD_SETTLE_POLL_S if mode in RTE_FIELD_OUTER_MODES else (len(outer) - 1) * duration
             least_s += turning / NEWMARK_SPEED_DEG_S + len(passes) * steps_s
@@ -11189,7 +11192,7 @@ class RTEPanel(PPMSPanel):
                                if mode == 'Angle' else '')
                             + ((f'; outer fields as typed: {rte_outer_values_text(outer, 50)} '
                                 f'(± {self.rte_scan_field_tolerance_g:g} G, the current found by the field setting) '
-                                if mode == 'Angle+Field' else
+                                if mode in RTE_ANGLE_FIELD_MODES else
                                 f'; outer {RTE_OUTER_ROWS[mode]["label"].rstrip(":")} {outer[0]:g} to {outer[-1]:g} ')
                                + f'({len(outer)} steps), inner stage {first:g}° to {last:g}°'
                                + (f', {supply.label} {field_current:+g} A held' if mode == 'Angle+Current' else '')
@@ -11669,7 +11672,7 @@ class RTEPanel(PPMSPanel):
         trip = ', round trip' if self.rte_round_trip.get() else ''
         steps = len(outer) * len(passes)
         name, terms = self._rte_supply_label(), self._rte_magnet_terms(limit)
-        if mode == 'Angle+Field':
+        if mode in RTE_ANGLE_FIELD_MODES:
             tolerance = self.__dict__.get('rte_scan_field_tolerance_g', MAGNET_FIELD_SET_DEFAULT_TOLERANCE_G)
             start = "the KEPCO's output is switched on at 0 A first if it is off" if name == 'KEPCO' else f'each change is a ramp at the rate, and the {name} must be at its setpoint at Start'
             outer_text = (f'Field, the OUTER loop: {len(outer)} fields in the order typed: '
@@ -11692,10 +11695,10 @@ class RTEPanel(PPMSPanel):
         passes_text = f' Each of the {len(passes)} harmonic passes runs the whole {unit} x angle scan.' if len(passes) > 1 else ''
         return (f'{mode} scan.\n\n{outer_text}\n\n'
                 f'Angles of each {unit}, the INNER loop: from {first:g}° to {last:g}° (step '
-                f'{abs(float(self.ppms_simple_range[2].get())):g}°{trip}): {len(plan)} angles. ' + (f'The first field\'s sweep starts at whichever of {first:g}° and {plan[-1][2]:g}° is nearer to where the stage is, and each next field\'s sweep runs the other way, so the stage is not turned back between fields.\n\n' if mode == 'Angle+Field' and plan[-1][2] != first else f'The stage goes back '
+                f'{abs(float(self.ppms_simple_range[2].get())):g}°{trip}): {len(plan)} angles. ' + (f'The first field\'s sweep starts at whichever of {first:g}° and {plan[-1][2]:g}° is nearer to where the stage is, and each next field\'s sweep runs the other way, so the stage is not turned back between fields.\n\n' if mode in RTE_ANGLE_FIELD_MODES and plan[-1][2] != first else f'The stage goes back '
                 f'to {first:g}° as the first move of each {unit}\'s sweep, after the {unit} has changed.\n\n') + (
                 f'{len(outer)} {unit} steps x {len(plan)} angles x {len(passes)} harmonic pass(es) = '
-                f'{len(plan) * steps} points.{passes_text} {moves} stage moves' + ('' if mode == 'Angle+Field' and plan[-1][2] != first else f' ({steps - 1} of them back to {first:g}°)') + (
+                f'{len(plan) * steps} points.{passes_text} {moves} stage moves' + ('' if mode in RTE_ANGLE_FIELD_MODES and plan[-1][2] != first else f' ({steps - 1} of them back to {first:g}°)') + (
                 f', {turning:g}° of turning in all.\n\n'
                 f'Each angle waits {settle_text} before it is read; the scan takes at least {least_text} (the '
                 f'turning counted, the move to the first angle not).{ramp_text}\n\n'
@@ -11951,7 +11954,7 @@ class RTEPanel(PPMSPanel):
             sweep_peak = math.sqrt(2.0) * max((p[2] for p in plan)) * 0.001 if mode == 'Current' else math.sqrt(2.0) * max(outer) * 0.001 if mode in RTE_CURRENT_OUTER_MODES else None
             stage_fixed = {} if angle or field_angle or (pulse and pulse.get('states') and pulse['states'][0]['angle_deg'] is not None) else self._rte_scan_stage_columns(mode)
             steps = tuple(enumerate(outer, 1)) if outer else ((None, None),)
-            points = self._rte_alternating_angle_points(mode, steps, plan) if mode == 'Angle+Field' and outer else [(step_index, step_value, loop, point, target) for step_index, step_value in steps for loop, point, target in plan]
+            points = self._rte_alternating_angle_points(mode, steps, plan) if mode in RTE_ANGLE_FIELD_MODES and outer else [(step_index, step_value, loop, point, target) for step_index, step_value in steps for loop, point, target in plan]
             for index, (step_index, step_value, loop, point, target) in enumerate(points, 1):
                 self._rte_wait(0)
                 progress = index + settings.get('progress_offset', 0)
@@ -12039,7 +12042,7 @@ class RTEPanel(PPMSPanel):
                     self._rte_log_check()
                     self._rte_switch_read_on(point_settings)
                 elif angle:
-                    if mode == 'Angle+Field' and new_step:
+                    if mode in RTE_ANGLE_FIELD_MODES and new_step:
                         try:
                             self._rte_wait(0)
                             reached = self._rte_scan_reach_field(supply, step_value, limit, step_index, len(outer))

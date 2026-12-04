@@ -951,7 +951,7 @@ SOURCE_REPLACE = (
     # "point" and "loop" of a row count in the order measured.  A stage that cannot be read: first sweep from Start.
     # Angle+Current keeps going back to Start (not asked).
     ("            points = [(step_index, step_value, loop, point, target) for step_index, step_value in steps for loop, point, target in plan]\n",
-     "            points = self._rte_alternating_angle_points(mode, steps, plan) if mode == 'Angle+Field' and outer else [(step_index, step_value, loop, point, target) for step_index, step_value in steps for loop, point, target in plan]\n"),
+     "            points = self._rte_alternating_angle_points(mode, steps, plan) if mode in RTE_ANGLE_FIELD_MODES and outer else [(step_index, step_value, loop, point, target) for step_index, step_value in steps for loop, point, target in plan]\n"),
     ('    def _rte_scan_move_stage(self, target):\n',
      "    def _rte_alternating_angle_points(self, mode, steps, plan):\n"
      "        first, last = plan[0][2], plan[-1][2]\n"
@@ -970,15 +970,34 @@ SOURCE_REPLACE = (
      "    def _rte_scan_move_stage(self, target):\n"),
     ("            turning = sum(abs(b - a) for a, b in zip(angles, angles[1:]))\n            steps_s = len(outer)",
      "            turning = sum(abs(b - a) for a, b in zip(angles, angles[1:]))\n"
-     "            if mode == 'Angle+Field':\n"
+     "            if mode in RTE_ANGLE_FIELD_MODES:\n"
      "                turning = sum(abs(b[2] - a[2]) for a, b in zip(plan, plan[1:])) * len(outer) * len(passes)\n"
      "            steps_s = len(outer)"),
     ("{len(plan)} angles. The stage goes back '\n                f'to {first:g}° as the first move of each {unit}\\'s sweep, after the {unit} has changed.\\n\\n'\n",
-     "{len(plan)} angles. ' + (f'The first field\\'s sweep starts at whichever of {first:g}° and {plan[-1][2]:g}° is nearer to where the stage is, and each next field\\'s sweep runs the other way, so the stage is not turned back between fields.\\n\\n' if mode == 'Angle+Field' and plan[-1][2] != first else f'The stage goes back '\n                f'to {first:g}° as the first move of each {unit}\\'s sweep, after the {unit} has changed.\\n\\n') + (\n"),
+     "{len(plan)} angles. ' + (f'The first field\\'s sweep starts at whichever of {first:g}° and {plan[-1][2]:g}° is nearer to where the stage is, and each next field\\'s sweep runs the other way, so the stage is not turned back between fields.\\n\\n' if mode in RTE_ANGLE_FIELD_MODES and plan[-1][2] != first else f'The stage goes back '\n                f'to {first:g}° as the first move of each {unit}\\'s sweep, after the {unit} has changed.\\n\\n') + (\n"),
     ("{moves} stage moves ({steps - 1} of them back to '\n                f'{first:g}°), {turning:g}° of turning in all.\\n\\n'\n",
-     "{moves} stage moves' + ('' if mode == 'Angle+Field' and plan[-1][2] != first else f' ({steps - 1} of them back to {first:g}°)') + (\n                f', {turning:g}° of turning in all.\\n\\n'\n"),
+     "{moves} stage moves' + ('' if mode in RTE_ANGLE_FIELD_MODES and plan[-1][2] != first else f' ({steps - 1} of them back to {first:g}°)') + (\n                f', {turning:g}° of turning in all.\\n\\n'\n"),
     ("                f'within ±{NEWMARK_CABLE_LIMIT_DEG:g}° of it). Can the wires follow?\\n\\nStart the scan?')\n    def _rte_run_settings(",
      "                f'within ±{NEWMARK_CABLE_LIMIT_DEG:g}° of it). Can the wires follow?\\n\\nStart the scan?')))\n    def _rte_run_settings("),
+    # Angle+W-Field (user, 2026-12-04: "200, 300, 400, 500, 600, 700, 800, 900, 1000, 1200, 1400, 1600, 1800, 2000,
+    # 2400, 2800, 3200, 4000, 4500, 5000, 5500, 6000. add this the a new Angle+W-Field scan mode in SHHV pls"): a scan
+    # of the SHHV tab that is Angle+Field in everything (typed fields outside, each reached as Set field reaches it,
+    # the alternating angle sweeps, the same columns) with its own field list, which starts as the user's 22 fields.
+    # Rows say scan_mode "Angle+W-Field".  The list box keeps its width (long: not measured for it).
+    ("RTE_ANGLE_MODES = ('Angle', 'Angle+Field', 'Angle+Current')\n",
+     "RTE_ANGLE_FIELD_MODES = ('Angle+Field', 'Angle+W-Field')\nRTE_ANGLE_MODES = ('Angle', *RTE_ANGLE_FIELD_MODES, 'Angle+Current')\n"),
+    ("RTE_SCAN_MODES = ('Field', 'Current', 'Angle+Field', 'Angle+Current',", "RTE_SCAN_MODES = ('Field', 'Current', 'Angle+Field', 'Angle+W-Field', 'Angle+Current',"),
+    ("RTE_FIELD_OUTER_MODES = ('Angle+Field', *SWITCH_MODES)\nRTE_FIELD_LIST_MODES = ('Angle+Field', *SWITCH_MODES)\n",
+     "RTE_FIELD_OUTER_MODES = ('Angle+Field', 'Angle+W-Field', *SWITCH_MODES)\nRTE_FIELD_LIST_MODES = ('Angle+Field', 'Angle+W-Field', *SWITCH_MODES)\n"),
+    ("    'Angle+Current': dict(label='Outer 6221 mA RMS:'",
+     "    'Angle+W-Field': dict(label='Outer field G:', defaults=('200, 300, 400, 500, 600, 700, 800, 900, 1000, 1200, 1400, 1600, 1800, 2000, 2400, 2800, 3200, 4000, 4500, 5000, 5500, 6000',), index_column='outer_field_index', listed=True, long=True),\n"
+     "    'Angle+Current': dict(label='Outer 6221 mA RMS:'"),
+    ("    'Angle+Field': 'Angle+Field: Stage °; outer: field G',\n",
+     "    'Angle+Field': 'Angle+Field: Stage °; outer: field G',\n    'Angle+W-Field': 'Angle+W-Field: Stage °; outer: field G',\n"),
+    ("for row in RTE_OUTER_ROWS.values() if row.get('listed'))), key=entry_font.measure)", "for row in RTE_OUTER_ROWS.values() if row.get('listed') and not row.get('long'))), key=entry_font.measure)"),
+    ("                                if mode == 'Angle+Field' else\n", "                                if mode in RTE_ANGLE_FIELD_MODES else\n"),
+    ("\n        if mode == 'Angle+Field':\n            tolerance", "\n        if mode in RTE_ANGLE_FIELD_MODES:\n            tolerance"),
+    ("                    if mode == 'Angle+Field' and new_step:\n", "                    if mode in RTE_ANGLE_FIELD_MODES and new_step:\n"),
 )
 
 # SSE's geometry buttons (see the SOURCE_REPLACE block "SSE's stage row"): the text on the button and the tag in the file name.
@@ -1018,7 +1037,7 @@ APPLICATION_ICON_BASENAME = "Transport_RT"
 # They are tabs of one page: the instruments stay connected when the measurement changes.
 RTE_MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
-    "SHHV": ("Angle+Field", "Angle+Current"),
+    "SHHV": ("Angle+Field", "Angle+W-Field", "Angle+Current"),
     "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
     "NLH": ("Current",),
@@ -1117,7 +1136,7 @@ RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_
 # PHE's Outer field G since 2026-12-04 (user's figure of the Scan box: "PHE default use this settings pls."): 200, 1000
 # (was 1000); the rest of the figure was PHE's already.
 RTE_MEASUREMENT_START = {
-    "SHHV": dict(acquire_s={"Angle+Field": "2"}),
+    "SHHV": dict(acquire_s={"Angle+Field": "2", "Angle+W-Field": "2"}),
     "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="200, 1000", acquire_s={"Angle+Field": "2"}),
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-3", "3", "0.1")}),
     "SSE": dict(scan="Field", current_ma="1.5", harmonic_a="2", ranges={"Field": ("-2", "2", "0.05")}),

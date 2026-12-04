@@ -30,7 +30,7 @@ setUpModule, tearDownModule = ete.setUpModule, ete.tearDownModule
 
 MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
-    "SHHV": ("Angle+Field", "Angle+Current"),
+    "SHHV": ("Angle+Field", "Angle+W-Field", "Angle+Current"),
     "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
     "NLH": ("Current",),
@@ -163,9 +163,9 @@ class ThePage(unittest.TestCase):
         for variable in shown:
             self.assertTrue(id(variable) in own or id(variable) in programs, variable.get())
         # The other way round: every box of a tab is on the page.  Eight are shown by pointing an entry the page already
-        # has at them when their scan is chosen (the Avtech's and Switch2's, and the other scans' outer field lists).
+        # has at them when their scan is chosen (nine since Angle+W-Field, 2026-12-04) (the Avtech's and Switch2's, and the other scans' outer field lists).
         self.assertEqual(sorted(key for number, key in own.items() if number not in {id(variable) for variable in shown}),
-                         ["rte_avtech_count", "rte_avtech_width_ns", "rte_outer_ranges/Field+Angle/0", "rte_outer_ranges/Field+Current/0",
+                         ["rte_avtech_count", "rte_avtech_width_ns", "rte_outer_ranges/Angle+W-Field/0", "rte_outer_ranges/Field+Angle/0", "rte_outer_ranges/Field+Current/0",
                           "rte_outer_ranges/Switch-loop/0", "rte_outer_ranges/Switch/0", "rte_outer_ranges/Switch2/0", "rte_switch2_pulses_var"])
         typed = {}
         for round_number, order in enumerate((("SHHV", "PHE", "AHE", "NLH", "Switch-OOP", "Switch-IP"), ("Switch-IP", "NLH", "SHHV", "Switch-OOP", "PHE", "AHE"))):
@@ -385,6 +385,34 @@ class ThePage(unittest.TestCase):
         panel.ppms_simple_mode.set("Switch-loop")
         panel._rte_mode_changed()
         self.assertEqual(([v.get() for v in panel.ppms_simple_range], panel.rte_outer_ranges["Switch-loop"][0].get()), (["24", "-24", "2"], "500"))
+
+    def test_shhv_has_angle_w_field_with_the_users_fields(self):
+        """User, 2026-12-04: "200, 300, ... 5500, 6000. add this the a new Angle+W-Field scan mode in SHHV pls"."""
+        fields = "200, 300, 400, 500, 600, 700, 800, 900, 1000, 1200, 1400, 1600, 1800, 2000, 2400, 2800, 3200, 4000, 4500, 5000, 5500, 6000"
+        self.assertEqual([name for name, scans in app.RTE_MEASUREMENTS.items() if "Angle+W-Field" in scans], ["SHHV"])
+        row = app.RTE_OUTER_ROWS["Angle+W-Field"]
+        self.assertEqual((row["label"], row["defaults"], row["index_column"], row["listed"]), ("Outer field G:", (fields,), "outer_field_index", True))
+        self.assertEqual(len(app.rte_outer_list_plan(fields)), 22)
+        self.assertLessEqual(len(app.RTE_SCAN_NOTES["Angle+W-Field"]), 40)
+        for table in (app.RTE_ANGLE_MODES, app.RTE_STAGE_MODES, app.RTE_FIELD_OUTER_MODES, app.RTE_FIELD_LIST_MODES, app.RTE_SCAN_MODES):
+            self.assertIn("Angle+W-Field", table)
+        panel = self.page()
+        self.assertEqual(panel.rte_measurement, "SHHV")
+        width = panel.rte_outer_list_entry.options["width"]
+        panel.ppms_simple_mode.set("Angle+W-Field")
+        panel._rte_mode_changed()
+        self.assertIs(panel.rte_outer_list_entry.options["textvariable"], panel.rte_outer_ranges["Angle+W-Field"][0])
+        self.assertEqual(panel.rte_outer_ranges["Angle+W-Field"][0].get(), fields)
+        self.assertEqual(panel.rte_outer_label.get(), "Outer field G:")
+        self.assertEqual(([v.get() for v in panel.ppms_simple_range], panel.ppms_field_scan_stable_var.get(), panel.ppms_acquisition_time_var.get(), panel.rte_round_trip.get()),
+                         (["0", "-360", "5"], "0.5", "2", False))
+        self.assertEqual(panel.rte_scan_note.get(), "Angle+W-Field: Stage °; outer: field G")
+        self.assertEqual(panel.rte_outer_list_entry.options["width"], width, "the list box is no wider for the long list")
+        # Angle+Field keeps its own list.
+        panel.ppms_simple_mode.set("Angle+Field")
+        panel._rte_mode_changed()
+        self.assertIs(panel.rte_outer_list_entry.options["textvariable"], panel.rte_outer_ranges["Angle+Field"][0])
+        self.assertEqual(panel.rte_outer_ranges["Angle+Field"][0].get(), "200, 300, 400, 500, 600, 700, 800, 900, 1000")
 
     def test_the_phe_tab_starts_as_the_users_figure(self):
         """User's figure, 2026-11-27 ("default setting as the figure for PHE

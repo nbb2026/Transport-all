@@ -74,7 +74,7 @@ Scan box (user, 2026-11-27; SSE since 2026-12-02; in this order since 2026-12-02
 | Tab | Scans |
 |---|---|
 | **PHE** | Angle+Field, Angle+Current |
-| **SHHV** | Angle+Field, Angle+Current |
+| **SHHV** | Angle+Field, Angle+W-Field, Angle+Current |
 | **SSE** | Field, Field+Angle, Field+Current |
 | **Switch-IP** | Switch, Switch-loop, Switch2 |
 | **NLH** | Current |
@@ -254,6 +254,11 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   should be right."): during the first point of a pass or outer step every reading is a check, and under
   10 % the SR830 steps down at once, waits 5 time constants and at least 3 s, and is read again, until the
   reading is in range. The later points keep the rule above (three low points in a row).
+- **Angle+W-Field** (SHHV tab; 2026-12-04, user: "add this the a new Angle+W-Field scan mode in SHHV pls"):
+  Angle+Field in everything (typed fields outside, each reached as Set field reaches it, alternating angle
+  sweeps, the same columns) with its own "Outer field G" list, which opens as 200, 300, 400, 500, 600, 700,
+  800, 900, 1000, 1200, 1400, 1600, 1800, 2000, 2400, 2800, 3200, 4000, 4500, 5000, 5500, 6000 (22 fields).
+  Rows say `scan_mode` "Angle+W-Field". Angle+Field keeps its own list.
 - **Angle+Field sweeps alternate** (2026-12-03, user: "First, move to either 0° or −360°, depending on
   which angle is closer to the current position ... Continue alternating the sweep direction for subsequent
   magnetic fields."): the stage is read when the scan (each harmonic pass) starts; the first field's sweep

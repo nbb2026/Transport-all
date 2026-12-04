@@ -30,7 +30,7 @@ setUpModule, tearDownModule = ete.setUpModule, ete.tearDownModule
 
 MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
-    "SHHV": ("Angle+Field", "Angle+W-Field", "Angle+Current"),
+    "SHHV": ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current"),
     "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
     "NLH": ("Current",),
@@ -165,7 +165,7 @@ class ThePage(unittest.TestCase):
         # The other way round: every box of a tab is on the page.  Eight are shown by pointing an entry the page already
         # has at them when their scan is chosen (nine since Angle+W-Field, 2026-12-04) (the Avtech's and Switch2's, and the other scans' outer field lists).
         self.assertEqual(sorted(key for number, key in own.items() if number not in {id(variable) for variable in shown}),
-                         ["rte_avtech_count", "rte_avtech_width_ns", "rte_outer_ranges/Angle+W-Field/0", "rte_outer_ranges/Field+Angle/0", "rte_outer_ranges/Field+Current/0",
+                         ["rte_avtech_count", "rte_avtech_width_ns", "rte_outer_ranges/Angle+W-Field/0", "rte_outer_ranges/Field+Angle/0", "rte_outer_ranges/Field+Current/0", "rte_outer_ranges/Single-Angle/0",
                           "rte_outer_ranges/Switch-loop/0", "rte_outer_ranges/Switch/0", "rte_outer_ranges/Switch2/0", "rte_switch2_pulses_var"])
         typed = {}
         for round_number, order in enumerate((("SHHV", "PHE", "AHE", "NLH", "Switch-OOP", "Switch-IP"), ("Switch-IP", "NLH", "SHHV", "Switch-OOP", "PHE", "AHE"))):
@@ -385,6 +385,26 @@ class ThePage(unittest.TestCase):
         panel.ppms_simple_mode.set("Switch-loop")
         panel._rte_mode_changed()
         self.assertEqual(([v.get() for v in panel.ppms_simple_range], panel.rte_outer_ranges["Switch-loop"][0].get()), (["24", "-24", "2"], "500"))
+
+    def test_shhv_has_single_angle_at_200_g(self):
+        """User, 2026-12-04: "add a single angle scan in SHHV, the field is only 200 Oe default."."""
+        self.assertEqual([name for name, scans in app.RTE_MEASUREMENTS.items() if "Single-Angle" in scans], ["SHHV"])
+        row = app.RTE_OUTER_ROWS["Single-Angle"]
+        self.assertEqual((row["label"], row["defaults"], row["index_column"], row["listed"]), ("Outer field G:", ("200",), "outer_field_index", True))
+        self.assertLessEqual(len(app.RTE_SCAN_NOTES["Single-Angle"]), 40)
+        for table in (app.RTE_ANGLE_MODES, app.RTE_ANGLE_FIELD_MODES, app.RTE_STAGE_MODES, app.RTE_FIELD_OUTER_MODES, app.RTE_FIELD_LIST_MODES, app.RTE_SCAN_MODES):
+            self.assertIn("Single-Angle", table)
+        panel = self.page()
+        panel.ppms_simple_mode.set("Single-Angle")
+        panel._rte_mode_changed()
+        self.assertIs(panel.rte_outer_list_entry.options["textvariable"], panel.rte_outer_ranges["Single-Angle"][0])
+        self.assertEqual(panel.rte_outer_ranges["Single-Angle"][0].get(), "200")
+        self.assertEqual(([v.get() for v in panel.ppms_simple_range], panel.ppms_field_scan_stable_var.get(), panel.ppms_acquisition_time_var.get(), panel.rte_round_trip.get()),
+                         (["0", "-360", "5"], "1", "3", False))
+        self.assertEqual(panel.rte_scan_note.get(), "Single-Angle: Stage °; field G")
+        panel.ppms_simple_mode.set("Angle+Field")
+        panel._rte_mode_changed()
+        self.assertEqual(panel.rte_outer_ranges["Angle+Field"][0].get(), "200, 300, 400, 500, 600, 700, 800, 900, 1000")
 
     def test_shhv_has_angle_w_field_with_the_users_fields(self):
         """User, 2026-12-04: "200, 300, ... 5500, 6000. add this the a new Angle+W-Field scan mode in SHHV pls"."""

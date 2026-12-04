@@ -1363,6 +1363,25 @@ class OuterScanTests(RunLogBase):
         self.assertEqual(events[-1]["outputs"], {"6221": "zeroed", "kepco": "zeroed"})
         self.assertEqual(h.panel.ppms_field_scan_status_var.get(), "Completed; KEPCO and 6221 zeroed; stage at +20.000°")
 
+    def test_single_angle_is_one_angle_sweep_at_one_field(self):
+        """User, 2026-12-04: "add a single angle scan in SHHV, the field is only 200 Oe default."."""
+        h = self.make_field_list("200", mode="Single-Angle", span=("0", "20", "10"))
+        self.start(h)
+        h.showerror.assert_not_called()
+        title, question = h.askyesno.call_args.args[:2]
+        self.assertEqual(title, "SHHV Single-Angle scan")
+        self.assertIn("+200 G", question)
+        self.assertEqual(self.moves(h), [0.0, 10.0, 20.0])
+        rows = self.rows(h)
+        self.assertEqual(len(rows), 3)
+        self.assertEqual({(r["scan_mode"], r["outer_target_field_g"], r["outer_field_index"]) for r in rows}, {("Single-Angle", "200.0", "1")})
+        for r in rows:
+            self.assertAlmostEqual(float(r["measured_field_g"]), 200.0, delta=2.0)
+        events = self.events(h)
+        self.assertEqual(events[0]["mode"], "Single-Angle")
+        self.assertEqual(len([e for e in events if e["event"] == "field_programmed"]), 1)
+        self.assertEqual(events[-1]["outputs"], {"6221": "zeroed", "kepco": "zeroed"})
+
     def test_angle_current_still_goes_back_to_the_start_angle(self):
         h = self.make_outer("Angle+Current", ("0.01", "0.02", "0.01"), span=("0", "20", "10"))
         self.start(h)

@@ -195,6 +195,8 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
     one it is in the first row, beside the scan list.
 - **SHHV** opens on Angle+Field 0 to -360 in 5, Loops 1, Settle s 0.5, **Acquire s 2** (user's figure,
   2026-12-03: "default use this parameters in the SHHV in RT"; only Acquire s changed, it was 5).
+- **PHE**'s Outer field G list opens as `200, 1000` (user's figure, 2026-12-04: "PHE default use this
+  settings pls."; it was 1000).
 - **PHE** opens as the user's figure of 2026-11-28: Angle+Field from 0
   to -360° in 5° steps, 1 loop, Settle s 0.5, Acquire s 2, no round trip,
   outer field 1000 G (one field), read current 0.5 mA RMS (1.5 until

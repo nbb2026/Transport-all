@@ -242,7 +242,7 @@ SOURCE_REPLACE = (
          "        for variable, own in ((state.get('ppms_transport_current_var'), start.get('current_ma', f'{RTE_TRANSPORT_CURRENT_RMS_MA:g}')), (fields[0], start.get('angle_field_g', RTE_OUTER_ROWS['Angle+Field']['defaults'][0]))):\n"
          '            if variable is not None and str(variable.get()).strip() != str(own):\n'
          '                variable.set(str(own))\n'
-         "        for key, variable, base in (('harmonic_a', state.get('ppms_transport_harmonic_a_var'), '2'), ('pulse_width_us', state.get('rte_pulse_width_us'), f'{SWITCH_DEFAULT_PULSE_WIDTH_US:g}'), ('loop_field_g', loop_fields[0], RTE_OUTER_ROWS[SWITCH_LOOP_SCAN_MODE]['defaults'][0])):\n"
+         "        for key, variable, base in (('harmonic_a', state.get('ppms_transport_harmonic_a_var'), '2'), ('pulse_width_us', state.get('rte_pulse_width_us'), f'{SWITCH_DEFAULT_PULSE_WIDTH_US:g}'), ('loop_field_g', loop_fields[0], RTE_OUTER_ROWS[SWITCH_LOOP_SCAN_MODE]['defaults'][0]), ('read_field_g', state.get('rte_states_read_field_g'), f'{SWITCH_STATE_READ_FIELD_G:g}')):\n"
          '            new, was = str(start.get(key, base)), shown.get(key, base)\n'
          '            if variable is None or new == was or str(variable.get()).strip() != was:\n'
          '                continue\n'
@@ -1140,6 +1140,10 @@ RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_
 # (was 1000); the rest of the figure was PHE's already.
 # SHHV's scans since 2026-12-04 (user's figure of the Scan box: "use settle 1s acquire 3s for all SHHV scan's default
 # settings pls."): Settle s 1 and Acquire s 3 in Angle+Field, Angle+W-Field and Angle+Current (were 0.5 and 2, 2, 5).
+# Switch-IP's Switch scan since 2026-12-05 (user's figure of the Scan box: "use these settings for switch-IP"): the tab
+# opens on Switch (was Switch-loop), Zero G -68 (read_field_g: the Zero G box, by the typed-value rule) and four states
+# at -90 deg, 50 us: 500 G / 0 mA, -68 G / -6 mA, -68 G / 6 mA, -500 G / 0 mA.  Settle s 10, Acquire s 10, Cycles 1,
+# Pulses 1 were the scan's already; the tab's Switch-loop values stay.
 RTE_MEASUREMENT_START = {
     "SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}),
     "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="200, 1000", acquire_s={"Angle+Field": "2"}),
@@ -1148,8 +1152,9 @@ RTE_MEASUREMENT_START = {
     "Switch-OOP": dict(scan="Switch", current_ma="0.5", harmonic_a="1", ranges={"Switch-loop": ("24", "-24", "2")},
                        settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="500",
                        states=(("-360", "600", "0", "1000"), ("-270", "100", "-17", "1000"), ("-270", "100", "17", "1000"), ("-360", "-600", "0", "1000"))),
-    "Switch-IP": dict(scan="Switch-loop", current_ma="1.5", harmonic_a="2", ranges={"Switch-loop": ("12", "-12", "2")}, pulse_width_us="50",
-                      loops={"Switch-loop": "3"}, settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="0"),
+    "Switch-IP": dict(scan="Switch", current_ma="1.5", harmonic_a="2", ranges={"Switch-loop": ("12", "-12", "2")}, pulse_width_us="50",
+                      loops={"Switch-loop": "3"}, settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="0", read_field_g="-68",
+                      states=(("-90", "500", "0", "50"), ("-90", "-68", "-6", "50"), ("-90", "-68", "6", "50"), ("-90", "-500", "0", "50"))),
 }
 SWITCH_LOOP_DEFAULT_RANGE = ("22", "-22", "2")
 SWITCH_LOOP_DEFAULT_FIELDS_G = "200"

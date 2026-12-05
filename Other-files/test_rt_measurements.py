@@ -70,6 +70,14 @@ class ThePage(unittest.TestCase):
         panel.ppms_simple_mode.set("Switch-loop")
         panel._rte_mode_changed()
 
+    @classmethod
+    def loop_in_both(cls, panel):
+        """Switch-loop chosen in both Switch tabs (Switch-IP opens on the Switch scan too since 2026-12-05); ends on Switch-OOP."""
+        for name in ("Switch-IP", "Switch-OOP"):
+            panel.rte_set_measurement(name)
+            panel.ppms_simple_mode.set("Switch-loop")
+            panel._rte_mode_changed()
+
     def test_it_starts_on_shhv_with_shhvs_scans_and_the_start_up_scan(self):
         panel = self.page()
         self.assertEqual(panel.rte_measurement, "SHHV")
@@ -369,7 +377,7 @@ class ThePage(unittest.TestCase):
                          [(-360.0, 600.0, 0.0, 1000.0), (-270.0, 100.0, -17.0, 1000.0), (-270.0, 100.0, 17.0, 1000.0), (-360.0, -600.0, 0.0, 1000.0)])
         # Switch-IP and the other tabs: the table's own states (30 us on Switch-IP); back: the figure's again.
         panel.rte_set_measurement("Switch-IP")
-        self.assertEqual(table(), [[*row[:3], "50"] for row in own])
+        self.assertEqual(table(), [["-90", "500", "0", "50"], ["-90", "-68", "-6", "50"], ["-90", "-68", "6", "50"], ["-90", "-500", "0", "50"]], "Switch-IP's own states since 2026-12-05")
         panel.rte_set_measurement("SHHV")
         self.assertEqual(table(), own)
         panel.rte_set_measurement("Switch-OOP")
@@ -378,7 +386,7 @@ class ThePage(unittest.TestCase):
         panel.rte_state_vars[1][1].set("350")
         panel.rte_state_vars[2][3].set("80")
         panel.rte_set_measurement("Switch-IP")
-        self.assertEqual(table(), [[*row[:3], "50"] for row in own])
+        self.assertEqual(table(), [["-90", "500", "0", "50"], ["-90", "-68", "-6", "50"], ["-90", "-68", "6", "50"], ["-90", "-500", "0", "50"]])
         panel.rte_set_measurement("Switch-OOP")
         self.assertEqual(table(), [figure[0], ["-270", "350", "-17", "1000"], ["-270", "100", "17", "80"], figure[3]])
         # Switch-loop in this tab keeps the figure of the morning.
@@ -671,6 +679,9 @@ class ThePage(unittest.TestCase):
         oop = self.shown(panel)
         panel = self.page()
         panel.rte_set_measurement("Switch-IP")
+        self.assertEqual(panel.ppms_simple_mode.get(), "Switch", "the tab opens on the Switch scan since 2026-12-05")
+        panel.ppms_simple_mode.set("Switch-loop")
+        panel._rte_mode_changed()
         # Since 2026-12-02 (user's figure: "default use the setting in figure for Switch-IP switch-loop"): 12 to
         # -12 mA in 2, Loops 3, Settle s 10, Acquire s 10, Round trip, Outer field 0 G, Pulse us 50, Pulses 1.
         # Read current 1.5 mA RMS since the same day ("switch-IP default 6221 1.5mA RMS for readout pls.").
@@ -685,12 +696,36 @@ class ThePage(unittest.TestCase):
         # 30 us is a width the 6221 takes.
         self.assertLessEqual(app.K6221_MIN_PULSE_WIDTH_S, 30e-6)
 
+    def test_the_switch_ip_tab_opens_on_the_switch_scan_with_the_figures_states(self):
+        """User's figure of the Scan box, 2026-12-05 ("use these settings for switch-IP"): the Switch scan, Zero G -68,
+        States 4 at -90 deg and 50 us: 500 G / 0 mA, -68 G / -6 mA, -68 G / 6 mA, -500 G / 0 mA; Settle s 10,
+        Acquire s 10, Cycles 1, Pulses 1.  Zero G follows the tab only while it holds what the program put there."""
+        panel = self.page()
+        self.assertEqual(panel.rte_states_read_field_g.get(), "0")
+        panel.rte_set_measurement("Switch-IP")
+        self.assertEqual((panel.ppms_simple_mode.get(), panel.rte_states_count.get(), panel.rte_states_read_field_g.get()), ("Switch", "4", "-68"))
+        self.assertEqual([[v.get() for v in row] for row in panel.rte_state_vars[:4]], [["-90", "500", "0", "50"], ["-90", "-68", "-6", "50"], ["-90", "-68", "6", "50"], ["-90", "-500", "0", "50"]])
+        self.assertEqual((panel.ppms_field_scan_stable_var.get(), panel.ppms_acquisition_time_var.get(), str(panel.ppms_field_scan_loop_var.get()), panel.rte_pulse_count.get(),
+                          panel.ppms_transport_current_var.get(), panel.ppms_transport_harmonic_a_var.get()), ("10", "10", "1", "1", "1.5", "2"))
+        self.assertFalse(panel.ppms_control_safety_var.get(), "the safety tick is the user's to make")
+        states = app.rte_switch_states([[v.get() for v in row] for row in panel.rte_state_vars[:4]], "4")
+        self.assertEqual([(s["angle_deg"], s["field_g"], s["pulse_ma"], round(s["width_s"] * 1e6, 6)) for s in states],
+                         [(-90.0, 500.0, 0.0, 50.0), (-90.0, -68.0, -6.0, 50.0), (-90.0, -68.0, 6.0, 50.0), (-90.0, -500.0, 0.0, 50.0)])
+        for name, zero in (("Switch-OOP", "0"), ("SHHV", "0"), ("Switch-IP", "-68")):
+            panel.rte_set_measurement(name)
+            self.assertEqual(panel.rte_states_read_field_g.get(), zero, name)
+        panel.rte_states_read_field_g.set("-62")
+        panel.rte_set_measurement("Switch-OOP")
+        self.assertEqual(panel.rte_states_read_field_g.get(), "0")
+        panel.rte_set_measurement("Switch-IP")
+        self.assertEqual(panel.rte_states_read_field_g.get(), "-62", "a typed Zero G is the tab's")
+
     def test_the_loop_the_pulse_width_and_the_harmonic_follow_between_the_two_switch_tabs(self):
         panel = self.page()
 
         def three():
             return ([v.get() for v in panel.ppms_simple_range], panel.rte_pulse_width_us.get(), panel.ppms_transport_harmonic_a_var.get())
-        self.loop_in_oop(panel)
+        self.loop_in_both(panel)
         for name, expected in (("Switch-OOP", (["24", "-24", "2"], "1000", "1")), ("Switch-IP", (["12", "-12", "2"], "50", "2")),
                                ("Switch-OOP", (["24", "-24", "2"], "1000", "1")), ("Switch-IP", (["12", "-12", "2"], "50", "2"))):
             panel.rte_set_measurement(name)
@@ -712,7 +747,7 @@ class ThePage(unittest.TestCase):
         """Until 2026-12-01 a typed loop or width stayed between the two
         Switch tabs; now each keeps its own."""
         panel = self.page()
-        self.loop_in_oop(panel)
+        self.loop_in_both(panel)
 
         def loop():
             return (panel.ppms_simple_mode.get(), [v.get() for v in panel.ppms_simple_range], panel.rte_pulse_width_us.get())
@@ -755,7 +790,7 @@ class ThePage(unittest.TestCase):
 
         def three():
             return (panel.ppms_field_scan_stable_var.get(), panel.ppms_acquisition_time_var.get(), panel.rte_outer_ranges["Switch-loop"][0].get())
-        self.loop_in_oop(panel)
+        self.loop_in_both(panel)
         for name, expected in (("Switch-OOP", ("10", "10", "500")), ("Switch-IP", ("10", "10", "0")), ("Switch-OOP", ("10", "10", "500")),
                                ("Switch-IP", ("10", "10", "0"))):
             panel.rte_set_measurement(name)
@@ -777,7 +812,7 @@ class ThePage(unittest.TestCase):
     def test_typed_times_and_a_typed_field_are_each_switch_tabs_own(self):
         """Until 2026-12-01 they stayed between the two Switch tabs."""
         panel = self.page()
-        self.loop_in_oop(panel)
+        self.loop_in_both(panel)
         panel.ppms_field_scan_stable_var.set("15")
         panel.ppms_acquisition_time_var.set("20")
         panel.rte_outer_ranges["Switch-loop"][0].set("350")

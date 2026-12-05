@@ -1880,8 +1880,9 @@ RTE_MEASUREMENT_START = {
     "Switch-OOP": dict(scan="Switch", current_ma="0.5", harmonic_a="1", ranges={"Switch-loop": ("24", "-24", "2")},
                        settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="500",
                        states=(("-360", "600", "0", "1000"), ("-270", "100", "-17", "1000"), ("-270", "100", "17", "1000"), ("-360", "-600", "0", "1000"))),
-    "Switch-IP": dict(scan="Switch-loop", current_ma="1.5", harmonic_a="2", ranges={"Switch-loop": ("12", "-12", "2")}, pulse_width_us="50",
-                      loops={"Switch-loop": "3"}, settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="0"),
+    "Switch-IP": dict(scan="Switch", current_ma="1.5", harmonic_a="2", ranges={"Switch-loop": ("12", "-12", "2")}, pulse_width_us="50",
+                      loops={"Switch-loop": "3"}, settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="0", read_field_g="-68",
+                      states=(("-90", "500", "0", "50"), ("-90", "-68", "-6", "50"), ("-90", "-68", "6", "50"), ("-90", "-500", "0", "50"))),
 }
 RTE_GEOMETRY_BUTTONS = (("H ∥ I", "H∥I"), ("H ⊥ I", "H⊥I"))
 RTE_GEOMETRY_TABS = ("SSE",)
@@ -9784,7 +9785,7 @@ class RTEPanel(PPMSPanel):
         for variable, own in ((state.get('ppms_transport_current_var'), start.get('current_ma', f'{RTE_TRANSPORT_CURRENT_RMS_MA:g}')), (fields[0], start.get('angle_field_g', RTE_OUTER_ROWS['Angle+Field']['defaults'][0]))):
             if variable is not None and str(variable.get()).strip() != str(own):
                 variable.set(str(own))
-        for key, variable, base in (('harmonic_a', state.get('ppms_transport_harmonic_a_var'), '2'), ('pulse_width_us', state.get('rte_pulse_width_us'), f'{SWITCH_DEFAULT_PULSE_WIDTH_US:g}'), ('loop_field_g', loop_fields[0], RTE_OUTER_ROWS[SWITCH_LOOP_SCAN_MODE]['defaults'][0])):
+        for key, variable, base in (('harmonic_a', state.get('ppms_transport_harmonic_a_var'), '2'), ('pulse_width_us', state.get('rte_pulse_width_us'), f'{SWITCH_DEFAULT_PULSE_WIDTH_US:g}'), ('loop_field_g', loop_fields[0], RTE_OUTER_ROWS[SWITCH_LOOP_SCAN_MODE]['defaults'][0]), ('read_field_g', state.get('rte_states_read_field_g'), f'{SWITCH_STATE_READ_FIELD_G:g}')):
             new, was = str(start.get(key, base)), shown.get(key, base)
             if variable is None or new == was or str(variable.get()).strip() != was:
                 continue

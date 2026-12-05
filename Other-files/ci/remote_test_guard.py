@@ -23,7 +23,7 @@ def format_guard_message(entrypoint: str) -> str:
     """Return an actionable refusal message for blocked local test runs."""
     return (
         f"Refusing to run {entrypoint} locally: PPMS formal tests and GUI/layout "
-        "checks must run on GitHub Actions (.github/workflows/ppms-tests.yml).\n"
+        "checks must run on GitHub Actions (.github/workflows/ppms-magnon-tests.yml).\n"
         "Push to your PR branch to run tests on GitHub-hosted runners.\n"
         f"If the user explicitly authorized this local run, set {LOCAL_OVERRIDE_ENV}=1."
     )

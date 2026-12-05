@@ -1,6 +1,6 @@
-"""Transport_PPMS: the PPMS page of Transport_all as a program of its own.
+"""Transport_PPMS_Magnon: the PPMS page of Transport_all as a program of its own.
 
-    python Transport_PPMS.py
+    python Transport_PPMS_Magnon.py
 
 The application is the ``transport`` package beside this file
 (``transport/ppms/app.py`` and the shared modules it imports).  It does not

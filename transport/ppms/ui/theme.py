@@ -18,14 +18,14 @@ except ImportError:
     ImageGrab = None
 
 APP_VERSION = "1.0"
-MAIN_WINDOW_TITLE = "Transport_PPMS_NH"
-APPLICATION_ICON_BASENAME = "Transport_PPMS"
+MAIN_WINDOW_TITLE = "Transport_PPMS_Magnon_NH"
+APPLICATION_ICON_BASENAME = "Transport_PPMS_Magnon"
 
-_PROGRAM_FILE = str(Path(__file__).resolve().parents[3] / "Transport_PPMS.py")
+_PROGRAM_FILE = str(Path(__file__).resolve().parents[3] / "Transport_PPMS_Magnon.py")
 if not getattr(sys, "frozen", False) and {"site-packages", "dist-packages"} & set(
     Path(_PROGRAM_FILE).parts
 ):
-    _PROGRAM_FILE = str(Path.cwd() / "Transport_PPMS.py")
+    _PROGRAM_FILE = str(Path.cwd() / "Transport_PPMS_Magnon.py")
 
 
 def program_directory() -> Path:
@@ -55,7 +55,7 @@ def apply_application_identity(window: tk.Misc) -> None:
     if sys.platform == "win32":
         try:
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-                "NH.ProfChen.TransportPPMS"
+                "NH.ProfChen.TransportPPMSMagnon"
             )
         except BaseException:
             pass

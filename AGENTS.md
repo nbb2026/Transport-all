@@ -1,19 +1,19 @@
-# Transport-PPMS project rules
+# Transport-PPMS-Magnon project rules
 
 ## Scope
-This branch is the authoritative standalone PPMS application. Preserve its measurement behavior, instrument safety, resource ownership and data formats. Do not edit other Transport branches as part of a PPMS task. Keep changes proportional to the requested task.
+This branch (`PPMS-Magnon`) is the program Transport_PPMS_Magnon: the PPMS program of the branch `Transport-PPMS` (tab "PPMS", leftmost) with the measurement tabs of Transport_RT (PHE, SHHV, SSE, Switch-IP, NLH, AHE, Switch-OOP) between "PPMS" and "Log". In those tabs the field is the PPMS magnet (Oe) and the angle is the PPMS rotator, both through the PPMS tab's one connection. Preserve measurement behavior, instrument safety, resource ownership and data formats. Do not edit other Transport branches as part of a task here.
 
-## Test execution (mandatory, applies to every agent and worktree)
-- All formal test execution, including individual/targeted unit tests, the full suite, GUI/layout checks, and package/EXE verification, belongs on GitHub Actions runners. Do not execute tests on the user's local Mac or other local machine unless the user explicitly authorizes that specific local execution.
-- This rule applies whether or not the user invokes Deliver. Do not run pytest, unittest, test scripts, `Other-files/ci/run_suite.py` (including `--no-gui`), GUI acceptance scripts, or equivalent commands locally. Do not register them as local Deliver checks. A default request to implement, fix, review, or verify a PR is not authorization for a local test.
-- Local read-only source/Git inspection and static checks such as `git diff --check` and `python3 -m compileall -q transport` are allowed. Do not launch the application, connect to instruments, or use real experimental data to validate a code change without explicit permission.
-- If a check needs test execution, commit and push the authorized change to the task branch and use the existing GitHub Actions workflow. Verify evidence for the exact tested HEAD; report incomplete/failed checks rather than silently substituting local runs or skipping assertions.
-- Do not bypass a test-entry guard, forge CI environment variables, or set any local-test override without explicit user authorization. Do not weaken regression coverage to obtain a green result.
+- `transport/magnon/app.py` is generated: change `tools/magnon_host.py` (or main's `Transport_all.py`) and run `tools/extract_app.py tools/magnon_host.py ../Transport_all.py`. Never edit it by hand.
+- `transport/ppms/` is the PPMS program as on `Transport-PPMS`; only `app_shell.py` knows about the measurement tabs (`attach`, and the close sequence).
 
-## Delivery
-Keep implementation within the authorized PR, preserve Draft until human acceptance, and do not merge or publish releases without explicit authorization. Report concrete verification evidence and remaining limitations.
+## Tests and release (owner's rule for this program, 2026-12-05: "Like RT: test, then publish")
+- Window-free tests may run on the owner's Mac, only through `AI-Skills/transport-release/scripts/local_tests.sh PPMS-Magnon [modules]` (it checks the window guard and sets the local-test permission). Never open a Tk window or take a screen grab on the Mac; tests that build the real window run on GitHub Actions only.
+- When the tests are green the commit is shipped with `AI-Skills/transport-release/scripts/ship.sh PPMS-Magnon` (ci/ branch first, then the release branch, whose workflow builds the exe into the release `ppms-magnon-v<version>`). A new version's tag is pushed by the repository owner.
+- A change to what an instrument is told (field, rotator, 6221, pulses, zeroing, interlocks) gets an independent review first, and the report says what was and was not verified. Do not launch the application against instruments or use real experimental data to validate a change without permission.
+- Do not weaken regression coverage to obtain a green result.
 
 ## Local preview worktree and handoff
+The preview tooling is that of `Transport-PPMS` and shows the PPMS tab only (the measurement tabs are not attached in preview mode). The rules below are kept from that branch.
 - For every PPMS task whose acceptance involves interactive or observable Preview behavior (including functional parameter/validation changes, not just UI layout changes), prepare the local task worktree at the exact submitted PR HEAD, verify its source revision and cleanliness, and select it with `./Other-files/preview/preview.sh use <task-worktree>` before requesting human acceptance (no merge required to preview a PR). Verify `~/.config/ppms-preview/checkout_path` matches the intended task and report the PR number, expected revision, and concrete user-visible acceptance steps; repeat the handoff if a subsequent fix changes HEAD.
 - When starting an authorized PPMS UI development task in a new worktree, run `./Other-files/preview/preview.sh use` in that worktree so the permanent desktop `PPMS Preview.app` points to it, read its matching fresh `Other-files/preview/.scratch/preview_state.json` when needed, and leave the user to manually Open/Refresh/Stop.
 - If the worker cannot access or prepare the local checkout, or another concurrent task owns the active preview, report the handoff as blocked and ask the user rather than stealing the preview or silently claiming ready.

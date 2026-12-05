@@ -37,7 +37,7 @@ from transport.ppms.ui.theme import (
 
 
 class AppShell:
-    """Tk shell and composition root for Transport_PPMS."""
+    """Tk shell and composition root for Transport_PPMS_Magnon."""
 
     def __init__(self, root: tk.Tk, *, preview_config=None) -> None:
         self.root = root
@@ -478,6 +478,25 @@ class AppShell:
             log_tools,
             text="Pausing only freezes the display; logging continues and catches up on resume.",
         ).pack(side="left", padx=8)
+        self.magnon_tabs = None
+        if self.preview_config is None:
+            # The measurement tabs (PHE ... Switch-OOP) sit between "PPMS" and "Log" and use the PPMS tab's
+            # connection for the field and the rotator.  The preview shows the PPMS tab only.
+            from transport.magnon.app import attach as attach_magnon_tabs
+
+            self.magnon_tabs = attach_magnon_tabs(self)
+
+    def _magnon_hook(self, name: str) -> None:
+        tabs = getattr(self, "magnon_tabs", None)
+        if tabs is None:
+            return
+        try:
+            tabs.hooks[name]()
+        except BaseException as error:
+            try:
+                self.append_log(f"Measurement tabs {name.replace('_', ' ')} incomplete: {error}")
+            except BaseException:
+                pass
 
     def post_ui(self, callback: Callable[[], None]) -> None:
         self.ui_queue.put(callback)
@@ -546,7 +565,7 @@ class AppShell:
         path = filedialog.asksaveasfilename(
             parent=self.root,
             title="Save the full program log (including lines buffered while paused)",
-            initialfile=time.strftime("Transport_PPMS_log_%Y%m%d_%H%M%S.txt"),
+            initialfile=time.strftime("Transport_PPMS_Magnon_log_%Y%m%d_%H%M%S.txt"),
             defaultextension=".txt",
             filetypes=(("Text", "*.txt"),),
         )
@@ -587,6 +606,9 @@ class AppShell:
     def safe_close_hardware(
         self, *, disconnect_on_unconfirmed_persistent: bool = True
     ) -> None:
+        # The measurement tabs end first: a running scan there needs the PPMS connection for its own end
+        # (6221 off, field to 0 Oe Persistent when the scan had set it).
+        self._magnon_hook("safe_close")
         try:
             if disconnect_on_unconfirmed_persistent:
                 self.ppms_panel.safe_close_ppms()
@@ -698,7 +720,7 @@ class AppShell:
             "Close the PPMS program",
             "Exit the PPMS control program?\n\n"
             "The program will switch off the 6221 output and disconnect the external instruments. If a field scan "
-            "is running, it requests zero field and Persistent first; otherwise it attempts to confirm Persistent "
+            "is running (in the PPMS tab or a measurement tab), it requests zero field and Persistent first; otherwise it attempts to confirm Persistent "
             "at the current field before disconnecting the PPMS client (keeping the temperature setpoint).\n\n"
             "After exiting, still confirm every instrument output and power supply is in a safe state.",
             icon="warning",
@@ -709,6 +731,7 @@ class AppShell:
         self.closing = True
         self.state.scan_stop_event.set()
         self.state.macro_stop_event.set()
+        self._magnon_hook("request_stop")
 
         def finish_window_close() -> None:
             if self.state.closed and not self.state.wait_closed(timeout=0):
@@ -774,7 +797,7 @@ def main() -> None:
 
 
 def run() -> None:
-    """The installed command (pyproject.toml: transport-ppms)."""
+    """The installed command (pyproject.toml: transport-ppms-magnon)."""
     main()
 
 

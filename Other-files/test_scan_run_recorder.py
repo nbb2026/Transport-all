@@ -70,7 +70,7 @@ class RecorderFileTests(Folder):
         (prepared,) = self.lines(recorder)
         self.assertEqual(prepared["event"], "run_prepared")
         datetime.datetime.fromisoformat(prepared["timestamp"])
-        self.assertEqual((prepared["program"], prepared["app_version"]), ("Transport_PPMS.py", APP_VERSION))
+        self.assertEqual((prepared["program"], prepared["app_version"]), ("Transport_PPMS_Magnon.py", APP_VERSION))
         self.assertTrue(prepared["python_version"])
         self.assertEqual((prepared["file_name"], prepared["run_folder"], prepared["csv_path"], prepared["log_path"]),
                          ("B1", str(recorder.directory), str(recorder.csv_path), str(recorder.log_path)))

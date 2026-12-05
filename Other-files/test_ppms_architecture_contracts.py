@@ -61,12 +61,17 @@ class SingleOwnershipContractTests(unittest.TestCase):
         self.assertFalse(hasattr(sr830_mod, "SR830Controller"))
         self.assertNotIn("SR830Controller", inspect.getsource(runner_mod))
         self.assertFalse(hasattr(ZurichMFLIController, "_close_manager_if_unused"))
-        for tool in (
-            "tools/extract_app.py",
-            "tools/ppms_host.py",
-            "tools/ppms_package_glue.py",
-        ):
-            self.assertFalse((REPO_ROOT / tool).exists(), tool)
+        # The PPMS package is hand-written: no host file generates it.  tools/extract_app.py and its glue
+        # file are back in Transport_PPMS_Magnon for the measurement tabs only (tools/magnon_host.py writes
+        # transport/magnon/app.py), and nothing in transport/ppms but the shell names that package.
+        self.assertFalse((REPO_ROOT / "tools/ppms_host.py").exists(), "tools/ppms_host.py")
+        self.assertTrue((REPO_ROOT / "tools/magnon_host.py").exists())
+        users = sorted(
+            path.relative_to(REPO_ROOT).as_posix()
+            for path in (REPO_ROOT / "transport" / "ppms").rglob("*.py")
+            if "transport.magnon" in path.read_text(encoding="utf-8")
+        )
+        self.assertEqual(users, ["transport/ppms/app_shell.py"])
 
 
 class TkIndependentFinalizationTests(unittest.TestCase):

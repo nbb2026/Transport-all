@@ -42,9 +42,9 @@ from transport.ppms.controllers.visa import (
     release_instrument_lease,
 )
 
-_PROGRAM_FILE = str(Path(__file__).resolve().parents[3] / "Transport_PPMS.py")
+_PROGRAM_FILE = str(Path(__file__).resolve().parents[3] / "Transport_PPMS_Magnon.py")
 if not getattr(sys, "frozen", False) and {"site-packages", "dist-packages"} & set(Path(_PROGRAM_FILE).parts):
-    _PROGRAM_FILE = str(Path.cwd() / "Transport_PPMS.py")
+    _PROGRAM_FILE = str(Path.cwd() / "Transport_PPMS_Magnon.py")
 PROGRAM_DIRECTORY = Path(sys.argv[0] if getattr(sys, "frozen", False) else _PROGRAM_FILE).resolve().parent
 
 K6221_MAX_COMPLIANCE_V = 105.0

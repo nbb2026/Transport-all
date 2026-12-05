@@ -2,7 +2,7 @@
 
 Restored from main:Other-files/test_scan_plot_snapshots.py (RoutineTests and
 PpmsTests.test_a_scan_saves_one_picture_of_its_plot_box) for standalone
-Transport-PPMS. Window-free: tkinter.Tk raises, and screen capture is mocked.
+PPMS-Magnon. Window-free: tkinter.Tk raises, and screen capture is mocked.
 """
 
 import json

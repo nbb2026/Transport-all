@@ -1,17 +1,17 @@
 # -*- mode: python ; coding: utf-8 -*-
-# PyInstaller recipe for Transport_PPMS.exe: the standalone PPMS application
-# (Transport_PPMS.py and the transport package) as one Windows file that runs
+# PyInstaller recipe for Transport_PPMS_Magnon.exe: the standalone PPMS application
+# (Transport_PPMS_Magnon.py and the transport package) as one Windows file that runs
 # without Python.  It is the main program's recipe (Transport_all.spec, branch
 # main) without the camera, serial and OpenCV parts the PPMS page never uses.
 #
-# GitHub Actions builds it on every push to the branch Transport-PPMS
-# (.github/workflows/ppms-windows-exe.yml).  To build it by hand on a Windows PC,
+# GitHub Actions builds it on every push to the branch PPMS-Magnon
+# (.github/workflows/ppms-magnon-windows-exe.yml).  To build it by hand on a Windows PC,
 # from the repository root:
 #     py -3.11 -m pip install -r requirements.txt pyinstaller==6.22.3
-#     py -3.11 -m PyInstaller --noconfirm --clean Other-files/packaging/Transport_PPMS.spec
-# The program is then dist\Transport_PPMS.exe.  With the environment variable
+#     py -3.11 -m PyInstaller --noconfirm --clean Other-files/packaging/Transport_PPMS_Magnon.spec
+# The program is then dist\Transport_PPMS_Magnon.exe.  With the environment variable
 # TRANSPORT_ONE_FOLDER=1 it makes the one-folder build instead,
-# dist\Transport_PPMS\Transport_PPMS.exe with its libraries in _internal,
+# dist\Transport_PPMS_Magnon\Transport_PPMS_Magnon.exe with its libraries in _internal,
 # which starts faster (nothing is unpacked on each start).
 #
 # Still needed on the PC, outside the .exe: the vendor drivers and runtimes
@@ -35,7 +35,7 @@ from PyInstaller.utils.win32.versioninfo import (
 
 PACKAGING = Path(SPECPATH).resolve()
 ROOT = PACKAGING.parents[1]
-ICON = "Transport_PPMS"
+ICON = "Transport_PPMS_Magnon"
 ASSETS = ROOT / "Other-files" / "assets"
 # The publisher, stored as the company name in the .exe's version information
 # (user, 2026-11-12).  Windows shows it as "Company" (Explorer tooltip and
@@ -72,8 +72,8 @@ datas.append((str(Path(sysconfig.get_path("platlib")) / "pywin32.version.txt"), 
 
 a = Analysis(
     # package_self_test.py runs first and does nothing unless the .exe is
-    # started with --package-self-test; then Transport_PPMS.py runs as usual.
-    [str(PACKAGING / "package_self_test.py"), str(ROOT / "Transport_PPMS.py")],
+    # started with --package-self-test; then Transport_PPMS_Magnon.py runs as usual.
+    [str(PACKAGING / "package_self_test.py"), str(ROOT / "Transport_PPMS_Magnon.py")],
     pathex=[str(ROOT)],
     binaries=binaries,
     datas=datas,
@@ -102,12 +102,12 @@ version_info = VSVersionInfo(
                     "040904B0",  # U.S. English, Unicode
                     [
                         StringStruct("CompanyName", PUBLISHER),
-                        StringStruct("FileDescription", "Transport_PPMS"),
+                        StringStruct("FileDescription", "Transport_PPMS_Magnon"),
                         StringStruct("FileVersion", VERSION),
-                        StringStruct("InternalName", "Transport_PPMS"),
+                        StringStruct("InternalName", "Transport_PPMS_Magnon"),
                         StringStruct("LegalCopyright", COPYRIGHT),
-                        StringStruct("OriginalFilename", "Transport_PPMS.exe"),
-                        StringStruct("ProductName", "Transport_PPMS"),
+                        StringStruct("OriginalFilename", "Transport_PPMS_Magnon.exe"),
+                        StringStruct("ProductName", "Transport_PPMS_Magnon"),
                         StringStruct("ProductVersion", VERSION),
                     ],
                 )
@@ -117,7 +117,7 @@ version_info = VSVersionInfo(
     ],
 )
 common = dict(
-    name="Transport_PPMS",
+    name="Transport_PPMS_Magnon",
     icon=str(ASSETS / f"{ICON}.ico"),
     version=version_info,
     console=False,  # a GUI program: no console window
@@ -128,6 +128,6 @@ common = dict(
 if os.environ.get("TRANSPORT_ONE_FOLDER") == "1":
     # One folder: the .exe and an _internal folder with the libraries and data.
     exe = EXE(pyz, a.scripts, [], exclude_binaries=True, **common)
-    coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="Transport_PPMS")
+    coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="Transport_PPMS_Magnon")
 else:
     exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], runtime_tmpdir=None, **common)

@@ -1,7 +1,7 @@
 """Offline regression tests for PPMSQDInstrumentReadbackController (T1.1 / A1-1).
 
 Restored from main:Other-files/test/test_instrument_safety_logic.py (L2023-2249)
-for the standalone Transport-PPMS application. No vendor DLLs, pythonnet, or
+for the standalone PPMS-Magnon application. No vendor DLLs, pythonnet, or
 hardware required.
 """
 

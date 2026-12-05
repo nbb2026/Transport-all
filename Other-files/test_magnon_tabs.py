@@ -1,0 +1,297 @@
+"""The Magnon tabs on the PPMS program's notebook (MagnonTabs, attach), the
+close sequence (request_stop, safe_close) and a check of the generated
+source: one PPMS connection, the PPMS tab's, and no KEPCO, LS475 or Newmark
+behind the page.  Offline: a stand-in notebook, no window, no PPMS."""
+import re
+import threading
+import time
+import unittest
+from unittest.mock import Mock, patch
+
+import magnon_test_support as support
+from magnon_test_support import app, DRIVEN, LINEAR, ZERO_COMMAND
+
+ORDER = ["PHE", "SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP"]
+
+
+def setUpModule():
+    support.install_guards()
+
+
+def tearDownModule():
+    support.remove_guards()
+
+
+class TabsTests(unittest.TestCase):
+    def setUp(self):
+        support.fast_timing(self)
+        self.shell, _link = support.attach_link(self)
+        self.tabs = support.build_tabs(self.shell)
+        self.addCleanup(self.tabs.panel.ppms_executor.shutdown, wait=True)
+        self.notebook, self.panel = self.shell.notebook, self.tabs.panel
+        self.showinfo = Mock()
+        for name, value in (("showinfo", self.showinfo), ("showerror", Mock())):
+            guard = patch.object(app.messagebox, name, value)
+            guard.start()
+            self.addCleanup(guard.stop)
+        guard = patch.object(app.CombinedControlApp, "_draw_nonlocal_series", Mock())
+        guard.start()
+        self.addCleanup(guard.stop)
+
+    def choose(self, title):
+        """As a click on the tab with that title."""
+        self.notebook.select(self.notebook.names().index(title))
+        self.tabs.tab_changed()
+
+    def test_the_measurements_and_their_scans(self):
+        self.assertEqual(list(app.RTE_MEASUREMENTS), ORDER)
+        self.assertEqual(app.RTE_MEASUREMENTS, {
+            "PHE": ("Angle+Field", "Angle+Current"), "SHHV": ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current"),
+            "SSE": ("Field", "Field+Angle", "Field+Current"), "Switch-IP": ("Switch", "Switch-loop", "Switch2"), "NLH": ("Current",),
+            "AHE": ("Field", "Field+Angle", "Field+Current"), "Switch-OOP": ("Switch", "Switch-loop", "Switch2")})
+
+    def test_the_tabs_stand_between_ppms_and_log(self):
+        self.assertEqual(self.notebook.names(), ["PPMS", *ORDER, "Log"])
+        self.assertIs(self.notebook.tabs[0], self.shell.ppms_panel_tab, "the PPMS tab stays the leftmost")
+        self.assertIs(self.notebook.tabs[-1], self.shell.log_tab)
+        self.assertEqual(self.tabs.first, 1)
+        self.assertIs(self.notebook.tabs[2], self.tabs.page_tab, "the page is under SHHV, the measurement it starts on")
+        self.assertEqual(len(self.tabs.spare_tabs), 6)
+        self.assertIs(type(self.panel), app.MagnonPanel)
+        self.assertIs(self.panel.parent_app, self.shell)
+        self.assertIs(self.panel.ppms_tab, self.tabs.page_tab)
+        self.assertEqual(self.panel.rte_measurement, "SHHV")
+        self.assertEqual(self.notebook.bound, [("<<NotebookTabChanged>>", self.tabs.tab_changed, "+")], "added to the shell's own handler")
+        self.assertIs(self.notebook.chosen, self.shell.ppms_panel_tab, "the program still opens on the PPMS tab")
+
+    def test_attach_sets_the_link_and_names_the_hooks(self):
+        self.assertIs(type(app.MAGNON_LINK), app.MagnonPPMSLink)
+        self.assertIs(app.MAGNON_LINK.shell, self.shell)
+        self.assertEqual(self.tabs.hooks, dict(request_stop=self.tabs.request_stop, safe_close=self.tabs.safe_close, busy=self.tabs.busy))
+
+    def test_choosing_a_tab_moves_the_page_and_keeps_the_titles(self):
+        spare = {title: child for title, child in zip(self.notebook.names(), self.notebook.tabs)}
+        self.choose("AHE")
+        self.assertEqual(self.notebook.names(), ["PPMS", *ORDER, "Log"])
+        self.assertIs(self.notebook.tabs[6], self.tabs.page_tab, "the page is under AHE")
+        self.assertIs(self.notebook.tabs[2], spare["AHE"], "the empty frame took the page's old place")
+        self.assertIs(self.notebook.chosen, self.tabs.page_tab, "and the page is shown")
+        self.assertEqual(self.panel.rte_measurement, "AHE")
+        self.assertEqual(self.panel.ppms_simple_mode.get(), "Field")
+        self.assertEqual(self.shell.logged[-1], "Measurement: AHE (scans: Field, Field+Angle, Field+Current)")
+        self.choose("PHE")
+        self.assertEqual(self.notebook.names(), ["PPMS", *ORDER, "Log"])
+        self.assertIs(self.notebook.tabs[1], self.tabs.page_tab)
+        self.assertEqual(self.panel.rte_measurement, "PHE")
+        self.choose("Switch-OOP")
+        self.assertIs(self.notebook.tabs[7], self.tabs.page_tab)
+        self.assertEqual((self.panel.rte_measurement, self.panel.ppms_simple_mode.get()), ("Switch-OOP", "Switch"))
+        self.assertEqual(self.notebook.names(), ["PPMS", *ORDER, "Log"])
+        self.assertEqual(len(set(map(id, self.notebook.tabs))), 9, "no tab lost or doubled")
+        self.assertIs(self.notebook.tabs[0], self.shell.ppms_panel_tab)
+        self.assertIs(self.notebook.tabs[8], self.shell.log_tab)
+
+    def test_every_measurement_can_be_chosen_in_turn(self):
+        for title in ORDER + ORDER[::-1]:
+            self.choose(title)
+            self.assertEqual(self.panel.rte_measurement, title)
+            self.assertEqual(self.notebook.names(), ["PPMS", *ORDER, "Log"])
+            self.assertIs(self.notebook.tabs[1 + ORDER.index(title)], self.tabs.page_tab)
+            self.assertIn(self.panel.ppms_simple_mode.get(), app.RTE_MEASUREMENTS[title])
+
+    def test_the_ppms_tab_the_log_tab_and_the_page_itself_change_nothing(self):
+        for title in ("PPMS", "Log", "SHHV"):
+            before = list(self.notebook.tabs)
+            self.choose(title)
+            self.assertEqual(self.notebook.tabs, before)
+            self.assertEqual(self.panel.rte_measurement, "SHHV")
+            self.assertIs(self.notebook.chosen, before[self.notebook.names().index(title)], "the tab clicked stays shown")
+        self.assertEqual(self.shell.logged, ["SHHV magnet supply: Lake Shore 643"][:len(self.shell.logged)])
+
+    def test_the_measurement_stays_while_the_page_is_busy(self):
+        before = list(self.notebook.tabs)
+        self.panel.ppms_field_scan_running = True
+        self.assertIs(self.tabs.busy(), True)
+        self.assertIs(self.shell.state.environment_busy, True)
+        self.choose("AHE")
+        self.assertEqual(self.notebook.tabs, before, "nothing moved")
+        self.assertEqual(self.panel.rte_measurement, "SHHV")
+        self.assertIs(self.notebook.chosen, self.tabs.page_tab, "the page, with its running scan, is shown")
+        for _delay, callback in list(self.shell.root.pending):      # once each: the page's own timers re-arm themselves
+            callback()
+        self.assertEqual(self.showinfo.call_args.args, ("Measurement", "The measurement stays SHHV while a scan runs or the page is busy. Stop the scan, or wait, then choose AHE."))
+        self.panel.ppms_field_scan_running = False
+        self.assertIs(self.tabs.busy(), False)
+        self.assertIs(self.shell.state.environment_busy, False)
+        self.choose("AHE")
+        self.assertEqual(self.panel.rte_measurement, "AHE")
+
+    def test_busy_follows_both_flags_and_the_claim(self):
+        link = app.MAGNON_LINK
+        self.assertIs(self.tabs.busy(), False)
+        self.panel.ppms_environment_busy = True
+        self.assertEqual((self.tabs.busy(), link.claimed, self.shell.state.environment_busy), (True, True, True))
+        self.panel.ppms_field_scan_running = True
+        self.panel.ppms_environment_busy = False
+        self.assertEqual((self.tabs.busy(), link.claimed, self.shell.state.environment_busy), (True, True, True), "held while either flag is up")
+        self.panel.ppms_field_scan_running = False
+        self.assertEqual((self.tabs.busy(), link.claimed, self.shell.state.environment_busy), (False, False, False))
+        self.assertEqual(self.shell.ppms_panel.ui_calls, [(True, True), (True, False)])
+
+    def test_request_stop_sets_both_stop_events(self):
+        self.panel.ppms_field_scan_stop_event.clear()
+        self.panel.rte_stage_stop_event.clear()
+        self.tabs.request_stop()
+        self.assertTrue(self.panel.ppms_field_scan_stop_event.is_set())
+        self.assertTrue(self.panel.rte_stage_stop_event.is_set())
+
+    def test_safe_close_of_an_idle_page_leaves_the_ppms_connection_alone(self):
+        self.tabs.safe_close()
+        remote = self.shell.remote
+        self.assertEqual((remote.commands, remote.connected), ([], True), "the PPMS connection is the PPMS tab's to close")
+        self.assertIs(self.panel.rte_closed, True)
+        self.assertIs(app.MAGNON_LINK.claimed, False)
+        self.assertIs(self.shell.state.environment_busy, False)
+        self.tabs.safe_close()      # a second call does nothing
+
+
+class CloseDuringAScanTests(support.MagnonEndToEnd):
+    def running(self, **kwargs):
+        """A scan of the page on the program's notebook, held in a long field ramp to 1000 Oe."""
+        h = self.make(tabs=True, **kwargs)
+        h.remote.set_hooks[1000.0] = lambda: setattr(h.remote, "pending", 10 ** 9)
+        h.panel.start_ppms_field_scan()
+        self.pump(h, until=lambda: h.panel.ppms_field_scan_running)
+        deadline = time.monotonic() + 30
+        while (1000.0, 50.0, LINEAR, DRIVEN) not in h.remote.commands and time.monotonic() < deadline:
+            time.sleep(0.005)
+        self.assertIn((1000.0, 50.0, LINEAR, DRIVEN), h.remote.commands)
+        self.assertIs(h.tabs.busy(), True)
+        self.assertIs(h.state.environment_busy, True)
+        return h
+
+    def close(self, h):
+        """The program's close: closing, request_stop on the Tk thread, then safe_close on the closing thread."""
+        h.shell.closing = True
+        h.tabs.request_stop()
+        closer = threading.Thread(target=h.tabs.safe_close, name="ppms-safe-shutdown")
+        closer.start()
+        closer.join(timeout=60)
+        self.assertFalse(closer.is_alive(), "safe_close returned")
+
+    def test_safe_close_waits_for_the_scans_own_end_and_releases_the_claim(self):
+        h = self.running(measurement="SSE", mode="Field", span=("1000", "2000", "1000"))
+        self.close(h)
+        self.assertEqual(self.field_commands(h), [(1000.0, 50.0, LINEAR, DRIVEN), ZERO_COMMAND],
+                         "when safe_close returns the scan's end has run: no further field, then 0 Oe Persistent")
+        self.assertEqual(h.remote.status(), "Persistent")
+        self.assertEqual([entry[:2] for entry in h.log if entry[0] == "6221"], [("6221", "on"), ("6221", "off"), ("6221", "OUTP?")])
+        self.assertIs(h.panel.rte_controllers["lakeshore"].driven, False)
+        self.assertIs(h.link.claimed, False, "the claim is released")
+        self.assertIs(h.remote.connected, True, "the PPMS connection is left for the PPMS tab to close")
+        with self.assertRaises(RuntimeError):
+            h.executor.submit(lambda: None)         # the page's worker has ended
+        events = self.events(h)
+        self.assertEqual((events[-1]["event"], events[-1]["outcome"], events[-1]["outputs"]), ("run_finished", "stopped", {"6221": "zeroed", "kepco": "zeroed"}))
+        self.assertEqual(self.rows(h), [], "no point was read")
+        # What the scan and the page had posted for the Tk thread runs without touching a closed page.
+        while h.ui:
+            h.ui.pop(0)()
+        self.assertFalse(h.panel.ppms_field_scan_running)
+        self.assertIs(h.tabs.busy(), False)
+
+    def test_safe_close_frees_the_ppms_tab(self):
+        h = self.running(measurement="SSE", mode="Field", span=("1000", "2000", "1000"))
+        self.close(h)
+        while h.ui:
+            h.ui.pop(0)()
+        self.assertIs(h.link.claimed, False)
+        self.assertIs(h.state.environment_busy, False, "the PPMS tab is not left marked busy")
+
+    def test_safe_close_during_a_rotator_move_ends_it_after_the_step_under_way(self):
+        h = self.make(tabs=True, mode="Angle+Field", outer="1000", span=("0", "90", "90"))
+        gate, reached = threading.Event(), threading.Event()
+
+        def hold():
+            reached.set()
+            gate.wait(30)
+        h.rotator.hooks[4.5] = hold
+        h.panel.start_ppms_field_scan()
+        self.pump(h, until=lambda: h.panel.ppms_field_scan_running)
+        self.assertTrue(reached.wait(30))
+        h.shell.closing = True
+        h.tabs.request_stop()
+        closer = threading.Thread(target=h.tabs.safe_close)
+        closer.start()
+        time.sleep(0.05)
+        self.assertTrue(closer.is_alive(), "safe_close waits while the step is under way")
+        gate.set()
+        closer.join(timeout=60)
+        self.assertFalse(closer.is_alive())
+        self.assertEqual([entry[2] for entry in h.log if entry[0] == "rotator"], [0.9, 1.8, 2.7, 3.6, 4.5], "no step after the one under way")
+        self.assertEqual(self.field_commands(h), [(1000.0, 50.0, LINEAR, DRIVEN), ZERO_COMMAND])
+        self.assertIs(h.link.claimed, False)
+        self.assertEqual(self.events(h)[-1]["outcome"], "stopped")
+
+
+class SourceTests(unittest.TestCase):
+    """The generated transport/magnon/app.py as text."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.source = support.SOURCE.read_text(encoding="utf-8")
+
+    def constructed(self, name):
+        return re.findall(rf"(?<!class )(?<![A-Za-z_]){name}\(", self.source)
+
+    def test_no_second_ppms_connection(self):
+        self.assertEqual(self.constructed("PPMSQDInstrumentReadbackController"), [], "no QDInstrument connection is made by the page")
+        self.assertEqual(self.constructed("PPMSMultiPyVuReadbackController"), [])
+        self.assertNotRegex(self.source, r"\bimport MultiPyVu|\bfrom MultiPyVu|MultiVuClient\(")
+        # The page's own PPMS object (the base page's) is an empty holder: nothing can put a connection in it.
+        self.assertEqual(len(self.constructed("PPMSRemoteReadbackController")), 1)
+        self.assertFalse(hasattr(app.PPMSRemoteReadbackController, "connect"))
+        self.assertEqual(re.findall(r"self\.active = (?!None)", self.source.split("class PPMSRemoteReadbackController:")[1].split("\ndef ")[0]), [])
+        self.assertEqual(re.findall(r"ppms_environment_controller\.(?!connected)\w+", self.source), [],
+                         "only the link's property names the PPMS connection, and it is the shell's")
+        self.assertIn("return self.shell.state.ppms_environment_controller", self.source)
+
+    def test_the_stand_ins_are_what_the_page_builds(self):
+        for name in ("STFMRGauss475Controller", "NewmarkNSCA1Controller", "LakeShoreMagnetSupplyController"):
+            with self.subTest(controller=name):
+                self.assertEqual(self.constructed(name), [], "never built")
+        for line in ("'gauss': MagnonPPMSField(self.thread_log),", "'newmark': MagnonPPMSRotator(self.thread_log),", "'lakeshore': MagnonPPMSMagnet(self.thread_log),"):
+            self.assertIn(line, self.source)
+        self.assertNotIn("newmark_load_performax(", self.source)
+
+    def test_the_stand_ins_talk_through_the_link_only(self):
+        body = self.source.split("class MagnonPPMSLink:")[1].split("class MagnonPanel(RTEPanel):")[0]
+        self.assertEqual(sorted(set(re.findall(r"remote\.(\w+)", body))), ["active", "backend", "connected", "read_environment", "set_field"],
+                         "what the stand-ins ask of the PPMS tab's connection")
+        self.assertEqual(len(re.findall(r"\.set_field\(", body)), 2, "one Driven command in ramp_to, one Persistent in zero")
+        self.assertNotRegex(body, r"set_temperature|set_chamber|\.disconnect\(\)\s*$")
+
+    def test_the_page_starts_on_the_ppms_magnet_with_the_kepco_unconnected(self):
+        shell, _link = support.attach_link(self)
+        panel = support.build_page(shell)
+        self.addCleanup(panel.ppms_executor.shutdown, wait=False)
+        supply = panel._rte_supply()
+        self.assertIs(supply.lakeshore, True)
+        self.assertIs(type(supply.controller), app.MagnonPPMSMagnet)
+        self.assertEqual((supply.name, supply.label, supply.max_current_a()), ("PPMS", "PPMS", 89900.0))
+        self.assertEqual({key: type(value).__name__ for key, value in panel.rte_controllers.items() if key != "avtech"},
+                         {"kepco": "STFMRKepco4886Controller", "gauss": "MagnonPPMSField", "newmark": "MagnonPPMSRotator", "lakeshore": "MagnonPPMSMagnet"})
+        self.assertIs(panel.rte_controllers["kepco"].connected, False)
+        self.assertIsNone(panel.rte_controllers["kepco"].instrument)
+        self.assertEqual(shell.remote.reads, 0, "building the page asks the PPMS nothing")
+        self.assertEqual(shell.remote.commands, [])
+        self.assertEqual(shell.ppms_panel.ui_calls, [], "and does not touch the PPMS tab")
+        # The start-up boxes are in Oe and Oe/s, inside the PPMS limits.
+        self.assertEqual([v.get() for v in panel.ppms_simple_range], ["0", "360", "5"])
+        self.assertEqual(panel.rte_magnet_rate.get(), "100")
+        self.assertEqual(panel.rte_drive_target.get(), "200")
+        self.assertEqual(panel.rte_controllers["lakeshore"].check_rate(panel.rte_magnet_rate.get()), 100.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

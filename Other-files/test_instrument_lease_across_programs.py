@@ -2,7 +2,7 @@
 (user, 2026-11-27: "add the cross-program instrument lock").
 
 Inside one program a page cannot connect an instrument another page holds
-(the lease table).  Since the standalone page programs (Transport_PPMS,
+(the lease table).  Since the standalone page programs (Transport_PPMS_Magnon,
 Transport_RT, Transport_MOKE, Transport_FMR) two programs can be open at
 once, each with its own table: both could connect the same 6221, and a
 Connect or a close in one switched the output off under the other's scan.

@@ -416,12 +416,13 @@ class ThePage(unittest.TestCase):
         self.assertEqual(panel.rte_outer_ranges["Angle+Field"][0].get(), "200, 300, 400, 500, 600, 700, 800, 900, 1000")
 
     def test_shhv_has_angle_w_field_with_the_users_fields(self):
-        """User, 2026-12-04: "200, 300, ... 5500, 6000. add this the a new Angle+W-Field scan mode in SHHV pls"."""
-        fields = "200, 300, 400, 500, 600, 700, 800, 900, 1000, 1200, 1400, 1600, 1800, 2000, 2400, 2800, 3200, 4000, 4500, 5000, 5500, 6000"
+        """User, 2026-12-04: "... add this the a new Angle+W-Field scan mode in SHHV pls"; its fields since 2026-12-06:
+        "6500, 5450, 4550, 3750, 3050, 2450, 1850, 1350, 900, 500 use this for default Angle+WField scan in the SHHV."."""
+        fields = "6500, 5450, 4550, 3750, 3050, 2450, 1850, 1350, 900, 500"
         self.assertEqual([name for name, scans in app.RTE_MEASUREMENTS.items() if "Angle+W-Field" in scans], ["SHHV", "Auto-SHHV"])
         row = app.RTE_OUTER_ROWS["Angle+W-Field"]
         self.assertEqual((row["label"], row["defaults"], row["index_column"], row["listed"]), ("Outer field G:", (fields,), "outer_field_index", True))
-        self.assertEqual(len(app.rte_outer_list_plan(fields)), 22)
+        self.assertEqual(len(app.rte_outer_list_plan(fields)), 10)
         self.assertLessEqual(len(app.RTE_SCAN_NOTES["Angle+W-Field"]), 40)
         for table in (app.RTE_ANGLE_MODES, app.RTE_STAGE_MODES, app.RTE_FIELD_OUTER_MODES, app.RTE_FIELD_LIST_MODES, app.RTE_SCAN_MODES):
             self.assertIn("Angle+W-Field", table)

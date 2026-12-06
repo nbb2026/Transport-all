@@ -1939,7 +1939,7 @@ RTE_OUTER_ROWS = {
     'Angle+Field': dict(label='Outer field G:',
                          defaults=('200, 300, 400, 500, 600, 700, 800, 900, 1000',),
                          index_column='outer_field_index', listed=True),
-    'Angle+W-Field': dict(label='Outer field G:', defaults=('200, 300, 400, 500, 600, 700, 800, 900, 1000, 1200, 1400, 1600, 1800, 2000, 2400, 2800, 3200, 4000, 4500, 5000, 5500, 6000',), index_column='outer_field_index', listed=True, long=True),
+    'Angle+W-Field': dict(label='Outer field G:', defaults=('6500, 5450, 4550, 3750, 3050, 2450, 1850, 1350, 900, 500',), index_column='outer_field_index', listed=True, long=True),
     'Single-Angle': dict(label='Outer field G:', defaults=('200',), index_column='outer_field_index', listed=True),
     'Angle+Current': dict(label='Outer 6221 mA RMS:', defaults=('0.01', '1', '0.01'),
                           index_column='outer_current_index'),

@@ -12544,7 +12544,7 @@ def main() -> None:
         app.safe_close_hardware()
         app.executor.shutdown(wait=False, cancel_futures=True)
 K3706_DEFAULT_RESOURCE = "GPIB0::16::INSTR"
-K3706_SLOT = 1
+K3706_SLOTS = range(1, 7)
 K3706_CARD = "3730"
 K3706_COLUMNS = 16
 K3706_LINES = (("I+", 1), ("I-", 2), ("V+", 3), ("V-", 4))
@@ -12552,7 +12552,7 @@ K3706_PAD_COLUMNS = ("pad_i_plus", "pad_i_minus", "pad_v_plus", "pad_v_minus")
 class Keithley3706Matrix(SafeVisaIdentityController):
     def __init__(self, logger):
         super().__init__(logger, "3706A matrix", "3706", owner_scope="SHHV")
-        self.card = ""
+        self.card, self.slot = "", 1
 
     def _ask(self, expression):
         return str(self.instrument.query(f"print({expression})")).strip()
@@ -12586,7 +12586,7 @@ class Keithley3706Matrix(SafeVisaIdentityController):
     def _backplane(self):
         # Analog backplane relays a previous user tied to this card's channels (channel.setbackplane, kept by a saved
         # setup): channel.exclusiveclose would close them with the crosspoints.
-        return sorted(set(re.findall(r"(?<!\d)\d{4}(?!\d)", self._ask(f'channel.getbackplane("slot{K3706_SLOT}")'))))
+        return sorted(set(re.findall(r"(?<!\d)\d{4}(?!\d)", self._ask(f'channel.getbackplane("slot{self.slot}")'))))
 
     def connect(self, resource_name):
         identity = super().connect(resource_name)
@@ -12597,9 +12597,12 @@ class Keithley3706Matrix(SafeVisaIdentityController):
                 self.instrument.write("localnode.prompts = 0")
                 self.instrument.write("localnode.showerrors = 0")
                 stale = self._errors()
-                card = self._ask(f"slot[{K3706_SLOT}].idn")
-                if not card.startswith(K3706_CARD):
-                    raise RuntimeError(f"slot {K3706_SLOT} holds {card!r}, not a Model {K3706_CARD} matrix card")
+                cards = {slot: self._ask(f"slot[{slot}].idn") for slot in K3706_SLOTS}
+                found = [slot for slot, text in cards.items() if text.startswith(K3706_CARD)]
+                if len(found) != 1:
+                    raise RuntimeError(f"{'no' if not found else 'more than one'} Model {K3706_CARD} matrix card in its slots ("
+                                       + "; ".join(f"slot {slot}: {text}" for slot, text in cards.items()) + ")")
+                self.slot, card = found[0], cards[found[0]]
                 tied = self._backplane()
             except BaseException as error:
                 try:
@@ -12607,7 +12610,7 @@ class Keithley3706Matrix(SafeVisaIdentityController):
                 except BaseException:
                     pass
                 raise RuntimeError(f"{self.label}: {error}; nothing was switched") from error
-            self.card = card
+            self.card = f"{card} in slot {self.slot}"
         if stale:
             self.logger(f"{self.owner_scope} {self.label}: entries found in its error queue at Connect (read): {'; '.join(stale)}")
         if tied:
@@ -12649,7 +12652,7 @@ class Keithley3706Matrix(SafeVisaIdentityController):
         with self.lock:
             self._need()
             try:
-                reply = self._ask(f'channel.getclose("slot{K3706_SLOT}")')
+                reply = self._ask(f'channel.getclose("slot{self.slot}")')
                 errors = self._errors()
             except BaseException:
                 self._clear()
@@ -12663,7 +12666,7 @@ class Keithley3706Matrix(SafeVisaIdentityController):
         found, extra = {name: [] for name, _row in K3706_LINES}, []
         for specifier in self.closed():
             row, column = int(specifier[1]), int(specifier[2:])
-            if specifier[0] == str(K3706_SLOT) and row in rows and 1 <= column <= K3706_COLUMNS:
+            if specifier[0] == str(self.slot) and row in rows and 1 <= column <= K3706_COLUMNS:
                 found[rows[row]].append(column)
             else:
                 extra.append(specifier)
@@ -12671,7 +12674,7 @@ class Keithley3706Matrix(SafeVisaIdentityController):
 
     def apply(self, pads):
         pads = self.check(pads)
-        wanted = sorted(f"{K3706_SLOT}{row}{pads[name]:02d}" for name, row in K3706_LINES if pads[name] is not None)
+        wanted = sorted(f"{self.slot}{row}{pads[name]:02d}" for name, row in K3706_LINES if pads[name] is not None)
         with self.lock:
             self._need()
             try:
@@ -12679,7 +12682,7 @@ class Keithley3706Matrix(SafeVisaIdentityController):
                 tied = self._backplane()
                 if tied:
                     raise RuntimeError(f"{self.label}: backplane relays {', '.join(tied)} are tied to its channels (channel.setbackplane, from an earlier setup), so a change of pads "
-                                       "would close them too. Nothing was switched. Clear it at the mainframe (reset the channels of slot 1), then connect again.")
+                                       "would close them too. Nothing was switched. Clear it at the mainframe (reset the channels of the card's slot), then connect again.")
                 self.instrument.write("channel.connectrule = channel.BREAK_BEFORE_MAKE")
                 self.instrument.write(f'channel.exclusiveclose("{",".join(wanted)}")')
                 errors = self._errors()

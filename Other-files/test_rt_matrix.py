@@ -20,8 +20,9 @@ EMPTY = "0.00000e+00\tQueue Is Empty\t0.00000e+00\tnil"
 class Mainframe:
     """A 3706A with a 3730 in slot 1: the closed crosspoints, the error queue and every message it was sent."""
 
-    def __init__(self, card="3730,6x16 High Density Matrix,01.40e,1234567", separator=";"):
-        self.card, self.separator = card, separator
+    def __init__(self, card="3730,6x16 High Density Matrix,01.40e,1234567", separator=";", slot=1, cards=None):
+        self.card, self.separator, self.slot = card, separator, slot
+        self.cards = cards if cards is not None else {slot: card}
         self.closed, self.errors, self.sent, self.rule = set(), [], [], None
         self.stuck, self.tied, self.cleared, self.closed_session = False, {}, 0, False
 
@@ -31,9 +32,8 @@ class Mainframe:
     def close(self):
         self.closed_session = True
 
-    @staticmethod
-    def exists(specifier):
-        return bool(re.fullmatch(r"1[1-6](0[1-9]|1[0-6])|191[1-6]", specifier))
+    def exists(self, specifier):
+        return bool(re.fullmatch(rf"{self.slot}[1-6](0[1-9]|1[0-6])|{self.slot}91[1-6]", specifier))
 
     def write(self, message):
         self.sent.append(message)
@@ -57,11 +57,12 @@ class Mainframe:
         self.sent.append(message)
         if message == "print(errorqueue.next())":
             return (self.errors.pop(0) if self.errors else EMPTY) + "\n"
-        if message == "print(slot[1].idn)":
-            return self.card + "\n"
-        if message == 'print(channel.getbackplane("slot1"))':
-            return ";".join(",".join(self.tied.get(f"1{row}{column:02d}", ())) for row in range(1, 7) for column in range(1, 17)) + "\n"
-        if message == 'print(channel.getclose("slot1"))':
+        match = re.fullmatch(r"print\(slot\[([1-6])\]\.idn\)", message)
+        if match:
+            return self.cards.get(int(match.group(1)), "Empty Slot") + "\n"
+        if message == f'print(channel.getbackplane("slot{self.slot}"))':
+            return ";".join(",".join(self.tied.get(f"{self.slot}{row}{column:02d}", ())) for row in range(1, 7) for column in range(1, 17)) + "\n"
+        if message == f'print(channel.getclose("slot{self.slot}"))':
             return (self.separator.join(sorted(self.closed)) if self.closed else "nil") + "\n"
         raise AssertionError(f"unexpected query {message!r}")
 
@@ -79,7 +80,7 @@ def matrix(mainframe=None):
 class TheConstants(unittest.TestCase):
     def test_the_wiring_is_the_agreed_one(self):
         self.assertEqual(app.K3706_LINES, (("I+", 1), ("I-", 2), ("V+", 3), ("V-", 4)))
-        self.assertEqual((app.K3706_SLOT, app.K3706_CARD, app.K3706_COLUMNS), (1, "3730", 16))
+        self.assertEqual((tuple(app.K3706_SLOTS), app.K3706_CARD, app.K3706_COLUMNS), ((1, 2, 3, 4, 5, 6), "3730", 16))
         self.assertEqual(app.K3706_DEFAULT_RESOURCE, "GPIB0::16::INSTR", "the factory GPIB address")
         self.assertEqual(app.K3706_PAD_COLUMNS, ("pad_i_plus", "pad_i_minus", "pad_v_plus", "pad_v_minus"))
 
@@ -238,6 +239,17 @@ class TheController(unittest.TestCase):
         self.assertEqual(mainframe.cleared, 1, "a device clear first: no late reply of an earlier session")
         self.assertEqual([x for x in mainframe.sent if not x.startswith("print(")], ["localnode.prompts = 0", "localnode.showerrors = 0"])
 
+    def test_the_card_in_slot_5_is_found_and_its_channels_are_slot_5s(self):
+        """User's photo of the rear panel, 2026-12-06: the 3730 is in slot 5."""
+        mainframe = Mainframe(slot=5)
+        mainframe.closed = {"5112"}
+        m, _ = self.connect(mainframe)
+        self.assertEqual((m.slot, m.card), (5, "3730,6x16 High Density Matrix,01.40e,1234567 in slot 5"))
+        self.assertEqual(m.pads(), ({"I+": [12], "I-": [], "V+": [], "V-": []}, []))
+        self.assertEqual(m.apply({"I+": "12", "I-": "10", "V+": "11", "V-": "13"}), ["5112", "5210", "5311", "5413"])
+        self.assertEqual(mainframe.commands()[-1], 'channel.exclusiveclose("5112,5210,5311,5413")')
+        self.assertEqual(mainframe.closed, {"5112", "5210", "5311", "5413"})
+
     def test_connect_says_when_backplane_relays_are_tied_to_the_channels(self):
         mainframe = Mainframe()
         mainframe.tied = {"1101": ("1911", "1912")}
@@ -260,11 +272,13 @@ class TheController(unittest.TestCase):
         lease.assert_called_once()
 
     def test_connect_refuses_another_card_or_an_empty_slot(self):
-        for card in ("Empty Slot", "3723,Dual 1x30 Reed Multiplexer,01.40e,1243657"):
-            mainframe = Mainframe(card=card)
+        three = "3730,6x16 High Density Matrix,01.40e,1"
+        for cards, word in (({}, "no Model 3730"), ({1: "3723,Dual 1x30 Reed Multiplexer,01.40e,1243657"}, "no Model 3730"),
+                            ({2: three, 5: three}, "more than one Model 3730")):
+            mainframe = Mainframe(cards=cards)
             with self.assertRaises(RuntimeError) as caught:
                 self.connect(mainframe)
-            self.assertIn("not a Model 3730", str(caught.exception))
+            self.assertIn(word, str(caught.exception))
             self.assertEqual(mainframe.commands(), [])
             self.assertTrue(mainframe.closed_session, "and the session is closed again")
 

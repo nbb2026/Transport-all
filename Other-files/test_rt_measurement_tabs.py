@@ -154,9 +154,10 @@ class TheTabs(unittest.TestCase):
             self.assertEqual(len(lines), 2)
             font = tk.font.nametofont("TkDefaultFont")
             for line in lines:
-                self.assertEqual(int(line.cget("width")), app.RTE_LIVE_WIDE_CHARS)
+                drive = str(line.cget("textvariable")) == str(panel.rte_drive_live)
+                self.assertEqual(int(line.cget("width")), app.RTE_LIVE_WIDE_CHARS if drive else app.RTE_LIVE_FIELD_CHARS)
                 self.assertGreaterEqual(int(float(str(line.cget("wraplength")))),
-                                        font.measure("Field 1/1 +200 G, step 6: I -1.136 A, B +198.667 G"))
+                                        font.measure("Field 1/1 +200 G, step 6: I -1.136 A, B +198.667 G" if drive else "LS475 field: not connected"))
         finally:
             self.choose("SHHV")
 

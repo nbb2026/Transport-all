@@ -399,11 +399,12 @@ class SHHVConnectionColumnsTests(unittest.TestCase):
                     # SR830-1 beside the rack's first row, right of its rows.
                     self.assertGreater(first.winfo_rootx(), motor.winfo_rootx() + motor.winfo_width())
                     self.assertLess(first.winfo_rooty(), source.winfo_rooty())
-                    # The field setting in the third row, where SR830-3's row was until 2026-12-06 (user: "delete
-                    # SR830-3 in all module in RT program pls."): under SR830-2's row, right of its connection
-                    # widgets, above the Zurich's row.
-                    self.assertGreaterEqual(middle(set_field), third.master.winfo_rooty() + third.master.winfo_height() - 2)
-                    self.assertGreater(set_field.winfo_rootx(), third.master.winfo_rootx() + third.master.winfo_width())
+                    # The field setting right of the LS475's line, in SR830-2's row (user, 2026-12-06: "put the field
+                    # G on the right of LS475 not connected row in all module in RT pls.").
+                    field_line = next(w for w in self.descendants(tab) if isinstance(w, tk.ttk.Label) and str(w.cget("textvariable")) == str(panel.rte_field_live))
+                    self.assertLessEqual(abs(middle(set_field) - middle(field_line)), 8)
+                    self.assertLessEqual(abs(middle(field_line) - middle(third)), 8)
+                    self.assertGreater(set_field.master.winfo_rootx(), field_line.winfo_rootx() + field_line.winfo_reqwidth() - 2)
                     self.assertLess(set_field.winfo_rooty() + set_field.winfo_height(), zurich.winfo_rooty() + 2)
                     # The lock-ins' four rows are no taller than the rack's
                     # five, so the box is as tall as the rack alone.

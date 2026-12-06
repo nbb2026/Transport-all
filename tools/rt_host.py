@@ -321,7 +321,7 @@ SOURCE_REPLACE = (
          '        def rack_width() -> int:\n'
      )),
     ('            moved = max((widget.winfo_reqwidth() for widget in live), default=0)\n',
-     "            moved = max((RTE_LIVE_WIDE_CHARS * live_zero_px(widget) + 16 if widget.winfo_class() == 'TLabel' else widget.winfo_reqwidth() for widget in live), default=0)\n"),
+     "            moved = max((RTE_LIVE_WIDE_CHARS * live_zero_px(live[0]) + 16, RTE_LIVE_FIELD_CHARS * live_zero_px(live[1]) + 16 + live[2].winfo_reqwidth() + 6)) if len(live) == 3 else max((RTE_LIVE_WIDE_CHARS * live_zero_px(widget) + 16 if widget.winfo_class() == 'TLabel' else widget.winfo_reqwidth() for widget in live), default=0)\n"),
     ((
         '            measurement._rte_live_beside_rack = not side\n'
         '            try:\n'
@@ -331,7 +331,7 @@ SOURCE_REPLACE = (
          '            try:\n'
          '                for widget in live:\n'
          "                    if widget.winfo_class() == 'TLabel':\n"
-         '                        chars = RTE_LIVE_WIDE_CHARS if side else 32\n'
+         '                        chars = (RTE_LIVE_FIELD_CHARS if len(live) == 3 and widget is live[1] else RTE_LIVE_WIDE_CHARS) if side else 32\n'
          '                        widget.configure(width=chars, wraplength=chars * live_zero_px(widget))\n'
      )),
     ('                    note = stacked and room > 1 and room >= rows_width + note_label.winfo_reqwidth() + 14\n',
@@ -1180,6 +1180,11 @@ SOURCE_REPLACE = (
     # Angle+Field's Outer field G list runs from 1000 G down to 200 G (user, 2026-12-06: "change the Angle+Field from
     # 1000 to 200G"): the same nine fields, highest first, as Angle+W-Field's.  PHE's own list is "1000, 200" (below).
     ("                         defaults=('200, 300, 400, 500, 600, 700, 800, 900, 1000',),\n", "                         defaults=('1000, 900, 800, 700, 600, 500, 400, 300, 200',),\n"),
+    # Wide window: Field G / ± / Set field right of the LS475's line, on its row; the supply's line spans both columns
+    # (user, 2026-12-06: "put the field G on the right of LS475 not connected row in all module in RT pls.").
+    ("                        widget.grid(in_=instruments, row=index, column=1, columnspan=1, sticky='w', padx=(RTE_LIVE_BESIDE_PAD_PX, 0), pady=0)\n",
+     "                        row, column, span = ((0, 1, 2), (1, 1, 1), (1, 2, 1))[index] if len(live) == 3 else (index, 1, 1)\n"
+     "                        widget.grid(in_=instruments, row=row, column=column, columnspan=span, sticky='w', padx=(RTE_LIVE_BESIDE_PAD_PX if column == 1 else 6, 0), pady=0)\n"),
 )
 
 # SSE's geometry buttons (see the SOURCE_REPLACE block "SSE's stage row"): the text on the button and the tag in the file name.
@@ -1515,6 +1520,10 @@ SWITCH_LOOP_DEFAULT_FIELDS_G = "200"
 # The live lines' width, in characters, beside the instrument rows of a wide window (32 beside the rack, where a
 # long line wraps): "Field 1/1 +200 G, step 6: I -1.136 A, B +198.667 G" on one line.
 RTE_LIVE_WIDE_CHARS = 48
+# The LS475's line beside the instrument rows is this wide, with Field G / ± / Set field right of it on its row
+# (user, 2026-12-06: "put the field G on the right of LS475 not connected row in all module in RT pls."); the supply's
+# line spans both.  A narrow window keeps Field G under the two lines.
+RTE_LIVE_FIELD_CHARS = 26
 # The Pulse us box is one box for the Switch scans and Apply pulse, on every tab.
 SWITCH_DEFAULT_PULSE_WIDTH_US = 1000.0
 # The states of the Switch scan (see "The Switch scan runs states" above).  The table opens with four; a row past

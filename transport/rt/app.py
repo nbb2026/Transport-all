@@ -9666,7 +9666,7 @@ class RTEPanel(PPMSPanel):
                     spanning = max(spanning, child.winfo_reqwidth())
                 else:
                     beside = max(beside, child.winfo_reqwidth())
-            moved = max((RTE_LIVE_WIDE_CHARS * live_zero_px(widget) + 16 if widget.winfo_class() == 'TLabel' else widget.winfo_reqwidth() for widget in live), default=0)
+            moved = max((RTE_LIVE_WIDE_CHARS * live_zero_px(live[0]) + 16, RTE_LIVE_FIELD_CHARS * live_zero_px(live[1]) + 16 + live[2].winfo_reqwidth() + 6)) if len(live) == 3 else max((RTE_LIVE_WIDE_CHARS * live_zero_px(widget) + 16 if widget.winfo_class() == 'TLabel' else widget.winfo_reqwidth() for widget in live), default=0)
             return max(beside + RTE_LIVE_BESIDE_PAD_PX + moved, spanning)
         self._arrange_pair_by_width(measurement, rack, instruments, gap=12, stack_gap=4, left_width=rack_width, right_width=right_width)
         def place(_event=None) -> None:
@@ -9679,11 +9679,12 @@ class RTEPanel(PPMSPanel):
             try:
                 for widget in live:
                     if widget.winfo_class() == 'TLabel':
-                        chars = RTE_LIVE_WIDE_CHARS if side else 32
+                        chars = (RTE_LIVE_FIELD_CHARS if len(live) == 3 and widget is live[1] else RTE_LIVE_WIDE_CHARS) if side else 32
                         widget.configure(width=chars, wraplength=chars * live_zero_px(widget))
                 for index, widget in enumerate(live):
                     if side:
-                        widget.grid(in_=instruments, row=index, column=1, columnspan=1, sticky='w', padx=(RTE_LIVE_BESIDE_PAD_PX, 0), pady=0)
+                        row, column, span = ((0, 1, 2), (1, 1, 1), (1, 2, 1))[index] if len(live) == 3 else (index, 1, 1)
+                        widget.grid(in_=instruments, row=row, column=column, columnspan=span, sticky='w', padx=(RTE_LIVE_BESIDE_PAD_PX if column == 1 else 6, 0), pady=0)
                         self._stfmr_lockin_raise(widget, instruments)
                     else:
                         widget.grid(in_=rack, row=index, column=6, columnspan=1, sticky='w', padx=(RTE_LIVE_BESIDE_PAD_PX, 0), pady=0)
@@ -12702,6 +12703,7 @@ class Keithley3706Matrix(SafeVisaIdentityController):
             self.logger(f"{self.owner_scope} {self.label}: the pads are as asked ({', '.join(closed) or 'all open'}), and the 3706A also reported: {'; '.join(errors)}")
         return wanted
 RTE_LIVE_WIDE_CHARS = 48
+RTE_LIVE_FIELD_CHARS = 26
 SWITCH_STATES_MAX = 12
 SWITCH_STATE_COLUMNS = ("Angle \u00b0", "Field G", "Pulse mA", "Pulse \u00b5s")
 SWITCH_DEFAULT_STATES = (("0", "500", "20", "1000"), ("0", "500", "-20", "1000"), ("90", "500", "20", "1000"), ("90", "500", "-20", "1000"))

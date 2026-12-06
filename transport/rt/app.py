@@ -1981,7 +1981,7 @@ STFMR_LOCKIN_DEFAULT_RESOURCES = {'kepco': 'GPIB0::6::INSTR', 'gauss': 'GPIB0::1
 STFMR_KEPCO_MAX_CURRENT_A = 10.0
 STFMR_KEPCO_MAX_VOLTAGE_V = 20.0
 LAKESHORE_MAGNET_MODELS = {
-    "643": {"label": "Lake Shore 643", "short": "LS643", "model": "MODEL643", "max_current_a": 40.0,
+    "643": {"label": "Lake Shore 643", "short": "LS643", "model": "MODEL643", "max_current_a": 50.0,
             "resource": "GPIB0::12::INSTR", "tolerance_a": 0.05, "tolerance_rel": 0.002},
     "648": {"label": "Lake Shore 648", "short": "LS648", "model": "MODEL648", "max_current_a": 100.0,
             "resource": "GPIB0::10::INSTR", "tolerance_a": 0.05, "tolerance_rel": 0.002},

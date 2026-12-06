@@ -218,7 +218,7 @@ class ConnectTests(unittest.TestCase):
                 self.assertEqual(fake.commands[:9], ["*IDN?", "SETI?", "RDGI?", "RDGV?", "RATE?", "LIMIT?",
                                                      "XPGM?", "OPST?", "ERST?"])
                 self.assertTrue({"MAGWTR?", "INTWTR?", "RSEG?"} <= set(fake.commands))
-                self.assertEqual(controller.program_max_a, 40.0 if model == "643" else 100.0)
+                self.assertEqual(controller.program_max_a, 50.0 if model == "643" else 100.0)
                 self.assertEqual(controller.effective_max_a, controller.program_max_a)
                 self.assertEqual(controller.effective_max_rate_a_s, 10.0)
                 self.assertEqual(controller.arm_problem, "")
@@ -264,7 +264,7 @@ class ConnectTests(unittest.TestCase):
         controller, fake, _clock = connected_supply("643", limit=(25.0, 2.0))
         self.assertEqual(controller.effective_max_a, 25.0)
         self.assertEqual(controller.effective_max_rate_a_s, 2.0)
-        for current, rate, words in ((40.5, 1.0, "program's limit"), (30.0, 1.0, "LIMIT\\? maximum current"),
+        for current, rate, words in ((50.5, 1.0, "program's limit"), (30.0, 1.0, "LIMIT\\? maximum current"),
                                      (1.0, 3.0, "LIMIT\\? maximum rate"), (1.0, 10.5, "Rate A/s"),
                                      (1.0, 0.00001, "Rate A/s"), (math.nan, 1.0, "finite")):
             with self.subTest(current=current, rate=rate), self.assertRaisesRegex(ValueError, words):

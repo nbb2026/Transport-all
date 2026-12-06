@@ -1166,6 +1166,10 @@ SOURCE_REPLACE = (
         return columns
     def _rte_disconnect(self, key):
 """),
+    # The LS643's program cap is 50 A in Transport_RT (user, 2026-12-06, about Angle+W-Field's 6500 G: "the current
+    # limit is 40A. change it", then 50 A and Transport_RT only).  The 643's own LIMIT? current still applies below it.
+    ('"643": {"label": "Lake Shore 643", "short": "LS643", "model": "MODEL643", "max_current_a": 40.0,',
+     '"643": {"label": "Lake Shore 643", "short": "LS643", "model": "MODEL643", "max_current_a": 50.0,'),
 )
 
 # SSE's geometry buttons (see the SOURCE_REPLACE block "SSE's stage row"): the text on the button and the tag in the file name.

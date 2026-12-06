@@ -1040,7 +1040,7 @@ SOURCE_REPLACE = (
         self.rte_resources['matrix'] = tk.StringVar(value=K3706_DEFAULT_RESOURCE)
         self.rte_connections['matrix'] = tk.StringVar(value='Not connected')
         group = ttk.Frame(instruments)
-        group.grid(row=5, column=0, sticky='w', padx=0)
+        group.grid(row=5, column=0, columnspan=2, sticky='w', padx=0)
         ttk.Label(group, text='3706A matrix', width=13).grid(row=0, column=0, sticky='w')
         entry = ttk.Entry(group, textvariable=self.rte_resources['matrix'], width=18)
         entry.grid(row=0, column=1)

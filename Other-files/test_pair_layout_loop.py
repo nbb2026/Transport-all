@@ -391,7 +391,7 @@ class RTEStageBlockTests(Built, unittest.TestCase):
                 self.assertIs(panel.rte_measurement_frame._pair_side_by_side, shown)
                 self.assertEqual(bool(panel.rte_avtech_row.winfo_ismapped()), shown)
                 # The 3706A matrix rows (2026-12-06) follow the same rule (not connected here).
-                self.assertEqual([bool(row.winfo_ismapped()) for row in panel.rte_matrix_rows], [shown, shown])
+                self.assertEqual([bool(row.winfo_ismapped()) for row in panel.rte_matrix_rows], [shown])  # one row since 2026-12-06 (Pads on the 3706A row)
                 if shown:
                     row = panel.rte_avtech_row
                     self.assertEqual(row.grid_info()["row"], 4)

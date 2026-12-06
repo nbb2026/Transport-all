@@ -378,7 +378,7 @@ class SHHVConnectionColumnsTests(unittest.TestCase):
         panel = self.app.rte_panel
         motor = panel.rte_connection_widgets["newmark"][0]
         source = panel.ppms_device_resource_widgets["6221"]
-        first, third = (panel.ppms_device_resource_widgets[key] for key in ("830_a", "830_c"))
+        first, third = (panel.ppms_device_resource_widgets[key] for key in ("830_a", "830_b"))  # no SR830-3 in RT (user, 2026-12-06)
         zurich = panel.zurich_connect_button
         set_field = panel.rte_set_field_button
         tab = panel.ppms_tab

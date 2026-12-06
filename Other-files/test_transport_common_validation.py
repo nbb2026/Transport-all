@@ -275,6 +275,8 @@ class TestNumericLimitsAndPrecedence(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "SR830 slot B harmonic must be within 1–19999"):
             app.validate_ppms_transport_scan_settings(1.0, 100.0, 10.0, 1, 20000, ("830_b",))
         with self.assertRaisesRegex(ValueError, "SR830 slot C harmonic must be within 1–19999"):
+            validate_transport_scan_settings(1.0, 100.0, 10.0, 1, 1, ("830_c",), harmonic_c=0)
+        with self.assertRaisesRegex(ValueError, "PPMS SR830 slot is invalid"):  # no SR830-3 in Transport_RT (2026-12-06)
             app.validate_ppms_transport_scan_settings(1.0, 100.0, 10.0, 1, 1, ("830_c",), harmonic_c=0)
 
         # Inactive slot harmonic is NOT validated for range 1..19999, but still undergoes int() conversion
@@ -309,6 +311,8 @@ class TestNumericLimitsAndPrecedence(unittest.TestCase):
 
         # Slot C: 35000 * 3 = 105000 > 102000 -> fails
         with self.assertRaisesRegex(ValueError, "SR830 slot C demodulation frequency must not exceed 102 kHz"):
+            validate_transport_scan_settings(1.0, 35000.0, 10.0, 1, 1, ("830_c",), harmonic_c=3)
+        with self.assertRaisesRegex(ValueError, "PPMS SR830 slot is invalid"):  # no SR830-3 in Transport_RT (2026-12-06)
             app.validate_ppms_transport_scan_settings(1.0, 35000.0, 10.0, 1, 1, ("830_c",), harmonic_c=3)
 
         # Boundary 51000 * 2 = 102000.0 -> passes
@@ -362,8 +366,13 @@ class TestBehavioralEquivalence(unittest.TestCase):
         for current, freq, comp, ha, hb, active, no_lock, hc in cases:
             ref = ReferenceOriginalValidation.validate(current, freq, comp, ha, hb, active, no_lock, hc)
             ext = validate_transport_scan_settings(current, freq, comp, ha, hb, active, no_lock, hc)
-            leg = app.validate_ppms_transport_scan_settings(current, freq, comp, ha, hb, active, no_lock, hc)
             self.assertEqual(ref, ext)
+            if not set(active) <= set(app.PPMS_SR830_KEYS):
+                # Transport_RT has no SR830-3 (user, 2026-12-06: "delete SR830-3 in all module in RT program pls.").
+                with self.assertRaisesRegex(ValueError, "PPMS SR830 slot is invalid"):
+                    app.validate_ppms_transport_scan_settings(current, freq, comp, ha, hb, active, no_lock, hc)
+                continue
+            leg = app.validate_ppms_transport_scan_settings(current, freq, comp, ha, hb, active, no_lock, hc)
             self.assertEqual(ref, leg)
 
     def test_equivalence_exceptions(self):

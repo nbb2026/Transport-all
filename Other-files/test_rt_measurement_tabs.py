@@ -19,6 +19,7 @@ from test_ppms_motor_debug import app
 MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
     "SHHV": ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current"),
+    "Auto-SHHV": ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current"),
     "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
     "NLH": ("Current",),

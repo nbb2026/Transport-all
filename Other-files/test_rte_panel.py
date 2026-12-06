@@ -74,9 +74,10 @@ class RTE(unittest.TestCase):
         settings['active_lockins'] = app.PPMS_SR830_KEYS
         passes = panel._rte_harmonic_passes(settings)
         self.assertEqual([p['active_lockins'] for p in passes],
-                         [app.PPMS_SR830_KEYS, ('830_a', '830_b'), ('830_b',)])
+                         [('830_a', '830_b'), ('830_a', '830_b'), ('830_b',)])
+        # Two SR830s since the user's 2026-12-06 request (SR830-3 deleted in RT).
         self.assertEqual([[p[app.PPMS_SR830_HARMONIC_SETTING_KEYS[k]] for k in p['active_lockins']]
-                          for p in passes], [[1, 1, 3], [2, 2], [3]])
+                          for p in passes], [[1, 1], [2, 2], [3]])
 
     def test_finished_meter_csv_cells_are_empty(self):
         panel = self.harmonic_panel(('1', '1+2', '3'))

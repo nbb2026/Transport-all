@@ -159,7 +159,7 @@ class RuleTests(NoWindows):
     def panel(self, codes=None, zurich_tau=None):
         panel = rte_tests.RTE.make_worker(self)
         panel.ppms_instrument_controllers = {key: mock.Mock(resource_name=f"GPIB0::{address}::INSTR")
-                                             for key, address in (("830_a", 8), ("830_b", 9), ("830_c", 10))}
+                                             for key, address in (("830_a", 8), ("830_b", 9))}
         if codes is not None:
             panel.ppms_sr830_time_constant_codes = dict(codes)
         if zurich_tau is not None:
@@ -179,8 +179,9 @@ class RuleTests(NoWindows):
         self.assertEqual(panel._ppms_lockin_settle(0.5, (), True)[0], 0.5, "Settle s is longer than 10 ms")
 
     def test_both(self):
-        panel = self.panel({"830_a": 10, "830_c": 11}, zurich_tau=2.0)
-        self.assertEqual(panel._ppms_lockin_settle(0.5, ("830_a", "830_c"), True), (3.0, 3.0, "SR830-3"))
+        # Two SR830s only since the user's 2026-12-06 request (SR830-3 deleted in RT).
+        panel = self.panel({"830_a": 10, "830_b": 11}, zurich_tau=2.0)
+        self.assertEqual(panel._ppms_lockin_settle(0.5, ("830_a", "830_b"), True), (3.0, 3.0, "SR830-2"))
         panel = self.panel({"830_a": 10}, zurich_tau=5.0)
         self.assertEqual(panel._ppms_lockin_settle(0.5, ("830_a",), True), (5.0, 5.0, "the Zurich"))
         self.assertEqual(panel._ppms_lockin_settle(0.5, ("830_a",), False)[0], 1.0,
@@ -269,15 +270,16 @@ class RTEWorkerTests(NoWindows):
                 self.assertEqual(settles_before_reads(self.log), [expected, expected])
 
     def test_each_harmonic_pass_settles_again_with_its_own_lock_ins(self):
-        panel = self.worker({"830_a": 10, "830_c": 11}, active=("830_a", "830_c"))
-        panel.ppms_instrument_controllers["830_c"] = mock.Mock(resource_name="GPIB0::10::INSTR")
+        # SR830-2 instead of SR830-3 since the user's 2026-12-06 request (SR830-3 deleted in RT).
+        panel = self.worker({"830_a": 10, "830_b": 11}, active=("830_a", "830_b"))
+        panel.ppms_instrument_controllers["830_b"] = mock.Mock(resource_name="GPIB0::9::INSTR")
         setattr(panel, app.PPMS_SR830_HARMONIC_ATTRS["830_a"], Var("1+2"))
-        setattr(panel, app.PPMS_SR830_HARMONIC_ATTRS["830_c"], Var("1"))
+        setattr(panel, app.PPMS_SR830_HARMONIC_ATTRS["830_b"], Var("1"))
         panel._rte_set_harmonic = mock.Mock(side_effect=lambda *args: self.log.append(("harmonic",) + args))
         passes = panel._rte_harmonic_passes(self.settings)
-        self.assertEqual([p["active_lockins"] for p in passes], [("830_a", "830_c"), ("830_a",)])
+        self.assertEqual([p["active_lockins"] for p in passes], [("830_a", "830_b"), ("830_a",)])
         panel._rte_harmonic_scan_worker("Current", ((1, 1, .1), (1, 2, .2)), passes, 5., 0.5, 1.)
-        # Pass 1: SR830-3 at 3 s; pass 2 (SR830-1 alone, after HARM 2): 1 s.
+        # Pass 1: SR830-2 at 3 s; pass 2 (SR830-1 alone, after HARM 2): 1 s.
         self.assertEqual(settles_before_reads(self.log), [3.0, 3.0, 1.0, 1.0])
         harmonic = self.log.index(("harmonic", "830_a", 2))
         self.assertEqual(self.log[harmonic + 1:].count(("wait", 1.0)), 2,

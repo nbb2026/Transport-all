@@ -1972,7 +1972,7 @@ PPMS_TRANSPORT_HARMONIC = 1
 PPMS_TRANSPORT_REFERENCE_TIMEOUT_S = 8.0
 PPMS_SR830_RESOURCE_OPTIONS = tuple((f'GPIB0::{address}::INSTR' for address in (8, 9, 10)))
 PPMS_DEFAULT_RESOURCES = {'6221': 'GPIB0::30::INSTR', '830_a': 'GPIB0::8::INSTR', '830_b': 'GPIB0::9::INSTR', '830_c': 'GPIB0::10::INSTR', '2400': 'GPIB0::24::INSTR'}
-PPMS_SR830_KEYS = ("830_a", "830_b", "830_c")
+PPMS_SR830_KEYS = ("830_a", "830_b")
 PPMS_SR830_LABELS = {"830_a": "SR830-1", "830_b": "SR830-2", "830_c": "SR830-3"}
 PPMS_SR830_HARMONIC_ATTRS = {'830_a': 'ppms_transport_harmonic_a_var', '830_b': 'ppms_transport_harmonic_b_var', '830_c': 'ppms_transport_harmonic_c_var'}
 PPMS_SR830_HARMONIC_SETTING_KEYS = dict(DEFAULT_SR830_HARMONIC_SETTING_KEYS)
@@ -6051,9 +6051,6 @@ class CombinedControlApp:
             "830_b": SafeVisaIdentityController(
                 self.thread_log, "SR830-2", "SR830"
             ),
-            "830_c": SafeVisaIdentityController(
-                self.thread_log, "SR830-3", "SR830"
-            ),
             "2400": SafeVisaIdentityController(
                 self.thread_log,
                 "Keithley 2400",
@@ -8912,7 +8909,7 @@ class RTEPanel(PPMSPanel):
         self.ppms_transport_harmonic_b_var.set('2')
         self.ppms_transport_harmonic_c_var.set('3')
         self.zurich_harmonic.set(RTE_ZURICH_DEFAULT_HARMONICS)
-        for key, measured in (('830_a', True), ('830_b', False), ('830_c', False), ('zurich', False)):
+        for key, measured in (('830_a', True), ('830_b', False), ('zurich', False)):
             self.ppms_lockin_selection[key].set(measured)
         self.ppms_acquisition_time_var.set(f'{RTE_ACQUISITION_S:g}')
         self.rte_acquisition_default_shown = f'{RTE_ACQUISITION_S:g}'
@@ -10455,9 +10452,9 @@ class RTEPanel(PPMSPanel):
         self._create_connection_indicator(group, 'rte_matrix').grid(row=0, column=4, padx=3)
         ttk.Label(group, textvariable=self.rte_connections['matrix'], width=13).grid(row=0, column=5, sticky='w')
         self.rte_connection_widgets['matrix'] = (entry, connect, disconnect)
-        pads = ttk.Frame(instruments)
-        pads.grid(row=6, column=0, sticky='w', padx=0)
-        ttk.Label(pads, text='Pads', width=13).grid(row=0, column=0, sticky='w')
+        pads = ttk.Frame(group)
+        pads.grid(row=0, column=6, sticky='w', padx=(6, 0))
+        ttk.Label(pads, text='Pads').grid(row=0, column=0, sticky='w', padx=(0, 4))
         self.rte_matrix_pad_vars, self.rte_matrix_widgets = [], []
         for index, (name, _row) in enumerate(K3706_LINES):
             variable = tk.StringVar(value='')
@@ -10471,7 +10468,7 @@ class RTEPanel(PPMSPanel):
         open_all = ttk.Button(pads, text='Open all', width=8, command=lambda: self._rte_matrix_apply(open_all=True))
         open_all.grid(row=0, column=10)
         self.rte_matrix_widgets += [(apply_pads, 'normal'), (open_all, 'normal')]
-        self.rte_matrix_rows, self.rte_matrix_rows_shown = (group, pads), True
+        self.rte_matrix_rows, self.rte_matrix_rows_shown = (group,), True
         self._rte_show_matrix_rows(False)
     def _rte_show_matrix_rows(self, two_columns):
         rows = self.__dict__.get('rte_matrix_rows')

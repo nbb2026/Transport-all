@@ -157,7 +157,7 @@ class ThePage(unittest.TestCase):
         # Every box of the lists is on the page, and the lists name every entry of the two boxes but the program's.
         keys = set(fresh["SHHV"][1])
         self.assertTrue(set(app.RTE_TAB_BOXES) <= keys)
-        for group, count in (("ppms_simple_range", 3), ("ppms_lockin_selection", 4), ("rte_state_vars", app.SWITCH_STATES_MAX * len(app.SWITCH_STATE_COLUMNS)),
+        for group, count in (("ppms_simple_range", 3), ("ppms_lockin_selection", 3), ("rte_state_vars", app.SWITCH_STATES_MAX * len(app.SWITCH_STATE_COLUMNS)),
                              ("rte_outer_ranges", sum(len(row["defaults"]) for row in app.RTE_OUTER_ROWS.values()))):
             self.assertEqual(sum(key.startswith(group + "/") for key in keys), count, group)
         # Every entry, list and tick of the Scan and Settings boxes is a tab's or one named as the program's:
@@ -173,8 +173,9 @@ class ThePage(unittest.TestCase):
             self.assertTrue(id(variable) in own or id(variable) in programs, variable.get())
         # The other way round: every box of a tab is on the page.  Eight are shown by pointing an entry the page already
         # has at them when their scan is chosen (nine since Angle+W-Field, 2026-12-04) (the Avtech's and Switch2's, and the other scans' outer field lists).
+        # SR830-3's harmonic box is no longer on the page (user, 2026-12-06: "delete SR830-3 in all module in RT program").
         self.assertEqual(sorted(key for number, key in own.items() if number not in {id(variable) for variable in shown}),
-                         ["rte_avtech_count", "rte_avtech_width_ns", "rte_outer_ranges/Angle+W-Field/0", "rte_outer_ranges/Field+Angle/0", "rte_outer_ranges/Field+Current/0", "rte_outer_ranges/Single-Angle/0",
+                         ["ppms_transport_harmonic_c_var", "rte_avtech_count", "rte_avtech_width_ns", "rte_outer_ranges/Angle+W-Field/0", "rte_outer_ranges/Field+Angle/0", "rte_outer_ranges/Field+Current/0", "rte_outer_ranges/Single-Angle/0",
                           "rte_outer_ranges/Switch-loop/0", "rte_outer_ranges/Switch/0", "rte_outer_ranges/Switch2/0", "rte_switch2_pulses_var"])
         typed = {}
         for round_number, order in enumerate((("SHHV", "PHE", "AHE", "NLH", "Switch-OOP", "Switch-IP"), ("Switch-IP", "NLH", "SHHV", "Switch-OOP", "PHE", "AHE"))):
@@ -222,7 +223,8 @@ class ThePage(unittest.TestCase):
             self.assertEqual(apply.call_args_list, [])
             panel.rte_set_measurement("PHE")                      # SR830-1 on the 1st harmonic
             self.assertEqual([call.args for call in apply.call_args_list], [(["830_a"], False)])
-            panel.ppms_transport_harmonic_c_var.set("1")
+            # SR830-2 stands in for the deleted SR830-3 (user, 2026-12-06: "delete SR830-3 in all module in RT program").
+            panel.ppms_transport_harmonic_b_var.set("1")
             panel.zurich_harmonic.set("1")
             panel.ppms_lockin_selection["830_b"].set(True)
             for name in self.BOXES_OF_THE_PROGRAM:
@@ -231,10 +233,10 @@ class ThePage(unittest.TestCase):
                 variable.set("7")
             apply.reset_mock()
             panel.rte_set_measurement("AHE")                      # harmonic 1 on SR830-1 as in PHE
-            self.assertEqual([call.args for call in apply.call_args_list], [(["830_c"], True)])
+            self.assertEqual([call.args for call in apply.call_args_list], [(["830_b"], True)])
             panel.rte_set_measurement("NLH")
             apply.reset_mock()
-            panel.ppms_lockin_selection["830_c"].set(True)
+            panel.ppms_lockin_selection["830_b"].set(True)
             panel.rte_set_measurement("SHHV")                     # only a Measure tick differs: the plots are laid out again
             self.assertEqual([call.args for call in apply.call_args_list], [([], False)])
             # Nothing reached an instrument any other way.
@@ -260,13 +262,13 @@ class ThePage(unittest.TestCase):
         panel.rte_set_measurement("PHE")                          # the 1st harmonic too: nothing to send
         self.assertEqual(sent(), [])
         panel.ppms_transport_harmonic_b_var.set("3")
-        panel.ppms_transport_harmonic_c_var.set("1")
         panel.rte_set_measurement("SHHV")
-        self.assertEqual(sent(), [("830_a", 2), ("830_b", 2), ("830_c", 3)])
+        # Two SR830s since the user's 2026-12-06 request (SR830-3 deleted in RT).
+        self.assertEqual(sent(), [("830_a", 2), ("830_b", 2)])
         self.assertFalse(panel.ppms_environment_busy)
         panel.ppms_instrument_controllers["830_b"].connected = False
         panel.rte_set_measurement("PHE")
-        self.assertEqual(sent(), [("830_a", 1), ("830_c", 1)])
+        self.assertEqual(sent(), [("830_a", 1)])
         # While the page is busy nothing is sent (a tab change is refused then anyway).
         panel.ppms_environment_busy = True
         panel._rte_apply_tab_harmonics(["830_a"], False)
@@ -314,7 +316,7 @@ class ThePage(unittest.TestCase):
         def settings():
             return (panel.ppms_transport_current_var.get(), panel.ppms_transport_frequency_var.get(),
                     panel.ppms_transport_compliance_var.get(), panel.ppms_transport_harmonic_a_var.get(),
-                    panel.ppms_transport_harmonic_b_var.get(), panel.ppms_transport_harmonic_c_var.get(),
+                    panel.ppms_transport_harmonic_b_var.get(),
                     panel.zurich_harmonic.get(), {key: v.get() for key, v in panel.ppms_lockin_selection.items()},
                     panel.ppms_page_name, {c.owner_scope for c in panel.rte_controllers.values()})
         before = settings()
@@ -341,9 +343,8 @@ class ThePage(unittest.TestCase):
         self.assertEqual(self.shown(panel), ("Switch-loop", ["24", "-24", "2"], "1", "10", "10", True, "500", "1000", "1",
                                              "0.5", "317.3", "100", "1"))
         self.assertEqual({key: v.get() for key, v in panel.ppms_lockin_selection.items()},
-                         {"830_a": True, "830_b": False, "830_c": False, "zurich": False})
-        self.assertEqual((panel.ppms_transport_harmonic_b_var.get(), panel.ppms_transport_harmonic_c_var.get(),
-                          panel.zurich_harmonic.get()), ("2", "3", "1+2"))
+                         {"830_a": True, "830_b": False, "zurich": False})  # no SR830-3 since the user's 2026-12-06 request
+        self.assertEqual((panel.ppms_transport_harmonic_b_var.get(), panel.zurich_harmonic.get()), ("2", "1+2"))
         self.assertEqual(panel.rte_scan_units.get(), "6221 pulse mA")
         # The safety tick is the user's to make.
         self.assertFalse(panel.ppms_control_safety_var.get())
@@ -468,10 +469,9 @@ class ThePage(unittest.TestCase):
                          ("Angle+Field", ["0", "-360", "5"], "1", "0.5", "2", False, "1000, 200"))  # 1000, 200 since 2026-12-06 (user: "PHE default field is 1000, 200")
         self.assertEqual((panel.ppms_transport_current_var.get(), panel.ppms_transport_frequency_var.get(),
                           panel.ppms_transport_compliance_var.get(), panel.rte_drive_target.get()), ("0.5", "317.3", "100", "1"))
-        self.assertEqual((panel.ppms_transport_harmonic_a_var.get(), panel.ppms_transport_harmonic_b_var.get(),
-                          panel.ppms_transport_harmonic_c_var.get()), ("1", "2", "3"))
+        self.assertEqual((panel.ppms_transport_harmonic_a_var.get(), panel.ppms_transport_harmonic_b_var.get()), ("1", "2"))
         self.assertEqual({key: v.get() for key, v in panel.ppms_lockin_selection.items()},
-                         {"830_a": True, "830_b": False, "830_c": False, "zurich": False})
+                         {"830_a": True, "830_b": False, "zurich": False})  # no SR830-3 since the user's 2026-12-06 request
         self.assertEqual((panel.rte_pulse_current_ma.get(), panel.rte_pulse_width_us.get(), panel.rte_pulse_count.get()), ("10", "1000", "1"))
         self.assertFalse(panel.ppms_control_safety_var.get())
         # Two fields (200, 1000 since 2026-12-04): a turn of 73 angles at each.
@@ -586,8 +586,7 @@ class ThePage(unittest.TestCase):
                          ("Field", ["-2", "2", "0.05"], "1", "0.5", "2", True))
         self.assertEqual((panel.ppms_transport_current_var.get(), panel.ppms_transport_frequency_var.get(),
                           panel.ppms_transport_compliance_var.get()), ("1.5", "317.3", "100"))
-        self.assertEqual((panel.ppms_transport_harmonic_a_var.get(), panel.ppms_transport_harmonic_b_var.get(),
-                          panel.ppms_transport_harmonic_c_var.get()), ("2", "2", "3"))
+        self.assertEqual((panel.ppms_transport_harmonic_a_var.get(), panel.ppms_transport_harmonic_b_var.get()), ("2", "2"))
         # A value typed in SSE is SSE's: AHE keeps its own, and SSE has the typed one again.
         panel.ppms_simple_range[1].set("3")
         panel.rte_set_measurement("AHE")
@@ -609,9 +608,9 @@ class ThePage(unittest.TestCase):
         self.assertEqual((panel.ppms_transport_current_var.get(), panel.ppms_transport_frequency_var.get(),
                           panel.ppms_transport_compliance_var.get()), ("0.5", "317.3", "100"))
         self.assertEqual((panel.ppms_transport_harmonic_a_var.get(), panel.ppms_transport_harmonic_b_var.get(),
-                          panel.ppms_transport_harmonic_c_var.get(), panel.zurich_harmonic.get()), ("1", "2", "3", "1+2"))
+                          panel.zurich_harmonic.get()), ("1", "2", "1+2"))
         self.assertEqual({key: v.get() for key, v in panel.ppms_lockin_selection.items()},
-                         {"830_a": True, "830_b": False, "830_c": False, "zurich": False})
+                         {"830_a": True, "830_b": False, "zurich": False})  # no SR830-3 since the user's 2026-12-06 request
         self.assertEqual((panel.rte_pulse_current_ma.get(), panel.rte_pulse_width_us.get(), panel.rte_pulse_count.get()), ("10", "1000", "1"))
         self.assertFalse(panel.ppms_control_safety_var.get())
         # -3 to 3 and back: 121 points.
@@ -691,7 +690,7 @@ class ThePage(unittest.TestCase):
                                              "1.5", "317.3", "100", "2"))
         self.assertEqual([i for i, (a, b) in enumerate(zip(self.shown(panel), oop)) if a != b], [1, 2, 6, 7, 9, 12])
         self.assertEqual({key: v.get() for key, v in panel.ppms_lockin_selection.items()},
-                         {"830_a": True, "830_b": False, "830_c": False, "zurich": False})
+                         {"830_a": True, "830_b": False, "zurich": False})  # no SR830-3 since the user's 2026-12-06 request
         self.assertFalse(panel.ppms_control_safety_var.get())
         plan = [v for _l, _p, v in app.rte_scan_plan("Switch-loop", "12", "-12", "2", 3, True)]
         self.assertEqual((plan[0], plan[12], plan[24], len(plan)), (12.0, -12.0, 12.0, 3 * 25))

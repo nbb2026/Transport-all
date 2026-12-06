@@ -1051,9 +1051,9 @@ SOURCE_REPLACE = (
         self._create_connection_indicator(group, 'rte_matrix').grid(row=0, column=4, padx=3)
         ttk.Label(group, textvariable=self.rte_connections['matrix'], width=13).grid(row=0, column=5, sticky='w')
         self.rte_connection_widgets['matrix'] = (entry, connect, disconnect)
-        pads = ttk.Frame(instruments)
-        pads.grid(row=6, column=0, sticky='w', padx=0)
-        ttk.Label(pads, text='Pads', width=13).grid(row=0, column=0, sticky='w')
+        pads = ttk.Frame(group)
+        pads.grid(row=0, column=6, sticky='w', padx=(6, 0))
+        ttk.Label(pads, text='Pads').grid(row=0, column=0, sticky='w', padx=(0, 4))
         self.rte_matrix_pad_vars, self.rte_matrix_widgets = [], []
         for index, (name, _row) in enumerate(K3706_LINES):
             variable = tk.StringVar(value='')
@@ -1067,7 +1067,7 @@ SOURCE_REPLACE = (
         open_all = ttk.Button(pads, text='Open all', width=8, command=lambda: self._rte_matrix_apply(open_all=True))
         open_all.grid(row=0, column=10)
         self.rte_matrix_widgets += [(apply_pads, 'normal'), (open_all, 'normal')]
-        self.rte_matrix_rows, self.rte_matrix_rows_shown = (group, pads), True
+        self.rte_matrix_rows, self.rte_matrix_rows_shown = (group,), True
         self._rte_show_matrix_rows(False)
     def _rte_show_matrix_rows(self, two_columns):
         rows = self.__dict__.get('rte_matrix_rows')
@@ -1170,6 +1170,13 @@ SOURCE_REPLACE = (
     # limit is 40A. change it", then 50 A and Transport_RT only).  The 643's own LIMIT? current still applies below it.
     ('"643": {"label": "Lake Shore 643", "short": "LS643", "model": "MODEL643", "max_current_a": 40.0,',
      '"643": {"label": "Lake Shore 643", "short": "LS643", "model": "MODEL643", "max_current_a": 50.0,'),
+    # No SR830-3 in Transport_RT (user, 2026-12-06: "delete SR830-3 in all module in RT program pls."): its instrument
+    # row, harmonic box and Measure tick are gone from every tab, and it is never measured.  The Pads boxes, Apply pads
+    # and Open all sit on the 3706A matrix row, right of its status (same request, with a figure of the Pads row).
+    ('PPMS_SR830_KEYS = ("830_a", "830_b", "830_c")', 'PPMS_SR830_KEYS = ("830_a", "830_b")'),
+    ("for key, measured in (('830_a', True), ('830_b', False), ('830_c', False), ('zurich', False)):",
+     "for key, measured in (('830_a', True), ('830_b', False), ('zurich', False)):"),
+    ('            "830_c": SafeVisaIdentityController(\n                self.thread_log, "SR830-3", "SR830"\n            ),\n', ''),
     # Angle+Field's Outer field G list runs from 1000 G down to 200 G (user, 2026-12-06: "change the Angle+Field from
     # 1000 to 200G"): the same nine fields, highest first, as Angle+W-Field's.  PHE's own list is "1000, 200" (below).
     ("                         defaults=('200, 300, 400, 500, 600, 700, 800, 900, 1000',),\n", "                         defaults=('1000, 900, 800, 700, 600, 500, 400, 300, 200',),\n"),

@@ -440,23 +440,25 @@ class ThePage(unittest.TestCase):
     def test_the_rows_follow_the_avtech_rule(self):
         panel, _ = self.page()
         rows = panel.rte_matrix_rows
+        self.assertEqual(len(rows), 1, "Pads boxes in the 3706A row (user, 2026-12-06: put them on the right of 3706A)")
         calls = {id(row): [] for row in rows}
         for row in rows:
             row.grid = lambda r=row: calls[id(r)].append("grid")
             row.grid_remove = lambda r=row: calls[id(r)].append("remove")
         panel.rte_matrix_rows_shown = None
         panel._rte_show_matrix_rows(False)
-        self.assertEqual([calls[id(r)][-1] for r in rows], ["grid", "grid"], "connected (the stand-in instrument): shown")
+        self.assertEqual([calls[id(r)][-1] for r in rows], ["grid"], "connected (the stand-in instrument): shown")
         panel.rte_controllers["matrix"].instrument = None
         panel._rte_show_matrix_rows(False)
-        self.assertEqual([calls[id(r)][-1] for r in rows], ["remove", "remove"], "stacked window, not connected: hidden")
+        self.assertEqual([calls[id(r)][-1] for r in rows], ["remove"], "stacked window, not connected: hidden")
         panel._rte_show_matrix_rows(True)
-        self.assertEqual([calls[id(r)][-1] for r in rows], ["grid", "grid"], "two-column window: shown")
+        self.assertEqual([calls[id(r)][-1] for r in rows], ["grid"], "two-column window: shown")
 
     def test_auto_shhv_shows_the_rows_in_any_window(self):
         """User, 2026-12-06: "add a new module named Auto-SHHV which make the 3706A rows always visible."."""
         panel, _ = self.page()
         rows = panel.rte_matrix_rows
+        self.assertEqual(len(rows), 1, "Pads boxes in the 3706A row (user, 2026-12-06: put them on the right of 3706A)")
         calls = {id(row): [] for row in rows}
         for row in rows:
             row.grid = lambda r=row: calls[id(r)].append("grid")
@@ -464,13 +466,13 @@ class ThePage(unittest.TestCase):
         panel.rte_controllers["matrix"].instrument = None
         panel.rte_matrix_rows_shown = None
         panel._rte_show_matrix_rows(False)
-        self.assertEqual([calls[id(r)][-1] for r in rows], ["remove", "remove"], "SHHV, stacked window, not connected: hidden")
+        self.assertEqual([calls[id(r)][-1] for r in rows], ["remove"], "SHHV, stacked window, not connected: hidden")
         panel.rte_set_measurement("Auto-SHHV")
-        self.assertEqual([calls[id(r)][-1] for r in rows], ["grid", "grid"], "choosing Auto-SHHV shows them")
+        self.assertEqual([calls[id(r)][-1] for r in rows], ["grid"], "choosing Auto-SHHV shows them")
         panel._rte_show_matrix_rows(False)
-        self.assertEqual([calls[id(r)][-1] for r in rows], ["grid", "grid"], "Auto-SHHV, stacked window, not connected: shown")
+        self.assertEqual([calls[id(r)][-1] for r in rows], ["grid"], "Auto-SHHV, stacked window, not connected: shown")
         panel.rte_set_measurement("SHHV")
-        self.assertEqual([calls[id(r)][-1] for r in rows], ["remove", "remove"], "back on SHHV: the Avtech rule again")
+        self.assertEqual([calls[id(r)][-1] for r in rows], ["remove"], "back on SHHV: the Avtech rule again")
 
     def test_auto_shhv_is_shhv_in_everything_else(self):
         self.assertEqual(app.RTE_MEASUREMENTS["Auto-SHHV"], app.RTE_MEASUREMENTS["SHHV"])

@@ -294,8 +294,9 @@ class TestTransportCommonHarmonics(unittest.TestCase):
 
     def test_lockin_ordering_and_dropout_preservation(self):
         """Correction 3: Lock-in ordering, dropout and per-pass validation remain unchanged."""
-        panel = DummyPanel({"830_a": "1", "830_b": "1+2", "830_c": "1+2+3"})
-        # Arbitrary non-standard order in active_lockins
+        # Two SR830s since the user's 2026-12-06 request (SR830-3 deleted in RT); 830_c is refused.
+        panel = DummyPanel({"830_a": "1+2+3", "830_b": "1"})
+        # Non-standard order in active_lockins
         settings = {
             "current_rms_ma": 0.5,
             "frequency_hz": 200.0,
@@ -303,26 +304,27 @@ class TestTransportCommonHarmonics(unittest.TestCase):
             "harmonic_a": 1,
             "harmonic_b": 1,
             "harmonic_c": 1,
-            "active_lockins": ("830_b", "830_a", "830_c"),
+            "active_lockins": ("830_b", "830_a"),
             "allow_no_lockins": False,
         }
         passes = panel._ppms_harmonic_passes(settings)
         self.assertEqual(len(passes), 3)
 
         # Pass 1: exact ordering from settings preserved
-        self.assertEqual(passes[0]["active_lockins"], ("830_b", "830_a", "830_c"))
+        self.assertEqual(passes[0]["active_lockins"], ("830_b", "830_a"))
         self.assertEqual(passes[0]["harmonic_b"], 1)
         self.assertEqual(passes[0]["harmonic_a"], 1)
-        self.assertEqual(passes[0]["harmonic_c"], 1)
 
-        # Pass 2: 830_a finished, drops out; 830_b and 830_c remain in relative order
-        self.assertEqual(passes[1]["active_lockins"], ("830_b", "830_c"))
-        self.assertEqual(passes[1]["harmonic_b"], 2)
-        self.assertEqual(passes[1]["harmonic_c"], 2)
+        # Pass 2: 830_b finished, drops out; 830_a remains
+        self.assertEqual(passes[1]["active_lockins"], ("830_a",))
+        self.assertEqual(passes[1]["harmonic_a"], 2)
 
-        # Pass 3: 830_b finished, drops out; 830_c remains alone
-        self.assertEqual(passes[2]["active_lockins"], ("830_c",))
-        self.assertEqual(passes[2]["harmonic_c"], 3)
+        # Pass 3: 830_a alone on its 3rd harmonic
+        self.assertEqual(passes[2]["active_lockins"], ("830_a",))
+        self.assertEqual(passes[2]["harmonic_a"], 3)
+
+        with self.assertRaisesRegex(ValueError, "slot is invalid"):
+            panel._ppms_harmonic_passes(dict(settings, active_lockins=("830_a", "830_c")))
 
     def test_schedule_harmonic_passes_empty_schedules_no_lockins(self):
         settings = {

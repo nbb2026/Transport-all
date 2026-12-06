@@ -489,11 +489,11 @@ class AngleScanTests(EndToEnd):
 
     def test_the_lockins_at_start_up(self):
         # The user's figure (2026-11-16): SR830-1 at 2 measured; SR830-2 at
-        # 2, SR830-3 at 3 and the Zurich at 1+2 not measured.
+        # 2 and the Zurich at 1+2 not measured; SR830-3 deleted (user, 2026-12-06).
         panel = build_page()
         self.assertEqual({key: (str(panel._ppms_harmonic_var(key).get()), panel.ppms_lockin_selection[key].get())
                           for key in app.PPMS_SR830_KEYS},
-                         {"830_a": ("2", True), "830_b": ("2", False), "830_c": ("3", False)})
+                         {"830_a": ("2", True), "830_b": ("2", False)})
         self.assertEqual((panel.zurich_harmonic.get(), panel.ppms_lockin_selection["zurich"].get()), ("1+2", False))
 
     def test_the_zurich_alone_runs(self):

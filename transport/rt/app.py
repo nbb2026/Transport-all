@@ -10112,6 +10112,7 @@ class RTEPanel(PPMSPanel):
         state = self.__dict__.get('rte_connections', {}).get('avtech')
         mode = self.__dict__.get('ppms_simple_mode')
         two_columns = getattr(self.__dict__.get('rte_measurement_frame'), '_pair_side_by_side', False) is True
+        self._rte_show_matrix_rows(two_columns)
         shown = two_columns or (mode is not None and mode.get() == SWITCH2_SCAN_MODE) or controller.connected or (state is not None and state.get() == 'Check output')
         if shown != self.__dict__.get('rte_avtech_row_shown', False):
             self.rte_avtech_row_shown = shown
@@ -10468,8 +10469,21 @@ class RTEPanel(PPMSPanel):
         open_all = ttk.Button(pads, text='Open all', width=8, command=lambda: self._rte_matrix_apply(open_all=True))
         open_all.grid(row=0, column=10)
         self.rte_matrix_widgets += [(apply_pads, 'normal'), (open_all, 'normal')]
-        self.rte_matrix_live = tk.StringVar(value='Pads: 3706A not connected')
-        ttk.Label(pads, textvariable=self.rte_matrix_live).grid(row=1, column=0, columnspan=11, sticky='w')
+        self.rte_matrix_rows, self.rte_matrix_rows_shown = (group, pads), True
+        self._rte_show_matrix_rows(False)
+    def _rte_show_matrix_rows(self, two_columns):
+        rows = self.__dict__.get('rte_matrix_rows')
+        matrix = (self.__dict__.get('rte_controllers') or {}).get('matrix')
+        if rows is None or matrix is None:
+            return
+        shown = two_columns or matrix.connected
+        if shown != self.__dict__.get('rte_matrix_rows_shown'):
+            self.rte_matrix_rows_shown = shown
+            for row in rows:
+                row.grid() if shown else row.grid_remove()
+    def _rte_matrix_show_pads(self, found):
+        for (name, _row), variable in zip(K3706_LINES, self.rte_matrix_pad_vars):
+            variable.set('+'.join(str(pad) for pad in found[name]))
     @staticmethod
     def _rte_matrix_text(found, extra=()):
         text = ', '.join(f"{name} {'+'.join(str(pad) for pad in found[name]) if found[name] else 'open'}" for name, _row in K3706_LINES)
@@ -10482,13 +10496,14 @@ class RTEPanel(PPMSPanel):
             return matrix.pads()
         def connected(result):
             self.rte_connections['matrix'].set('Connected')
-            self.rte_matrix_live.set(self._rte_matrix_text(*result))
+            self._rte_matrix_show_pads(result[0])
             self.thread_log(f'{self.ppms_page_name} {matrix.label}: card {matrix.card}; {self._rte_matrix_text(*result)} (as the 3706A reports, nothing switched)')
         self._rte_submit(connect_matrix, connected)
     def _rte_matrix_disconnect(self):
         def disconnected(_result):
             self.rte_connections['matrix'].set('Not connected')
-            self.rte_matrix_live.set('Pads: 3706A not connected')
+            for variable in self.rte_matrix_pad_vars:
+                variable.set('')
         self._rte_submit(self.rte_controllers['matrix'].disconnect, disconnected)
     def _rte_matrix_sources_off(self):
         for key in ('6221', '2400'):
@@ -10521,10 +10536,11 @@ class RTEPanel(PPMSPanel):
             matrix.apply(pads)
             return matrix.pads()
         def switched(result):
-            self.rte_matrix_live.set(self._rte_matrix_text(*result))
+            self.rte_connections['matrix'].set('Pads set')
+            self._rte_matrix_show_pads(result[0])
             self.thread_log(f'{self.ppms_page_name} {matrix.label}: {self._rte_matrix_text(*result)} (as the 3706A reports)')
         def failed(_error):
-            self.rte_matrix_live.set('Pads: not confirmed, see the message')
+            self.rte_connections['matrix'].set('Not confirmed')
         self._rte_submit(switch, switched, failed=failed)
     def _rte_scan_matrix_columns(self, mode):
         columns = dict.fromkeys(K3706_PAD_COLUMNS, '')

@@ -1006,7 +1006,9 @@ SOURCE_REPLACE = (
     # it, the current and voltage pins of a cross from Transport_RT"; "Four pad boxes"; "use GPIB pls"; wiring "agreed":
     # row 1 = I+ (6221 HI), row 2 = I- (6221 LO), row 3 = V+ (SR830 A), row 4 = V- (SR830 B), column N = pad N, HI
     # terminals only).  A row of the instruments column (address, Connect, Disconnect) and a row of four pad boxes with
-    # Apply pads and Open all.  A change of pads is one channel.exclusiveclose (break before make, read back), and it
+    # Apply pads and Open all; after Connect and after each change the boxes show the pads the 3706A reports.  The two
+    # rows follow the Avtech row's rule: shown in the two-column window (the lab's), in the stacked 1101 px window only
+    # while connected (two rows there took the plots below 55 px on the CI window check, 2026-12-06).  A change of pads is one channel.exclusiveclose (break before make, read back), and it
     # is refused while a scan or another operation runs and while the 6221 or the 2400 says its output is on: the
     # relays must not switch a current, and a current path opened under a source puts its compliance voltage on the
     # device at the next close.  With the 6221 not connected to the program it asks first.  The analog backplane
@@ -1018,6 +1020,11 @@ SOURCE_REPLACE = (
     # channels (channel.setbackplane from an earlier setup: exclusiveclose would close them).  Commands from the Series 3700A Reference Manual 3700AS-901-01 Rev. B (channel.exclusiveclose,
     # channel.getclose, channel.connectrule, errorqueue.next, slot[X].idn); the relays latch, so the pads stay as they
     # were left when the program or the mainframe is off.
+    ("        two_columns = getattr(self.__dict__.get('rte_measurement_frame'), '_pair_side_by_side', False) is True\n"
+     "        shown = two_columns or (mode is not None and mode.get() == SWITCH2_SCAN_MODE) or controller.connected or (state is not None and state.get() == 'Check output')\n",
+     "        two_columns = getattr(self.__dict__.get('rte_measurement_frame'), '_pair_side_by_side', False) is True\n"
+     "        self._rte_show_matrix_rows(two_columns)\n"
+     "        shown = two_columns or (mode is not None and mode.get() == SWITCH2_SCAN_MODE) or controller.connected or (state is not None and state.get() == 'Check output')\n"),
     ("            'avtech': AvtechPulserController(self.thread_log),\n",
      "            'avtech': AvtechPulserController(self.thread_log),\n            'matrix': Keithley3706Matrix(self.thread_log),\n"),
     ("        self.rte_controllers['avtech'].owner_scope = self.ppms_page_name\n",
@@ -1058,8 +1065,21 @@ SOURCE_REPLACE = (
         open_all = ttk.Button(pads, text='Open all', width=8, command=lambda: self._rte_matrix_apply(open_all=True))
         open_all.grid(row=0, column=10)
         self.rte_matrix_widgets += [(apply_pads, 'normal'), (open_all, 'normal')]
-        self.rte_matrix_live = tk.StringVar(value='Pads: 3706A not connected')
-        ttk.Label(pads, textvariable=self.rte_matrix_live).grid(row=1, column=0, columnspan=11, sticky='w')
+        self.rte_matrix_rows, self.rte_matrix_rows_shown = (group, pads), True
+        self._rte_show_matrix_rows(False)
+    def _rte_show_matrix_rows(self, two_columns):
+        rows = self.__dict__.get('rte_matrix_rows')
+        matrix = (self.__dict__.get('rte_controllers') or {}).get('matrix')
+        if rows is None or matrix is None:
+            return
+        shown = two_columns or matrix.connected
+        if shown != self.__dict__.get('rte_matrix_rows_shown'):
+            self.rte_matrix_rows_shown = shown
+            for row in rows:
+                row.grid() if shown else row.grid_remove()
+    def _rte_matrix_show_pads(self, found):
+        for (name, _row), variable in zip(K3706_LINES, self.rte_matrix_pad_vars):
+            variable.set('+'.join(str(pad) for pad in found[name]))
     @staticmethod
     def _rte_matrix_text(found, extra=()):
         text = ', '.join(f"{name} {'+'.join(str(pad) for pad in found[name]) if found[name] else 'open'}" for name, _row in K3706_LINES)
@@ -1072,13 +1092,14 @@ SOURCE_REPLACE = (
             return matrix.pads()
         def connected(result):
             self.rte_connections['matrix'].set('Connected')
-            self.rte_matrix_live.set(self._rte_matrix_text(*result))
+            self._rte_matrix_show_pads(result[0])
             self.thread_log(f'{self.ppms_page_name} {matrix.label}: card {matrix.card}; {self._rte_matrix_text(*result)} (as the 3706A reports, nothing switched)')
         self._rte_submit(connect_matrix, connected)
     def _rte_matrix_disconnect(self):
         def disconnected(_result):
             self.rte_connections['matrix'].set('Not connected')
-            self.rte_matrix_live.set('Pads: 3706A not connected')
+            for variable in self.rte_matrix_pad_vars:
+                variable.set('')
         self._rte_submit(self.rte_controllers['matrix'].disconnect, disconnected)
     def _rte_matrix_sources_off(self):
         for key in ('6221', '2400'):
@@ -1111,10 +1132,11 @@ SOURCE_REPLACE = (
             matrix.apply(pads)
             return matrix.pads()
         def switched(result):
-            self.rte_matrix_live.set(self._rte_matrix_text(*result))
+            self.rte_connections['matrix'].set('Pads set')
+            self._rte_matrix_show_pads(result[0])
             self.thread_log(f'{self.ppms_page_name} {matrix.label}: {self._rte_matrix_text(*result)} (as the 3706A reports)')
         def failed(_error):
-            self.rte_matrix_live.set('Pads: not confirmed, see the message')
+            self.rte_connections['matrix'].set('Not confirmed')
         self._rte_submit(switch, switched, failed=failed)
     def _rte_scan_matrix_columns(self, mode):
         columns = dict.fromkeys(K3706_PAD_COLUMNS, '')

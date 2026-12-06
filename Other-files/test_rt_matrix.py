@@ -329,7 +329,7 @@ class ThePage(unittest.TestCase):
         panel._rte_matrix_apply()
         self.assertEqual(asked, [("6221", "OUTP?")], "the 2400 is not connected: not asked")
         self.assertEqual(mainframe.closed, {"1112", "1210", "1311", "1413"})
-        self.assertEqual(panel.rte_matrix_live.get(), "Pads: I+ 12, I- 10, V+ 11, V- 13")
+        self.assertEqual(([v.get() for v in panel.rte_matrix_pad_vars], panel.rte_connections["matrix"].get()), (["12", "10", "11", "13"], "Pads set"))
         self.box["askyesno"].assert_not_called()
         self.box["showerror"].assert_not_called()
         self.assertFalse(panel.ppms_environment_busy)
@@ -344,7 +344,8 @@ class ThePage(unittest.TestCase):
         self.assertEqual(mainframe.commands(), [], "nothing was sent to the matrix")
         self.assertEqual(mainframe.closed, {"1101", "1202"})
         self.assertIn("its output is on", dialog.call_args[0][1])
-        self.assertEqual(panel.rte_matrix_live.get(), "Pads: not confirmed, see the message")
+        self.assertEqual(panel.rte_connections["matrix"].get(), "Not confirmed")
+        self.assertEqual([v.get() for v in panel.rte_matrix_pad_vars], ["3", "4", "", ""], "the boxes keep what was typed")
 
     def test_a_connected_2400_with_its_output_on_also_refuses(self):
         panel, mainframe = self.page()
@@ -399,8 +400,7 @@ class ThePage(unittest.TestCase):
         self.type_pads(panel, "1", "2", "3", "4")
         panel._rte_matrix_apply(open_all=True)
         self.assertEqual(mainframe.closed, set())
-        self.assertEqual(panel.rte_matrix_live.get(), "Pads: I+ open, I- open, V+ open, V- open")
-        self.assertEqual([v.get() for v in panel.rte_matrix_pad_vars], ["1", "2", "3", "4"])
+        self.assertEqual([v.get() for v in panel.rte_matrix_pad_vars], ["", "", "", ""], "the boxes show what the 3706A reports")
 
     def test_open_all_is_also_refused_with_the_output_on(self):
         panel, mainframe = self.page(closed=("1101", "1202"))
@@ -408,6 +408,36 @@ class ThePage(unittest.TestCase):
         with patch.object(panel, "_rte_dialog"):
             panel._rte_matrix_apply(open_all=True)
         self.assertEqual(mainframe.closed, {"1101", "1202"})
+
+    def test_connect_fills_the_boxes_with_the_pads_the_3706a_reports(self):
+        panel, mainframe = self.page(closed=("1112", "1210"))
+        matrix = panel.rte_controllers["matrix"]
+        matrix.instrument = None
+        self.type_pads(panel, "1", "2", "3", "4")
+
+        def connect(resource):
+            matrix.instrument, matrix.card = mainframe, "3730"
+            return "MODEL 3706A"
+        with patch.object(matrix, "connect", connect):
+            panel._rte_matrix_connect()
+        self.assertEqual(([v.get() for v in panel.rte_matrix_pad_vars], panel.rte_connections["matrix"].get()), (["12", "10", "", ""], "Connected"))
+        self.assertEqual(mainframe.commands(), [])
+
+    def test_the_rows_follow_the_avtech_rule(self):
+        panel, _ = self.page()
+        rows = panel.rte_matrix_rows
+        calls = {id(row): [] for row in rows}
+        for row in rows:
+            row.grid = lambda r=row: calls[id(r)].append("grid")
+            row.grid_remove = lambda r=row: calls[id(r)].append("remove")
+        panel.rte_matrix_rows_shown = None
+        panel._rte_show_matrix_rows(False)
+        self.assertEqual([calls[id(r)][-1] for r in rows], ["grid", "grid"], "connected (the stand-in instrument): shown")
+        panel.rte_controllers["matrix"].instrument = None
+        panel._rte_show_matrix_rows(False)
+        self.assertEqual([calls[id(r)][-1] for r in rows], ["remove", "remove"], "stacked window, not connected: hidden")
+        panel._rte_show_matrix_rows(True)
+        self.assertEqual([calls[id(r)][-1] for r in rows], ["grid", "grid"], "two-column window: shown")
 
     def test_the_pad_boxes_are_the_same_on_every_tab(self):
         panel, _ = self.page()
@@ -455,10 +485,10 @@ class ThePage(unittest.TestCase):
 
     def test_disconnect_says_the_pads_are_no_longer_known(self):
         panel, mainframe = self.page(closed=("1101", "1202"))
-        panel.rte_matrix_live.set("Pads: I+ 1, I- 2, V+ open, V- open")
+        self.type_pads(panel, "1", "2", "", "")
         with patch.object(app, "release_shared_visa_manager"), patch.object(app, "release_instrument_lease"):
             panel._rte_matrix_disconnect()
-        self.assertEqual((panel.rte_matrix_live.get(), panel.rte_connections["matrix"].get()), ("Pads: 3706A not connected", "Not connected"))
+        self.assertEqual(([v.get() for v in panel.rte_matrix_pad_vars], panel.rte_connections["matrix"].get()), (["", "", "", ""], "Not connected"))
         self.assertEqual(mainframe.commands(), [])
         self.assertEqual(mainframe.closed, {"1101", "1202"})
 

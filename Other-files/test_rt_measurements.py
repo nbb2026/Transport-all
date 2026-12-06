@@ -466,7 +466,7 @@ class ThePage(unittest.TestCase):
         self.assertEqual((panel.ppms_simple_mode.get(), [v.get() for v in panel.ppms_simple_range], str(panel.ppms_field_scan_loop_var.get()),
                           panel.ppms_field_scan_stable_var.get(), panel.ppms_acquisition_time_var.get(), panel.rte_round_trip.get(),
                           panel.rte_outer_ranges["Angle+Field"][0].get()),
-                         ("Angle+Field", ["0", "-360", "5"], "1", "0.5", "2", False, "1000, 200"))  # 1000, 200 since 2026-12-06 (user: "PHE default field is 1000, 200")
+                         ("Angle+Field", ["0", "-360", "5"], "1", "0.5", "2", False, "1000"))  # 1000 alone since 2026-12-06 (user: "default use 1k Oe for PHE")
         self.assertEqual((panel.ppms_transport_current_var.get(), panel.ppms_transport_frequency_var.get(),
                           panel.ppms_transport_compliance_var.get(), panel.rte_drive_target.get()), ("0.5", "317.3", "100", "1"))
         self.assertEqual((panel.ppms_transport_harmonic_a_var.get(), panel.ppms_transport_harmonic_b_var.get()), ("1", "2"))
@@ -475,7 +475,7 @@ class ThePage(unittest.TestCase):
         self.assertEqual((panel.rte_pulse_current_ma.get(), panel.rte_pulse_width_us.get(), panel.rte_pulse_count.get()), ("10", "1000", "1"))
         self.assertFalse(panel.ppms_control_safety_var.get())
         # Two fields (200, 1000 since 2026-12-04): a turn of 73 angles at each.
-        self.assertEqual(list(app.rte_outer_list_plan(panel.rte_outer_ranges["Angle+Field"][0].get())), [1000.0, 200.0])
+        self.assertEqual(list(app.rte_outer_list_plan(panel.rte_outer_ranges["Angle+Field"][0].get())), [1000.0])
         # The figure shows Angle+Field: Angle+Current keeps the page's 5 s, and a typed time stays.
         panel.ppms_simple_mode.set("Angle+Current")
         panel._rte_mode_changed()
@@ -499,7 +499,7 @@ class ThePage(unittest.TestCase):
         box = panel.rte_outer_ranges["Angle+Field"][0]
         self.assertEqual((box.get(), panel.ppms_transport_harmonic_a_var.get()), (fields, "2"))
         panel.rte_set_measurement("PHE")
-        self.assertEqual((box.get(), panel.ppms_transport_harmonic_a_var.get(), panel.ppms_acquisition_time_var.get()), ("1000, 200", "1", "2"))
+        self.assertEqual((box.get(), panel.ppms_transport_harmonic_a_var.get(), panel.ppms_acquisition_time_var.get()), ("1000", "1", "2"))
         panel.rte_set_measurement("SHHV")
         self.assertEqual((box.get(), panel.ppms_transport_harmonic_a_var.get(), panel.ppms_acquisition_time_var.get()), (fields, "2", "3"))  # SHHV: Settle s 1, Acquire s 3 since 2026-12-04 (user's figure)
         # Typed in PHE: SHHV still shows its own list, and PHE has the typed one again.
@@ -523,7 +523,7 @@ class ThePage(unittest.TestCase):
         box = panel.rte_outer_ranges["Angle+Field"][0]
         box.set("500")
         panel.rte_set_measurement("PHE")
-        self.assertEqual((box.get(), panel.ppms_transport_harmonic_a_var.get()), ("1000, 200", "1"))
+        self.assertEqual((box.get(), panel.ppms_transport_harmonic_a_var.get()), ("1000", "1"))
         panel.rte_set_measurement("SHHV")
         self.assertEqual(box.get(), "500")
 

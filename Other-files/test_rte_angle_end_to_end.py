@@ -703,7 +703,7 @@ class RunLogTests(RunLogBase):
         self.assertEqual(sorted(p.name for p in folder.iterdir()), ["angle.csv", "angle.log"])
         self.assertEqual(len(self.rows(h)), 5, "the live CSV as before, in the folder")
         events = self.events(h)
-        expected = ["run_prepared", "scan_started", "harmonic_pass", "field_programmed", "field_settled"]
+        expected = ["run_prepared", "scan_started", "harmonic_pass", "matrix_read", "field_programmed", "field_settled"]
         for _angle in range(5):
             expected += ["stage_move", "point_saved"]
         self.assertEqual(self.without_notes(events), expected + ["outputs_zeroed", "plot_snapshots", "run_finished"])
@@ -846,7 +846,7 @@ class RunLogTests(RunLogBase):
         self.start(h)
         h.showerror.assert_not_called()
         events = self.events(h)
-        expected = ["run_prepared", "scan_started", "harmonic_pass", "stage_read"]
+        expected = ["run_prepared", "scan_started", "harmonic_pass", "stage_read", "matrix_read"]
         for _point in range(3):
             expected += ["field_programmed", "field_settled", "point_saved"]
         self.assertEqual(self.without_notes(events), expected + ["outputs_zeroed", "plot_snapshots", "run_finished"])
@@ -917,7 +917,7 @@ class RunLogTests(RunLogBase):
         h.showerror.assert_not_called()
         events = self.events(h)
         self.assertEqual(self.without_notes(events),
-                         ["run_prepared", "scan_started", "harmonic_pass", "stage_read", "point_saved", "point_saved",
+                         ["run_prepared", "scan_started", "harmonic_pass", "stage_read", "matrix_read", "point_saved", "point_saved",
                           "point_saved", "outputs_zeroed", "plot_snapshots", "run_finished"])
         self.assertEqual([(e["target"], e["x_column"], e["x"]) for e in events if e["event"] == "point_saved"],
                          [(0.5, "6221_current_rms_ma", 0.5), (1.0, "6221_current_rms_ma", 1.0),
@@ -939,7 +939,7 @@ class RunLogTests(RunLogBase):
         h.showerror.assert_not_called()
         events = self.events(h)
         self.assertEqual(self.without_notes(events),
-                         ["run_prepared", "scan_started", "harmonic_pass", "field_programmed", "field_settled",
+                         ["run_prepared", "scan_started", "harmonic_pass", "matrix_read", "field_programmed", "field_settled",
                           "stage_move", "point_saved", "stop_requested", "outputs_zeroed", "plot_snapshots",
                           "run_finished"])
         (stop,) = [e for e in events if e["event"] == "stop_requested"]
@@ -956,7 +956,7 @@ class RunLogTests(RunLogBase):
         self.start(h)
         events = self.events(h)
         self.assertEqual(self.without_notes(events),
-                         ["run_prepared", "scan_started", "harmonic_pass", "field_programmed", "field_settled",
+                         ["run_prepared", "scan_started", "harmonic_pass", "matrix_read", "field_programmed", "field_settled",
                           "stage_move", "point_saved", "stage_failure", "outputs_zeroed", "plot_snapshots",
                           "run_finished"])
         (failure,) = [e for e in events if e["event"] == "stage_failure"]
@@ -990,7 +990,7 @@ class RunLogTests(RunLogBase):
         self.assertEqual([float(r["stage_angle_deg"]) for r in self.rows(h)], [0.0, 10.0], "no row after the failure")
         events = self.events(h)
         self.assertEqual(self.without_notes(events),
-                         ["run_prepared", "scan_started", "harmonic_pass", "field_programmed", "field_settled",
+                         ["run_prepared", "scan_started", "harmonic_pass", "matrix_read", "field_programmed", "field_settled",
                           "stage_move", "point_saved", "stage_move", "point_saved", "outputs_zeroed",
                           "plot_snapshots", "run_finished"])
         self.assertEqual((events[-1]["outcome"], events[-1]["points_saved"], events[-1]["stage"]),
@@ -1485,7 +1485,7 @@ class OuterScanTests(RunLogBase):
         self.assertEqual({r["kepco_programmed_current_a"] for r in rows}, {"1.5"})
         self.assertEqual(panel.ppms_field_scan_status_var.get(), "Completed; KEPCO and 6221 zeroed; stage at +10.000°")
         events = self.events(h)
-        expected_events = ["run_prepared", "scan_started", "harmonic_pass", "current_programmed", "field_programmed",
+        expected_events = ["run_prepared", "scan_started", "harmonic_pass", "matrix_read", "current_programmed", "field_programmed",
                            "field_settled", "stage_move", "point_saved", "stage_move", "point_saved"]
         for _current in range(2):
             expected_events += ["current_programmed", "stage_move", "point_saved", "stage_move", "point_saved"]

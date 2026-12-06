@@ -163,7 +163,7 @@ class ThePage(unittest.TestCase):
         # a box added later cannot stay shared unnoticed.
         panel = self.page()
         own = {id(variable): key for key, variable in panel._rte_tab_boxes().items()}
-        programs = {id(getattr(panel, name)) for name in self.BOXES_OF_THE_PROGRAM} | {id(panel.ppms_control_safety_var), id(panel.ppms_simple_mode)}
+        programs = {id(getattr(panel, name)) for name in self.BOXES_OF_THE_PROGRAM} | {id(panel.ppms_control_safety_var), id(panel.ppms_simple_mode)} | {id(v) for v in panel.rte_matrix_pad_vars}  # the pads are wired once: the program's
         widgets = [widget for widget, _state in (*panel.rte_edit_widgets, *panel.ppms_lockin_choice_widgets)] + [panel.zurich_harmonic_combo, panel.zurich_select]
         shown = [options.get("textvariable") or options.get("variable") for options in (getattr(widget, "options", {}) for widget in widgets)]
         shown = [variable for variable in shown if variable is not None]

@@ -956,7 +956,7 @@ class AngleScanWorkerTests(StageBase):
         self.assertTrue(all(r["measured_field_g"] == -2. for r in rows))
         keys = list(rows[0])
         self.assertEqual(keys[keys.index("measured_field_g") + 1:keys.index("stable_s")],
-                         ["stage_target_deg", "stage_angle_deg", "stage_position_steps", "stage_steps_per_degree"])
+                         ["stage_target_deg", "stage_angle_deg", "stage_position_steps", "stage_steps_per_degree", *app.K3706_PAD_COLUMNS])  # the pads since 2026-12-06
         self.assert_zeroed_at_the_end(panel)
         self.assertEqual(panel.rte_stage_where, "stage at +0.000°")
         self.assertTrue(h.ui, "points and stage angles are posted to the Tk thread")

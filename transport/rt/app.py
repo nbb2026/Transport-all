@@ -1866,6 +1866,7 @@ SWITCH_LOOP_DEFAULT_RANGE = ("22", "-22", "2")
 RTE_MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
     "SHHV": ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current"),
+    "Auto-SHHV": ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current"),
     "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
     "NLH": ("Current",),
@@ -1874,6 +1875,7 @@ RTE_MEASUREMENTS = {
 }
 RTE_MEASUREMENT_START = {
     "SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}),
+    "Auto-SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}),
     "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="200, 1000", acquire_s={"Angle+Field": "2"}),
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-3", "3", "0.1")}),
     "SSE": dict(scan="Field", current_ma="1.5", harmonic_a="2", ranges={"Field": ("-2", "2", "0.05")}),
@@ -9828,7 +9830,7 @@ class RTEPanel(PPMSPanel):
         if isinstance(live, RteStageLine):
             live.set(live.get())
     def _rte_run_name(self) -> str:
-        name, geometry = self.__dict__.get('rte_measurement') or self.ppms_page_name, self.__dict__.get('rte_sse_geometry')
+        name, geometry = RTE_RUN_NAMES.get(self.__dict__.get('rte_measurement'), self.__dict__.get('rte_measurement')) or self.ppms_page_name, self.__dict__.get('rte_sse_geometry')
         return f'{name}_{geometry.get()}' if name in RTE_GEOMETRY_TABS and geometry is not None and geometry.get() else name
     def _append_ppms_live_csv(self, row):
         recorder = self.__dict__.get('rte_recorder')
@@ -10476,7 +10478,7 @@ class RTEPanel(PPMSPanel):
         matrix = (self.__dict__.get('rte_controllers') or {}).get('matrix')
         if rows is None or matrix is None:
             return
-        shown = two_columns or matrix.connected
+        shown = two_columns or matrix.connected or self.__dict__.get('rte_measurement') in RTE_MATRIX_TABS
         if shown != self.__dict__.get('rte_matrix_rows_shown'):
             self.rte_matrix_rows_shown = shown
             for row in rows:
@@ -12543,6 +12545,8 @@ def main() -> None:
     finally:
         app.safe_close_hardware()
         app.executor.shutdown(wait=False, cancel_futures=True)
+RTE_MATRIX_TABS = ("Auto-SHHV",)
+RTE_RUN_NAMES = {"Auto-SHHV": "SHHV"}
 K3706_DEFAULT_RESOURCE = "GPIB0::16::INSTR"
 K3706_SLOTS = range(1, 7)
 K3706_CARD = "3730"

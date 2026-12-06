@@ -453,6 +453,37 @@ class ThePage(unittest.TestCase):
         panel._rte_show_matrix_rows(True)
         self.assertEqual([calls[id(r)][-1] for r in rows], ["grid", "grid"], "two-column window: shown")
 
+    def test_auto_shhv_shows_the_rows_in_any_window(self):
+        """User, 2026-12-06: "add a new module named Auto-SHHV which make the 3706A rows always visible."."""
+        panel, _ = self.page()
+        rows = panel.rte_matrix_rows
+        calls = {id(row): [] for row in rows}
+        for row in rows:
+            row.grid = lambda r=row: calls[id(r)].append("grid")
+            row.grid_remove = lambda r=row: calls[id(r)].append("remove")
+        panel.rte_controllers["matrix"].instrument = None
+        panel.rte_matrix_rows_shown = None
+        panel._rte_show_matrix_rows(False)
+        self.assertEqual([calls[id(r)][-1] for r in rows], ["remove", "remove"], "SHHV, stacked window, not connected: hidden")
+        panel.rte_set_measurement("Auto-SHHV")
+        self.assertEqual([calls[id(r)][-1] for r in rows], ["grid", "grid"], "choosing Auto-SHHV shows them")
+        panel._rte_show_matrix_rows(False)
+        self.assertEqual([calls[id(r)][-1] for r in rows], ["grid", "grid"], "Auto-SHHV, stacked window, not connected: shown")
+        panel.rte_set_measurement("SHHV")
+        self.assertEqual([calls[id(r)][-1] for r in rows], ["remove", "remove"], "back on SHHV: the Avtech rule again")
+
+    def test_auto_shhv_is_shhv_in_everything_else(self):
+        self.assertEqual(app.RTE_MEASUREMENTS["Auto-SHHV"], app.RTE_MEASUREMENTS["SHHV"])
+        self.assertEqual(app.RTE_MEASUREMENT_START["Auto-SHHV"], app.RTE_MEASUREMENT_START["SHHV"])
+        self.assertIsNot(app.RTE_MEASUREMENT_START["Auto-SHHV"]["settle_s"], app.RTE_MEASUREMENT_START["SHHV"]["settle_s"])
+        panel, _ = self.page()
+        panel.rte_set_measurement("SHHV")
+        shhv = ({k: str(v) for k, v in panel._rte_tab_values().items()}, panel.ppms_simple_mode.get(), panel._rte_run_name())
+        panel.rte_set_measurement("Auto-SHHV")
+        auto = ({k: str(v) for k, v in panel._rte_tab_values().items()}, panel.ppms_simple_mode.get(), panel._rte_run_name())
+        self.assertEqual(auto, shhv, "same boxes, same scan, and runs named SHHV (files SHHV_..., as the analysis scripts read)")
+        self.assertEqual(panel.rte_measurement, "Auto-SHHV")
+
     def test_the_pad_boxes_are_the_same_on_every_tab(self):
         panel, _ = self.page()
         self.type_pads(panel, "12", "10", "11", "13")

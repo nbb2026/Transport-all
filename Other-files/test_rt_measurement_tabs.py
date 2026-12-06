@@ -59,7 +59,7 @@ class TheTabs(unittest.TestCase):
             self.root.update()
 
     def test_1_the_tabs_are_the_measurements_then_the_log_and_it_starts_on_shhv(self):
-        self.assertEqual(self.titles(), ("PHE", "SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP", "Log"))
+        self.assertEqual(self.titles(), ("PHE", "SHHV", "Auto-SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP", "Log"))
         notebook = self.a.notebook
         self.assertEqual(notebook.select(), str(self.a.rte_panel_tab))
         self.assertEqual(notebook.tab("current", "text"), "SHHV")
@@ -69,7 +69,7 @@ class TheTabs(unittest.TestCase):
         notebook, panel = self.a.notebook, self.a.rte_panel
         for name in ("PHE", "Switch-OOP", "AHE", "Switch-IP", "SSE", "NLH", "SHHV"):
             self.choose(name)
-            self.assertEqual(self.titles(), ("PHE", "SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP", "Log"), name)
+            self.assertEqual(self.titles(), ("PHE", "SHHV", "Auto-SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP", "Log"), name)
             self.assertEqual(notebook.select(), str(self.a.rte_panel_tab), name)
             self.assertEqual(notebook.tab("current", "text"), name)
             self.assertEqual(panel.rte_measurement, name)

@@ -31,6 +31,7 @@ setUpModule, tearDownModule = ete.setUpModule, ete.tearDownModule
 MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
     "SHHV": ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current"),
+    "Auto-SHHV": ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current"),
     "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
     "NLH": ("Current",),
@@ -42,7 +43,7 @@ MEASUREMENTS = {
 class TheTable(unittest.TestCase):
     def test_the_measurements_their_order_and_their_scans_are_the_users(self):
         self.assertEqual(dict(app.RTE_MEASUREMENTS), MEASUREMENTS)
-        self.assertEqual(tuple(app.RTE_MEASUREMENTS), ("PHE", "SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP"))
+        self.assertEqual(tuple(app.RTE_MEASUREMENTS), ("PHE", "SHHV", "Auto-SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP"))
 
     def test_every_scan_is_one_the_page_has(self):
         for name, scans in app.RTE_MEASUREMENTS.items():
@@ -396,7 +397,7 @@ class ThePage(unittest.TestCase):
 
     def test_shhv_has_single_angle_at_200_g(self):
         """User, 2026-12-04: "add a single angle scan in SHHV, the field is only 200 Oe default."."""
-        self.assertEqual([name for name, scans in app.RTE_MEASUREMENTS.items() if "Single-Angle" in scans], ["SHHV"])
+        self.assertEqual([name for name, scans in app.RTE_MEASUREMENTS.items() if "Single-Angle" in scans], ["SHHV", "Auto-SHHV"])
         row = app.RTE_OUTER_ROWS["Single-Angle"]
         self.assertEqual((row["label"], row["defaults"], row["index_column"], row["listed"]), ("Outer field G:", ("200",), "outer_field_index", True))
         self.assertLessEqual(len(app.RTE_SCAN_NOTES["Single-Angle"]), 40)
@@ -417,7 +418,7 @@ class ThePage(unittest.TestCase):
     def test_shhv_has_angle_w_field_with_the_users_fields(self):
         """User, 2026-12-04: "200, 300, ... 5500, 6000. add this the a new Angle+W-Field scan mode in SHHV pls"."""
         fields = "200, 300, 400, 500, 600, 700, 800, 900, 1000, 1200, 1400, 1600, 1800, 2000, 2400, 2800, 3200, 4000, 4500, 5000, 5500, 6000"
-        self.assertEqual([name for name, scans in app.RTE_MEASUREMENTS.items() if "Angle+W-Field" in scans], ["SHHV"])
+        self.assertEqual([name for name, scans in app.RTE_MEASUREMENTS.items() if "Angle+W-Field" in scans], ["SHHV", "Auto-SHHV"])
         row = app.RTE_OUTER_ROWS["Angle+W-Field"]
         self.assertEqual((row["label"], row["defaults"], row["index_column"], row["listed"]), ("Outer field G:", (fields,), "outer_field_index", True))
         self.assertEqual(len(app.rte_outer_list_plan(fields)), 22)
@@ -573,7 +574,7 @@ class ThePage(unittest.TestCase):
         Switch-IP pls.".  Then, with a figure of the Scan box ("default use
         the settings for SSE module in RT in the figure pls."): Field from -2
         to 2 A in 0.05 A, Loops 1, Settle s 0.5, Acquire s 2, Round trip."""
-        self.assertEqual(tuple(app.RTE_MEASUREMENTS).index("SSE"), 2, "PHE, SHHV, SSE, ... since the user's order of 2026-12-02")
+        self.assertEqual(tuple(app.RTE_MEASUREMENTS).index("SSE"), 3, "PHE, SHHV, Auto-SHHV (2026-12-06), SSE, ... since the user's order of 2026-12-02")
         self.assertEqual(app.RTE_MEASUREMENTS["SSE"], app.RTE_MEASUREMENTS["AHE"])
         self.assertEqual(app.RTE_MEASUREMENT_START["SSE"], dict(scan="Field", current_ma="1.5", harmonic_a="2", ranges={"Field": ("-2", "2", "0.05")}))
         panel = self.page()

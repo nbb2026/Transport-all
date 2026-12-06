@@ -260,7 +260,7 @@ SOURCE_REPLACE = (
          '                shown[key] = new\n'
          '        self._rte_show_state_rows()\n'
          '    def _rte_run_name(self) -> str:\n'
-         "        name, geometry = self.__dict__.get('rte_measurement') or self.ppms_page_name, self.__dict__.get('rte_sse_geometry')\n"
+         "        name, geometry = RTE_RUN_NAMES.get(self.__dict__.get('rte_measurement'), self.__dict__.get('rte_measurement')) or self.ppms_page_name, self.__dict__.get('rte_sse_geometry')\n"
          "        return f'{name}_{geometry.get()}' if name in RTE_GEOMETRY_TABS and geometry is not None and geometry.get() else name\n"
          '    def _append_ppms_live_csv(self, row):\n'
          "        recorder = self.__dict__.get('rte_recorder')\n"
@@ -1072,7 +1072,7 @@ SOURCE_REPLACE = (
         matrix = (self.__dict__.get('rte_controllers') or {}).get('matrix')
         if rows is None or matrix is None:
             return
-        shown = two_columns or matrix.connected
+        shown = two_columns or matrix.connected or self.__dict__.get('rte_measurement') in RTE_MATRIX_TABS
         if shown != self.__dict__.get('rte_matrix_rows_shown'):
             self.rte_matrix_rows_shown = shown
             for row in rows:
@@ -1168,6 +1168,8 @@ SOURCE_REPLACE = (
 
 # SSE's geometry buttons (see the SOURCE_REPLACE block "SSE's stage row"): the text on the button and the tag in the file name.
 RTE_GEOMETRY_TABS = ("SSE",)
+RTE_MATRIX_TABS = ("Auto-SHHV",)
+RTE_RUN_NAMES = {"Auto-SHHV": "SHHV"}
 RTE_GEOMETRY_BUTTONS = (("H ∥ I", "H∥I"), ("H ⊥ I", "H⊥I"))
 
 
@@ -1367,9 +1369,14 @@ APPLICATION_ICON_BASENAME = "Transport_RT"
 # The order since 2026-12-02 (user: "rearrange the module in this order pls: PHE, SHHV, SSE, Switch-IP, NLH, AHE,
 # Switch-OOP."); the program still starts on SHHV.
 # They are tabs of one page: the instruments stay connected when the measurement changes.
+# Auto-SHHV (user, 2026-12-06: "add a new module named Auto-SHHV which make the 3706A rows always visible. the other
+# remains the same like SHHV"): the tab after SHHV, with SHHV's scans and start-up values, and the 3706A matrix rows
+# shown whatever the window's width (RTE_MATRIX_TABS).  Its runs are named as SHHV's (RTE_RUN_NAMES), so the files
+# are SHHV_... as before and the analysis scripts read them; the rows' measurement column says Auto-SHHV.
 RTE_MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
     "SHHV": ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current"),
+    "Auto-SHHV": ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current"),
     "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
     "NLH": ("Current",),
@@ -1475,6 +1482,7 @@ RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_
 # Pulses 1 were the scan's already; the tab's Switch-loop values stay.
 RTE_MEASUREMENT_START = {
     "SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}),
+    "Auto-SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}),
     "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="200, 1000", acquire_s={"Angle+Field": "2"}),
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-3", "3", "0.1")}),
     "SSE": dict(scan="Field", current_ma="1.5", harmonic_a="2", ranges={"Field": ("-2", "2", "0.05")}),

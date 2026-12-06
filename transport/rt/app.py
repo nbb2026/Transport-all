@@ -1876,7 +1876,7 @@ RTE_MEASUREMENTS = {
 RTE_MEASUREMENT_START = {
     "SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}),
     "Auto-SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}),
-    "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="200, 1000", acquire_s={"Angle+Field": "2"}),
+    "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="1000, 200", acquire_s={"Angle+Field": "2"}),
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-3", "3", "0.1")}),
     "SSE": dict(scan="Field", current_ma="1.5", harmonic_a="2", ranges={"Field": ("-2", "2", "0.05")}),
     "Switch-OOP": dict(scan="Switch", current_ma="0.5", harmonic_a="1", ranges={"Switch-loop": ("24", "-24", "2")},
@@ -1937,7 +1937,7 @@ SWITCH_PULSE_DONE_MARGIN_S = 0.2
 SWITCH_READ_SETTLE_TAUS = 5.0
 RTE_OUTER_ROWS = {
     'Angle+Field': dict(label='Outer field G:',
-                         defaults=('200, 300, 400, 500, 600, 700, 800, 900, 1000',),
+                         defaults=('1000, 900, 800, 700, 600, 500, 400, 300, 200',),
                          index_column='outer_field_index', listed=True),
     'Angle+W-Field': dict(label='Outer field G:', defaults=('6500, 5450, 4550, 3750, 3050, 2450, 1850, 1350, 900, 500',), index_column='outer_field_index', listed=True, long=True),
     'Single-Angle': dict(label='Outer field G:', defaults=('200',), index_column='outer_field_index', listed=True),

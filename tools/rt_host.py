@@ -1170,6 +1170,9 @@ SOURCE_REPLACE = (
     # limit is 40A. change it", then 50 A and Transport_RT only).  The 643's own LIMIT? current still applies below it.
     ('"643": {"label": "Lake Shore 643", "short": "LS643", "model": "MODEL643", "max_current_a": 40.0,',
      '"643": {"label": "Lake Shore 643", "short": "LS643", "model": "MODEL643", "max_current_a": 50.0,'),
+    # Angle+Field's Outer field G list runs from 1000 G down to 200 G (user, 2026-12-06: "change the Angle+Field from
+    # 1000 to 200G"): the same nine fields, highest first, as Angle+W-Field's.  PHE's own list is "1000, 200" (below).
+    ("                         defaults=('200, 300, 400, 500, 600, 700, 800, 900, 1000',),\n", "                         defaults=('1000, 900, 800, 700, 600, 500, 400, 300, 200',),\n"),
 )
 
 # SSE's geometry buttons (see the SOURCE_REPLACE block "SSE's stage row"): the text on the button and the tag in the file name.
@@ -1478,7 +1481,8 @@ RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_
 # this tab, as they followed 30 us), Pulses 1 as before.
 # SHHV's Angle+Field since 2026-12-03 (user's figure of the Scan box: "default use this parameters in the SHHV in RT"):
 # 0 to -360 in 5, Loops 1 and Settle s 0.5 were the scan's already; Acquire s 2 is new (was 5).
-# PHE's Outer field G since 2026-12-04 (user's figure of the Scan box: "PHE default use this settings pls."): 200, 1000
+# PHE's Outer field G since 2026-12-06 (user: "PHE default field is 1000, 200"): 1000, 200, highest first.
+# Before that, since 2026-12-04 (user's figure of the Scan box: "PHE default use this settings pls."): 200, 1000
 # (was 1000); the rest of the figure was PHE's already.
 # SHHV's scans since 2026-12-04 (user's figure of the Scan box: "use settle 1s acquire 3s for all SHHV scan's default
 # settings pls."): Settle s 1 and Acquire s 3 in Angle+Field, Angle+W-Field and Angle+Current (were 0.5 and 2, 2, 5).
@@ -1489,7 +1493,7 @@ RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_
 RTE_MEASUREMENT_START = {
     "SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}),
     "Auto-SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}),
-    "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="200, 1000", acquire_s={"Angle+Field": "2"}),
+    "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="1000, 200", acquire_s={"Angle+Field": "2"}),
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-3", "3", "0.1")}),
     "SSE": dict(scan="Field", current_ma="1.5", harmonic_a="2", ranges={"Field": ("-2", "2", "0.05")}),
     "Switch-OOP": dict(scan="Switch", current_ma="0.5", harmonic_a="1", ranges={"Switch-loop": ("24", "-24", "2")},

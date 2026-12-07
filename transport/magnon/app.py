@@ -9554,6 +9554,11 @@ class MagnonPPMSLink:
                 self.slowdown_code = None
         self.claimed = wanted
         self.state.environment_busy = wanted
+        if wanted:
+            # The shared 6221 is these tabs' while they hold the PPMS; the PPMS tab reads it again when they let go.
+            current = getattr(self.panel, 'ppms_current_live_var', None)
+            if current is not None:
+                current.set("In use by the measurement tab (see its 6221 line)")
         try:
             self.panel._set_ppms_environment_ui(self.connected)
         except Exception as error:
@@ -9573,7 +9578,30 @@ class MagnonPPMSLink:
         return code
 
     def read(self) -> dict:
-        return self.remote.read_environment()
+        data = self.remote.read_environment()
+        self.show_live(data)
+        return data
+
+    def show_live(self, data=None, motor=None) -> None:
+        # The PPMS tab's Live readings show what these tabs read while they hold the PPMS (its own once-a-second read
+        # waits then) (user, 2026-12-07: "the live readings seem not get the right value when do PHE & SHHV scan").
+        # Only the screen changes: nothing more is read or sent.
+        snap, turn = (dict(data) if data else None), (dict(motor) if motor else None)
+        def show() -> None:
+            panel = self.panel
+            if panel is None or self.shell.closing:
+                return
+            try:
+                if snap is not None:
+                    panel.ppms_temperature_var.set(f"{float(snap['temperature_k']):.6g} K")
+                    panel.ppms_temperature_status_var.set(f"Status: {snap.get('temperature_status', '')}")
+                    panel.ppms_field_var.set(f"{float(snap['field_oe']):+.7g} Oe")
+                    panel.ppms_field_status_var.set(f"Status: {snap.get('field_status', '')}")
+                if turn is not None:
+                    panel.ppms_angle_live_var.set(f"{float(turn['angle_deg']):.4f}° / {turn.get('status', '')}")
+            except (AttributeError, KeyError, TypeError, ValueError):
+                pass
+        self.shell.post_ui(show)
 class MagnonPersistStop:
     """What ends the wait for Persistent: the scan's Stop, the stand-in's own stop request or the program closing."""
 
@@ -9802,6 +9830,7 @@ class MagnonPPMSRotator:
     def read_state(self) -> dict:
         data = self._probe().read()
         angle, status = float(data["angle_deg"]), str(data.get("status", ""))
+        magnon_link().show_live(motor=data)
         state = dict(px=angle, mst=status, moving=status == "Moving", status_text=status, steps_per_degree=1.0, angle_deg=angle)
         self.last_state = state
         return state

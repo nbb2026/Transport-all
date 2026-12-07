@@ -604,6 +604,21 @@ class LeftoverStateTests(Scans):
                 h.showerror.assert_not_called()
                 self.assertEqual(h.rotator.moves, [(0.9, 6, 2.0), (1.8, 6, 2.0), (2.0, 6, 2.0)])
 
+    def test_the_ppms_tabs_live_readings_follow_the_scan(self):
+        """User, 2026-12-07: "the live readings seem not get the right value when do PHE & SHHV scan"."""
+        for measurement in ("PHE", "SHHV"):
+            with self.subTest(measurement=measurement):
+                h = self.make(measurement=measurement, mode="Angle+Field", outer="100", span=("0", "10", "10"))
+                tab, shown, real_set = h.tab, [], h.tab.ppms_field_var.set
+                tab.ppms_field_var.set = lambda value: (shown.append(value), real_set(value))
+                self.start(h)
+                h.showerror.assert_not_called()
+                self.assertIn("+100.5 Oe", shown, "the field the scan read at its points")
+                self.assertEqual(tab.ppms_field_var.get(), "+0.5 Oe", "and after the field was zeroed at the end")
+                self.assertEqual(tab.ppms_temperature_var.get(), "300 K")
+                self.assertTrue(tab.ppms_angle_live_var.get().startswith("10.0100° / "), tab.ppms_angle_live_var.get())
+                self.assertEqual(tab.ppms_current_live_var.get(), "In use by the measurement tab (see its 6221 line)")
+
     def test_a_second_scan_after_a_stopped_one(self):
         h = self.make(measurement="SSE", mode="Field", span=("-100", "100", "100"))
         panel = h.panel

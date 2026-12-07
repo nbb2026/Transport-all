@@ -274,6 +274,9 @@ class FakeTab:
         self.motor_service = types.SimpleNamespace(pending=False)
         self.ppms_control_safety_var = Var(True)
         self.ppms_motor_speed_var = Var("0")
+        for name in ("ppms_temperature_var", "ppms_temperature_status_var", "ppms_field_var", "ppms_field_status_var", "ppms_angle_live_var",
+                     "ppms_current_live_var"):
+            setattr(self, name, Var("--"))
         self.ui_calls = []          # (connected, state.environment_busy) at each refresh of the PPMS tab's controls
 
     def _set_ppms_environment_ui(self, connected):

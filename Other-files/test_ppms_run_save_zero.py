@@ -545,6 +545,7 @@ class AutorangeTests(unittest.TestCase):
             runner._autorange_sr830("830_a", small, 0)
         self.assertEqual(state["SENS"], 14, "never back down to the range that overloaded")
         runner.clear_sr830_range_floor()
+        state_obj.sr830_range_states["830_a"].range_changed_at -= 3.0    # the 3 s since the step up have passed
         for _ in range(3):
             runner._autorange_sr830("830_a", small, 0)
         self.assertEqual(state["SENS"], 13, "after the floor is cleared it steps down again")

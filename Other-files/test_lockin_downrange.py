@@ -3,8 +3,10 @@ the step up for ever (user, 2026-11-16: "when the measured voltage is below
 1%, then decrease the range of lock-in. pls make sure the auto-range
 function work well and not get stuck in an endless auto-ranging loop").
 
-The rule is 1 % of the range (LOCKIN_DOWNRANGE_FRACTION).  The loops it
-could run into, and what stops each:
+The rule is 1 % of the range (LOCKIN_DOWNRANGE_FRACTION) for the Zurich;
+the PPMS tab's SR830 steps down under 10 % with at least 3 s between range
+changes since 2026-12-07 (user: "use 10 % and 3 s for the PPMS tab too").
+The loops it could run into, and what stops each:
 
 - an SR830 whose finer range overloads on the input while R stays small (a
   harmonic beside the fundamental): down, overload, up, down ... the PPMS
@@ -75,8 +77,16 @@ class Rule(unittest.TestCase):
 
 class PpmsSR830RuleTests(Rule):
     """The PPMS SR830 rule (PPMSScanRunner._autorange_sr830), reading by
-    reading against the stand-in: down after three readings under 1 %, up on
-    an overload, and an overload floor so it never loops."""
+    reading against the stand-in: down after three readings under 10 % and 3 s
+    after the last change, up on an overload, and an overload floor so it never
+    loops.  The clock moves 1 s per reading."""
+
+    def setUp(self):
+        super().setUp()
+        self.clock = [1000.0]
+        patcher = mock.patch.object(runner_mod.time, "monotonic", lambda: self.clock[0])
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def make(self, index, overloads_below=0):
         import threading
@@ -101,6 +111,7 @@ class PpmsSR830RuleTests(Rule):
 
         def step(r_v, status, allow_down=True):
             actions.clear()
+            self.clock[0] += self.__dict__.get("tick", 1.0)
             runner._autorange_sr830("830_a", r_v, status, allow_down=allow_down, sink=sink)
             return actions[-1]
 
@@ -109,33 +120,51 @@ class PpmsSR830RuleTests(Rule):
     def new_set_up(self):
         self.runner.clear_sr830_range_floor()
 
-    def test_the_rule_is_one_percent_of_the_range(self):
-        self.assertEqual(sr830_ctrl.LOCKIN_DOWNRANGE_FRACTION, 0.01)
-        self.assertEqual(runner_mod.PPMS_SR830_DOWNRANGE_FRACTION, sr830_ctrl.LOCKIN_DOWNRANGE_FRACTION)
+    def test_the_rule_is_ten_percent_of_the_range_and_3_s(self):
+        self.assertEqual(sr830_ctrl.LOCKIN_DOWNRANGE_FRACTION, 0.01)        # the Zurich's
+        self.assertEqual(runner_mod.PPMS_SR830_DOWNRANGE_FRACTION, 0.10)
+        self.assertEqual(runner_mod.PPMS_SR830_RANGE_MIN_DELAY_S, 3.0)
         self.assertEqual(runner_mod.PPMS_SR830_DOWNRANGE_READINGS, 3)
         self.assertEqual(sr830_ctrl.LOCKIN_UPRANGE_FRACTION, 0.85)   # the Zurich's step-up rule
 
-    def test_a_reading_above_one_percent_keeps_the_range(self):
-        for fraction in (0.012, 0.05, 0.14, 0.5, 0.98):
+    def test_a_reading_above_ten_percent_keeps_the_range(self):
+        for fraction in (0.105, 0.14, 0.5, 0.98):
             with self.subTest(fraction=fraction):
                 device, step = self.make(17)
                 self.assertEqual(self.run_readings(device, step, fraction, 30), [""] * 30)
                 self.assertEqual(device.index, 17)
 
-    def test_three_readings_under_one_percent_step_one_code_down(self):
+    def test_three_readings_under_ten_percent_step_one_code_down(self):
         device, step = self.make(17)                      # 1 mV full scale
-        volts = 0.009 * SCALES[17]                        # 9 uV: 0.9 %
+        volts = 0.09 * SCALES[17]                         # 90 uV: 9 %
         actions = self.run_readings(device, step, None, 12, volts=volts)
         self.assertEqual(actions[:3], ["", "", "SENS 17->16 (low signal)"])
-        self.assertEqual(actions[3:], [""] * 9)           # 1.8 % of 500 uV: it stays
+        self.assertEqual(actions[3:], [""] * 9)           # 18 % of 500 uV: it stays
         self.assertEqual(device.index, 16)
 
     def test_a_much_smaller_signal_walks_down_and_stops(self):
         device, step = self.make(17)
-        volts = 3e-6                                       # 0.3 % of 1 mV
+        volts = 3e-6                                       # 0.3 % of 1 mV; 15 % of 20 uV
         actions = [a for a in self.run_readings(device, step, None, 60, volts=volts) if a]
-        self.assertEqual(actions, ["SENS 17->16 (low signal)", "SENS 16->15 (low signal)"])
+        self.assertEqual(actions, [f"SENS {i}->{i - 1} (low signal)" for i in (17, 16, 15, 14, 13)])
         self.assertEqual(self.run_readings(device, step, None, 60, volts=volts), [""] * 60)
+
+    def test_no_second_step_down_within_3_s_of_a_change(self):
+        self.tick = 0.25                                   # readings 0.25 s apart: the 3 readings of cool-down end at 0.75 s
+        device, step = self.make(17)
+        actions = self.run_readings(device, step, None, 30, volts=3e-6)
+        changes = [i for i, a in enumerate(actions) if a]
+        self.assertEqual(actions[changes[0]], "SENS 17->16 (low signal)")
+        self.assertGreaterEqual((changes[1] - changes[0]) * self.tick, 3.0, "at least 3 s between two range changes")
+
+    def test_a_step_down_waits_at_least_3_s_before_the_next_reading(self):
+        device, step = self.make(17)
+        self.runner._sr830_settle_s = lambda key, n: 0.3   # 5 time constants of 60 ms
+        waits = []
+        for _ in range(3):
+            self.clock[0] += 1.0
+            waits.append(self.runner._autorange_sr830("830_a", 3e-6, device.status(), allow_down=True, sink=None))
+        self.assertEqual(waits, [0.0, 0.0, 3.0])
 
     def test_an_unlocked_reference_never_steps_down(self):
         device, step = self.make(17)

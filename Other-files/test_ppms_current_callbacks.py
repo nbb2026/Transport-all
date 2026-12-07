@@ -194,17 +194,16 @@ class CurrentCallbacks(unittest.TestCase):
             self.assertEqual(obj.runner._autorange_sr830('830_a', magnitude, 0), 0.)
         controller.instrument.write.assert_not_called()
 
-    def test_between_one_and_ten_percent_the_range_is_kept(self):
-        """User, 2026-11-16: "when the measured voltage is below 1%, then
-        decrease the range"; 9 % and 2 % stepped it down while the rule
-        was 10 %."""
+    def test_above_ten_percent_the_range_is_kept(self):
+        """User, 2026-12-07: "use 10 % and 3 s for the PPMS tab too" (1 %
+        from 2026-11-16 until then): 11 % and more keep the range."""
         obj = self.make_app()
         controller = Mock(lock=threading.RLock())
         obj.state.ppms_instrument_controllers = {'830_a': controller}
         obj.runner.query_numbers = Mock(return_value=(13,))
         obj.shell._set_connection_indicator = Mock()
         scale = NONLOCAL_SR830_FULL_SCALE_V[13]
-        for fraction in (.09, .02, .011):
+        for fraction in (.5, .2, .11):
             for _ in range(10):
                 self.assertEqual(obj.runner._autorange_sr830('830_a', fraction * scale, 0), 0.)
         controller.instrument.write.assert_not_called()

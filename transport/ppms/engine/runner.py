@@ -72,7 +72,10 @@ from transport.ppms.protocol import (
     ppms_scan_temperature_segments,
 )
 
-PPMS_SR830_DOWNRANGE_FRACTION = LOCKIN_DOWNRANGE_FRACTION
+# The PPMS tab's SR830 steps down under 10 % of the range, at least 3 s after its last change, as the measurement tabs
+# (user, 2026-12-07: "use 10 % and 3 s for the PPMS tab too"; 1 % and no minimum before).
+PPMS_SR830_DOWNRANGE_FRACTION = 0.10
+PPMS_SR830_RANGE_MIN_DELAY_S = 3.0
 # Each field point starts from Persistent since 2026-12-07: the Driven wait allows for the switch heater too.
 PPMS_FIELD_SWITCH_ALLOWANCE_S = 600.0
 PPMS_SR830_DOWNRANGE_READINGS = 3
@@ -117,6 +120,7 @@ class SR830RangeState:
     range_cooldown: int = 0
     overload_floor: int | None = None
     clear_latch_pending: bool = False
+    range_changed_at: float = -math.inf
 
 
 @dataclass(frozen=True)
@@ -580,6 +584,7 @@ class PPMSScanRunner:
                     and old > max(0, floor)
                     and not (status & 8)
                     and magnitude < PPMS_SR830_DOWNRANGE_FRACTION * scales[old]
+                    and time.monotonic() - getattr(state, "range_changed_at", -math.inf) >= PPMS_SR830_RANGE_MIN_DELAY_S
                 ):
                     state.low_range_count += 1
                     if state.low_range_count >= PPMS_SR830_DOWNRANGE_READINGS:
@@ -595,6 +600,7 @@ class PPMSScanRunner:
                         state.range_cooldown = PPMS_SR830_RANGE_COOLDOWN_READINGS
                         state.clear_latch_pending = True
                         action = f"SENS {old}->{requested} (low signal)"
+                        state.range_changed_at = time.monotonic()
                 else:
                     state.low_range_count = 0
             if overloaded:
@@ -621,6 +627,7 @@ class PPMSScanRunner:
                 state.range_cooldown = PPMS_SR830_RANGE_COOLDOWN_READINGS
                 state.overload_floor = max(floor, requested)
                 action = f"SENS {old}->{requested} (overload)"
+                state.range_changed_at = time.monotonic()
             label = ("OVERLOAD; " if overloaded else "") + (
                 f"autorange {action}"
                 if action
@@ -634,7 +641,7 @@ class PPMSScanRunner:
                     lambda: sink.on_sr830_range(key, label, status, action, idx)
                 )
             if action:
-                return self._sr830_settle_s(key, 5.0)
+                return max(self._sr830_settle_s(key, 5.0), PPMS_SR830_RANGE_MIN_DELAY_S if "low signal" in action else 0.0)
             return 0.0
 
     def _configure_zurich_for_scan(self) -> None:
@@ -2449,6 +2456,7 @@ __all__ = [
     "PPMS_SET_UP_ALLOWANCE_S",
     "PPMS_SR830_DEFAULT_TIME_CONSTANT",
     "PPMS_SR830_DOWNRANGE_FRACTION",
+    "PPMS_SR830_RANGE_MIN_DELAY_S",
     "PPMS_SR830_DOWNRANGE_READINGS",
     "PPMS_SR830_RANGE_COOLDOWN_READINGS",
     "PPMS_SR830_RANGE_LIMIT_S",

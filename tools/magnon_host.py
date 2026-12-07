@@ -1535,7 +1535,8 @@ RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_
 RTE_MEASUREMENT_START = {
     "SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}),
     "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="200, 1000", acquire_s={"Angle+Field": "2"}),
-    "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1"),
+    # AHE Field scan from -3 T to +3 T in 1500 Oe (user, 2026-12-07: "default use −3 T to +3 T, step 1500Oe").
+    "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-30000", "30000", "1500")}),
     "SSE": dict(scan="Field", current_ma="1.5", harmonic_a="2"),
     "Switch-OOP": dict(scan="Switch", current_ma="0.5", harmonic_a="1", ranges={"Switch-loop": ("24", "-24", "2")},
                        settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="500",

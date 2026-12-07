@@ -92,6 +92,15 @@ class TabsTests(unittest.TestCase):
         self.assertIs(self.notebook.tabs[0], self.shell.ppms_panel_tab)
         self.assertIs(self.notebook.tabs[8], self.shell.log_tab)
 
+    def test_ahe_field_scan_starts_at_minus_3_t_to_3_t_in_1500_oe(self):
+        # User, 2026-12-07: "the AHE scan in the program, default use −3 T to +3 T, step 1500Oe".
+        self.choose("AHE")
+        self.assertEqual(self.panel.ppms_simple_mode.get(), "Field")
+        self.assertEqual([v.get() for v in self.panel.ppms_simple_range], ["-30000", "30000", "1500"])
+        self.choose("SSE")
+        self.assertEqual((self.panel.ppms_simple_mode.get(), [v.get() for v in self.panel.ppms_simple_range]), ("Field", ["-200", "200", "5"]),
+                         "the other tabs' field sweeps unchanged")
+
     def test_every_measurement_can_be_chosen_in_turn(self):
         for title in ORDER + ORDER[::-1]:
             self.choose(title)

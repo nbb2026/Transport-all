@@ -2310,6 +2310,7 @@ class MagnonPanel(RTEPanel):
             return
         magnet = self.rte_controllers['lakeshore']
         if self.ppms_field_scan_running or self.ppms_environment_busy:
+            self.__dict__['magnon_stop_leaves_field'] = False      # even after Stop: this button asks for 0 Oe
             self.ppms_field_scan_stop_event.set()
             self.rte_stage_stop_event.set()
             magnet.request_stop()
@@ -2362,6 +2363,7 @@ class MagnonPanel(RTEPanel):
                 except Exception:
                     pass
                 self.__dict__[name] = None
+        self.__dict__['magnon_stop_leaves_field'] = False       # closing the window zeroes the field even after Stop
         super().safe_close_ppms()
 
     def post_ui(self, callback):
@@ -2386,6 +2388,7 @@ class MagnonPanel(RTEPanel):
     def start_ppms_field_scan(self):
         if self.rte_closed or self.closing or self.ppms_environment_busy or self.ppms_field_scan_running:
             return
+        self.__dict__['magnon_stop_leaves_field'] = False
         link, title = magnon_link(), f'{self.ppms_page_name} scan'
         if self._magnon_refused(title):
             return
@@ -2431,10 +2434,28 @@ class MagnonPanel(RTEPanel):
         return dict(current_a=target, field_g=float(reading['current_a']), scatter_g=0.0, target_g=target, tolerance_g=self.rte_scan_field_tolerance_g,
                     step=0, g_per_a=None, reached=True, holding=False, next_current_a=None)
 
+    # Stop in SHHV turns off only the 6221: the PPMS field and the rotator stay as they are (user, 2026-12-07: "In the
+    # PPMS-SHHV, when I click stop, only turn off 6221. the angle and the field no need to change pls."). No field
+    # command is sent at the end, so a ramp under way when Stop is pressed still ends at the field it was sent to (in
+    # Driven).  Completed and failed scans, the OFF buttons, PPMS to 0 Oe and the window's close zero the field as before.
+    def stop_ppms_field_scan(self):
+        if self.ppms_field_scan_running and self.__dict__.get('rte_measurement') == 'SHHV':
+            self.__dict__['magnon_stop_leaves_field'] = True
+            super().stop_ppms_field_scan()
+            self.ppms_field_scan_status_var.set('Stopping; completed CSV points kept; 6221 zeroed next; PPMS field and rotator left as they are')
+            return
+        super().stop_ppms_field_scan()
+
     def _rte_zero_outputs_after_scan(self):
         supply, magnet = self._rte_supply(), self.rte_controllers['lakeshore']
+        # The scan's own error (a fault while stopping) is read here; the Stop flag only when the field step is reached,
+        # so "PPMS to 0 Oe" pressed while the 6221 goes off still counts.  Only a Stop (no fault) leaves the field.
+        ending = sys.exc_info()[1]
+        stopped = ending is None or isinstance(ending, (PPMSScanCancelled, LakeShoreRampStopped))
         drove = bool(magnet.driven)
         def field_zero():
+            nonlocal drove
+            drove = drove and not (stopped and self.__dict__.get('magnon_stop_leaves_field'))
             if not supply.connected:
                 return 'not connected'
             if drove:

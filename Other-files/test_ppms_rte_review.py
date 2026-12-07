@@ -15,7 +15,7 @@ from test_ppms_two_panels import ImmediateExecutor, Var
 class RTECurrentScanStartsAtItsLargestCurrent(unittest.TestCase):
     """The real RT-E worker with the real 6221 configure and live updates."""
 
-    def run_scan(self, plan):
+    def run_scan(self, plan, expand=None):
         panel = rte_tests.RTE.make_worker(self)
         # Use the program's own configure (PPMSPanel -> CombinedControlApp)
         # and live-amplitude update instead of the helper's mocks.
@@ -27,8 +27,14 @@ class RTECurrentScanStartsAtItsLargestCurrent(unittest.TestCase):
             '6221': source,
             '830_a': Mock(connected=True, label='SR830 #8', resource_name='GPIB0::8::INSTR')}
         panel._initialize_ppms_6221 = Mock()
-        panel._ppms_write_sr830_checked = Mock()
-        writes, state = [], {'OUTP': 0.}
+        writes, state = [], {'OUTP': 0., **(expand or {})}
+
+        def sr830_write(key, command):
+            writes.append(command)
+            if command.startswith('OEXP '):
+                channel, offset, code = command[5:].split(',')
+                state[f'OEXP? {channel}'] = (float(offset), float(code))
+        panel._ppms_write_sr830_checked = Mock(side_effect=sr830_write)
 
         def write(command):
             writes.append(command)
@@ -41,6 +47,8 @@ class RTECurrentScanStartsAtItsLargestCurrent(unittest.TestCase):
                 state['OUTP'] = 0.
 
         def query(key, command, count):
+            if command.startswith('OEXP?'):
+                return state.setdefault(command, (0., 0.))      # X/Y offset %, expand code (read at every scan start)
             replies = {
                 'SOUR:CURR:RANG?': state.get('SOUR:CURR:RANG'), 'CURR:COMP?': settings['compliance_v'],
                 'SOUR:WAVE:FREQ?': settings['frequency_hz'], 'SOUR:WAVE:AMPL?': state.get('SOUR:WAVE:AMPL'),
@@ -69,6 +77,13 @@ class RTECurrentScanStartsAtItsLargestCurrent(unittest.TestCase):
                          [f'SOUR:WAVE:AMPL {peak(p[2]):.12e}' for p in plan])
         self.assertEqual(len(panel.ppms_field_scan_rows), len(plan))
         panel._stop_ppms_transport_source.assert_not_called()
+
+    def test_the_sr830_x_and_y_expand_is_set_to_x1(self):
+        # User, 2026-12-07: "the lock-in 830, pls set the expand to 1* not 10* and 100* in X and Y in RT program also!"
+        panel, writes = self.run_scan(app.rte_scan_plan('Current', .1, .1, .01), expand={'OEXP? 1': (12.5, 1.), 'OEXP? 2': (0., 2.)})
+        self.assertEqual([w for w in writes if w.startswith('OEXP')], ['OEXP 1,12.50,0', 'OEXP 2,0.00,0'], "offsets kept, expand x1")
+        panel, writes = self.run_scan(app.rte_scan_plan('Current', .1, .1, .01))
+        self.assertEqual([w for w in writes if w.startswith('OEXP')], [], "already x1: nothing sent")
 
     def test_descending_scan_passes_the_range_check(self):
         # Start 0.1 -> End 0.01 mA: the first point is the largest current.

@@ -6833,6 +6833,13 @@ class CombinedControlApp:
                 reference_slope = int(round(self._ppms_query_numbers(key, "RSLP?", 1)[0]))
             if actual_harmonic != harmonic or reference_mode != 0 or reference_slope != PPMS_SR830_REFERENCE_SLOPE:
                 raise RuntimeError(f'SR830 #{address} configuration readback mismatch: HARM={actual_harmonic}, FMOD={reference_mode}, RSLP={reference_slope}')
+            for channel, name in ((1, 'X'), (2, 'Y')):
+                offset, expand = self._ppms_query_numbers(key, f'OEXP? {channel}', 2)
+                if int(round(expand)) != 0:
+                    self._ppms_write_sr830_checked(key, f'OEXP {channel},{offset:.2f},0')
+                    expand = self._ppms_query_numbers(key, f'OEXP? {channel}', 2)[1]
+                    if int(round(expand)) != 0:
+                        raise RuntimeError(f'SR830 #{address} {name} expand readback mismatch: requested x1, read code {int(round(expand))}')
             self._ppms_read_sr830_time_constant_for_scan(key, address)
         for command in ('SOUR:WAVE:ABOR', 'SOUR:WAVE:ARM', 'SOUR:WAVE:INIT'):
             self._ppms_write_6221_checked(command)

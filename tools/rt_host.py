@@ -77,6 +77,17 @@ REPLACE = {
 # (RTE_MEASUREMENTS, RTE_DEFAULT_MEASUREMENT, RTE_SCAN_BOX_FIRST; the values further down replace them),
 # rte_set_measurement, the Scan box before the Settings box, and the measurement in the saved rows and settings.
 SOURCE_REPLACE = (
+    # Every scan sets each SR830's X and Y expand to x1, offsets kept, read back (user, 2026-12-07: "the lock-in 830, pls
+    # set the expand to 1* not 10* and 100* in X and Y in RT program also!").
+    ("            self._ppms_read_sr830_time_constant_for_scan(key, address)\n",
+     "            for channel, name in ((1, 'X'), (2, 'Y')):\n"
+     "                offset, expand = self._ppms_query_numbers(key, f'OEXP? {channel}', 2)\n"
+     "                if int(round(expand)) != 0:\n"
+     "                    self._ppms_write_sr830_checked(key, f'OEXP {channel},{offset:.2f},0')\n"
+     "                    expand = self._ppms_query_numbers(key, f'OEXP? {channel}', 2)[1]\n"
+     "                    if int(round(expand)) != 0:\n"
+     "                        raise RuntimeError(f'SR830 #{address} {name} expand readback mismatch: requested x1, read code {int(round(expand))}')\n"
+     "            self._ppms_read_sr830_time_constant_for_scan(key, address)\n"),
     ("RTE_TAB_TITLE = 'SHHV & Switch'\n",
      (
          "RTE_TAB_TITLE = 'SHHV & Switch'\n"

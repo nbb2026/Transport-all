@@ -4112,11 +4112,14 @@ class PPMSPanelView:
                 present_angle = float(angles[0])
             sweeps = len(sequence) * len(harmonic_passes)
             sweep_moves = sum(moves(a, b) for a, b in zip(angles, angles[1:]))
+            # The sweeps alternate direction field by field; a pass after an odd number of fields starts back at
+            # the first angle.
             return_moves = moves(angles[-1], angles[0])
+            passes = len(harmonic_passes)
             rotator_moves = (
                 moves(present_angle, angles[0])
                 + sweeps * sweep_moves
-                + (sweeps - 1) * return_moves
+                + ((passes - 1) * return_moves if len(sequence) % 2 else 0)
             )
             blocks *= len(sequence)
         estimated_seconds = field_ramp_s + sum(
@@ -4240,8 +4243,8 @@ class PPMSPanelView:
                 "stable reading awaited, then set Persistent and confirmed, then the angles; the first angle after each field change takes "
                 "agreeing windows\n"
                 f"Angles per field: {len(angles)}, {angles[0]:g} to {angles[-1]:g}°{step_text(angles, '°')}; "
-                f"rotator: {sweep_moves} moves of at most 0.9° per sweep and {return_moves} back to "
-                f"{angles[0]:g}° before each later field, {rotator_moves} moves in all (planned at "
+                f"rotator: {sweep_moves} moves of at most 0.9° per sweep, {angles[0]:g} to {angles[-1]:g}° at "
+                f"the first field and back at the next, alternately; {rotator_moves} moves in all (planned at "
                 f"{PPMS_ROTATOR_MOVE_ALLOWANCE_S:g} s each)\n"
                 f"Held as in an Angle scan: {fixed_temp:g} K (T K)\n"
             )

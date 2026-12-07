@@ -339,8 +339,9 @@ class StartTests(unittest.TestCase):
         self.assertIn("At each field: set Driven at 100 Oe/s (about 10 s per step; about 13 s to the first field "
                       "from 1234 Oe; 33 s of ramps in all), its stable reading awaited, then set Persistent and confirmed, then the angles; the first "
                       "angle after each field change takes agreeing windows\n", question)
-        self.assertIn("Angles per field: 3, 0 to 10° (Step 5°); rotator: 12 moves of at most 0.9° per sweep and "
-                      "12 back to 0° before each later field, 89 moves in all (planned at 1 s each)\n", question)
+        # The sweeps alternate, 0 to 10° then 10 to 0° (user, 2026-12-07): no moves back between fields (89 before).
+        self.assertIn("Angles per field: 3, 0 to 10° (Step 5°); rotator: 12 moves of at most 0.9° per sweep, 0 to 10° at "
+                      "the first field and back at the next, alternately; 65 moves in all (planned at 1 s each)\n", question)
         self.assertIn("Held as in an Angle scan: 300 K (T K)\n", question)
         self.assertIn("Measurement points: 9\n", question)
         self.assertIn("the field stays at its setpoint after Stop, and is set to 0 Oe after I off, a field failure "
@@ -361,7 +362,8 @@ class StartTests(unittest.TestCase):
         26 -> 0° (29), 0 -> 5 -> 10° (6 + 6) at each of the 3 fields, and
         10 -> 0° (12) before the 2 later fields."""
         _page, _question, _sequence, _settings, estimate = launcher(self)
-        self.assertAlmostEqual(estimate, 9 * 2 + 6 * 9 + 12 * 9 + 32.34 + 89 * PPMS_ROTATOR_MOVE_ALLOWANCE_S)
+        # 65 rotator moves: the sweeps alternate, none back between fields (89 before 2026-12-07).
+        self.assertAlmostEqual(estimate, 9 * 2 + 6 * 9 + 12 * 9 + 32.34 + 65 * PPMS_ROTATOR_MOVE_ALLOWANCE_S)
         self.assertEqual(PPMS_ROTATOR_MOVE_ALLOWANCE_S, 1.0)
 
     def test_the_limits(self):
@@ -415,10 +417,10 @@ class SequenceTests(unittest.TestCase):
         self.assertLess(persistent_1, reads[0], "Persistent asked before the first angle is read")
         self.assertTrue(any(first < i < log.index(("motor", 26.9)) for i in reads),
                         "26° read before the move to 27°")
-        # Field 2 only after field 1's whole sweep; then back to 26° first.
+        # Field 2 only after field 1's whole sweep; then swept back, 27° to 26°, as Transport_RT (user, 2026-12-07).
         self.assertTrue(all(i < second for i in reads[:len(reads) // 2]))
         moves_2 = [entry for entry in log[second:] if entry[0] == "motor"]
-        self.assertEqual(moves_2, [("motor", 26.1), ("motor", 26.0), ("motor", 26.9), ("motor", 27.0)])
+        self.assertEqual(moves_2, [("motor", 26.1), ("motor", 26.0)])
         self.assertLess(second, log.index(("motor", 26.1), second))
         self.assertTrue(all(entry[0] != "6221" or entry[1] != "SOUR:WAVE:INIT" for entry in log[first:]),
                         "the source keeps running between fields and angles")
@@ -430,12 +432,12 @@ class SequenceTests(unittest.TestCase):
         page = AngleFieldPage(self).start()
         rows = page.rows()
         self.assertEqual([(float(r["target_field_oe"]), float(r["target_angle_deg"])) for r in rows],
-                         [(100.0, 26.0), (100.0, 27.0), (200.0, 26.0), (200.0, 27.0)])
+                         [(100.0, 26.0), (100.0, 27.0), (200.0, 27.0), (200.0, 26.0)])
         self.assertEqual([float(r["measured_field_oe"]) for r in rows], [100.0, 100.0, 200.0, 200.0])
-        self.assertEqual([float(r["measured_angle_deg"]) for r in rows], [26.0, 27.0, 26.0, 27.0])
+        self.assertEqual([float(r["measured_angle_deg"]) for r in rows], [26.0, 27.0, 27.0, 26.0])
         self.assertEqual([r["first_point_windows"] for r in rows], ["2", "1", "2", "1"],
                          "the first angle after each field change takes the agreeing windows")
-        self.assertEqual([r["angle_index"] for r in rows], ["1", "2", "1", "2"])
+        self.assertEqual([r["angle_index"] for r in rows], ["1", "2", "2", "1"], "each angle keeps its index")
         self.assertEqual([r["outer_field_index"] for r in rows], ["1", "1", "2", "2"])
         self.assertEqual([r["temperature_k"] for r in rows], ["300.0"] * 4)
         header = page.header()
@@ -471,7 +473,7 @@ class SequenceTests(unittest.TestCase):
         saved = [e for e in events if e["event"] == "point_saved"]
         self.assertEqual([(e["x_column"], e["x"], e["target_field_oe"]) for e in saved],
                          [("measured_angle_deg", 26.0, 100.0), ("measured_angle_deg", 27.0, 100.0),
-                          ("measured_angle_deg", 26.0, 200.0), ("measured_angle_deg", 27.0, 200.0)])
+                          ("measured_angle_deg", 27.0, 200.0), ("measured_angle_deg", 26.0, 200.0)])
         self.assertEqual(events[0]["settings"]["mode"], "Angle+Field")
         self.assertTrue(events[0]["settings"]["field"]["commanded"])
         self.assertEqual(events[-1]["outcome"], "completed")

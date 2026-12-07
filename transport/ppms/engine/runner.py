@@ -1982,7 +1982,9 @@ class PPMSScanRunner:
                 fields = tuple(enumerate(settings.get("outer_fields", ()), 1))
                 for fi, field in fields:
                     set_outer_field(fi, len(fields), field)
-                    for ai, angle in angles:
+                    # Every second field sweeps the angles back (0 to 360, then 360 to 0 at the next field), as
+                    # Transport_RT (user, 2026-12-07); each row keeps its angle's index.
+                    for ai, angle in angles if fi % 2 else angles[::-1]:
                         yield ai, angle, temperatures, (fi, field)
             else:
                 for ai, angle in angles:

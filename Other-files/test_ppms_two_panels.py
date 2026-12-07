@@ -1,3 +1,4 @@
+import inspect
 """PPMS panel isolation and Zurich lifecycle without Tk or physical devices."""
 import threading
 import textwrap
@@ -13,6 +14,7 @@ import transport.ppms.state as state_mod
 import transport.ppms.ui.panel as panel_mod
 from transport.ppms.app_shell import AppShell
 from transport.ppms.controllers.environment import PPMS_DEFAULT_HOST
+import transport.ppms.controllers.environment as environment_mod
 from transport.ppms.controllers.zurich import NONLOCAL_SAMPLE_HZ, ZurichMFLIController
 from transport.ppms.engine.planning import PPMS_SR830_LABELS, validate_ppms_transport_scan_settings
 from transport.ppms.engine.errors import PPMSScanCancelled
@@ -480,6 +482,26 @@ class TwoPanelTests(unittest.TestCase):
             panel = PPMSPanelView(shell, Mock(), state)
         panel.post_ui = lambda callback: callback()
         return shell, panel, controller
+
+    def test_the_ppms_ip_is_typed_each_time(self):
+        """User, 2026-12-07: "delete the list, show 192.168.137.XX, let them input every time due to that it's changed every time"."""
+        self.assertEqual(PPMS_DEFAULT_HOST, "192.168.137.XX")
+        self.assertFalse(hasattr(environment_mod, "PPMS_HOST_CHOICES"))
+        source = inspect.getsource(panel_mod.PPMSPanelView)
+        self.assertIn("self.ppms_host_entry = ttk.Entry(", source)
+        _, panel, _ = self.make_panel()
+        panel.ppms_backend_var = Mock(get=lambda: "QDInstrument remote")
+        panel.ppms_port_var = Mock(get=lambda: 11000)
+        panel.state.ppms_executor = Mock()
+        panel.state.environment_busy = False
+        for typed in ("192.168.137.XX", " 192.168.137.xx "):
+            panel.ppms_host_var = Mock(get=lambda typed=typed: typed)
+            with patch.object(panel_mod.messagebox, "showerror") as showerror:
+                panel.connect_ppms_environment()
+            showerror.assert_called_once()
+            self.assertIn("Type the PPMS IP first: replace XX", showerror.call_args.args[1])
+            panel.state.ppms_executor.submit.assert_not_called()
+            self.assertFalse(panel.state.environment_busy)
 
     def test_state_is_independent_and_default_device(self):
         shell, panel, controller = self.make_panel()

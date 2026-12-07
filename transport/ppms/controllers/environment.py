@@ -15,8 +15,9 @@ from transport.ppms.protocol import (
     normalize_ppms_temperature_command,
 )
 
-PPMS_DEFAULT_HOST = "192.168.137.5"
-PPMS_HOST_CHOICES = ("192.168.137.5", "192.168.137.163")
+# The PPMS computer's last number changes each time: the box opens with XX to be typed over, and no list
+# (user, 2026-12-07: "delete the list, show 192.168.137.XX, let them input every time due to that it's changed every time").
+PPMS_DEFAULT_HOST = "192.168.137.XX"
 PPMS_QDINSTRUMENT_BACKEND = "QDInstrument remote"
 PPMS_MULTIPYVU_BACKEND = "MultiPyVu"
 PPMS_DEFAULT_BACKEND = PPMS_QDINSTRUMENT_BACKEND
@@ -109,7 +110,6 @@ __all__ = [
     "PPMS_DEFAULT_BACKEND",
     "PPMS_DEFAULT_HOST",
     "PPMS_DEFAULT_PORT",
-    "PPMS_HOST_CHOICES",
     "PPMS_MULTIPYVU_BACKEND",
     "PPMS_MULTIPYVU_DEFAULT_PORT",
     "PPMS_QDINSTRUMENT_BACKEND",

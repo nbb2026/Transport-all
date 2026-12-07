@@ -18,7 +18,6 @@ from transport.ppms.controllers.environment import (
     PPMS_DEFAULT_BACKEND,
     PPMS_DEFAULT_HOST,
     PPMS_DEFAULT_PORT,
-    PPMS_HOST_CHOICES,
     PPMS_MULTIPYVU_BACKEND,
     PPMS_MULTIPYVU_DEFAULT_PORT,
     PPMS_QDINSTRUMENT_BACKEND,
@@ -369,10 +368,9 @@ class PPMSPanelView:
         )
         self.ppms_host_label = ttk.Label(environment, text="PPMS IP:")
         self.ppms_host_label.grid(row=0, column=2, sticky="w")
-        self.ppms_host_entry = ttk.Combobox(
+        self.ppms_host_entry = ttk.Entry(
             environment,
             textvariable=self.ppms_host_var,
-            values=PPMS_HOST_CHOICES,
             width=16,
         )
         self.ppms_host_entry.grid(row=0, column=3, padx=(0, 8), sticky="w")
@@ -2639,6 +2637,8 @@ class PPMSPanelView:
             backend = self.ppms_backend_var.get()
             host = self.ppms_host_var.get().strip()
             port = int(self.ppms_port_var.get())
+            if "X" in host.upper():
+                raise ValueError(f"Type the PPMS IP first: replace XX in {host} with the PPMS computer's number (it changes each time).")
             PPMSMultiVuReadbackController.validate_endpoint(host, port)
         except (ValueError, tk.TclError) as error:
             messagebox.showerror("PPMS connection", str(error), parent=self.root)

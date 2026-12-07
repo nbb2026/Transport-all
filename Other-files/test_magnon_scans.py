@@ -594,6 +594,16 @@ class LeftoverStateTests(Scans):
         h.showerror.assert_not_called()
         self.assertEqual(h.rotator.moves, [(0.9, 14, 2.0), (1.8, 14, 2.0), (2.0, 14, 2.0)])
 
+    def test_the_speed_typed_beside_the_stage_buttons_is_sent_in_phe_and_shhv(self):
+        """User, 2026-12-07: "add the speed setting of rotator here, apply the value when do PHE, SHHV angle scan"."""
+        for measurement in ("PHE", "SHHV"):
+            with self.subTest(measurement=measurement):
+                h = self.make(measurement=measurement, mode="Angle+Field", outer="100", span=("0", "2", "2"))
+                h.tab.ppms_motor_speed_var.set("6")      # the box beside the stage buttons is this variable (test_magnon_tabs)
+                self.start(h)
+                h.showerror.assert_not_called()
+                self.assertEqual(h.rotator.moves, [(0.9, 6, 2.0), (1.8, 6, 2.0), (2.0, 6, 2.0)])
+
     def test_a_second_scan_after_a_stopped_one(self):
         h = self.make(measurement="SSE", mode="Field", span=("-100", "100", "100"))
         panel = h.panel

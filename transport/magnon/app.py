@@ -6260,6 +6260,7 @@ class RTEPanel(PPMSPanel):
             self.rte_geometry_buttons[tag] = button
         geometry.grid_remove()
         self.rte_geometry_frame = geometry
+        getattr(self, '_magnon_rotator_speed_box', lambda slot: None)(slot)
         for widget in (stage_entry, move, self.rte_stage_home_button, zero):
             self.rte_edit_widgets.append((widget, 'normal'))
         self.rte_stage_live = tk.StringVar(value='Stage: not connected')
@@ -9901,6 +9902,22 @@ class MagnonPanel(RTEPanel):
     def ppms_field_scan_running(self, value):
         self.__dict__['ppms_field_scan_running'] = value
         self._magnon_claim()
+
+    def _magnon_rotator_speed_box(self, slot):
+        # The rotator's speed beside the stage buttons of every tab (user, 2026-12-07: "add the speed setting of rotator
+        # here, apply the value when do PHE, SHHV angle scan"): the PPMS tab's own "Decel 0–14" box under another name
+        # (one value, MultiVu's MOVE slow-down code, 0 fastest, 14 slowest), read when a scan or a move here starts.
+        speed = getattr(self._magnon_connection_panel(), 'ppms_motor_speed_var', None)
+        if speed is None:
+            return
+        box = ttk.Frame(slot)
+        box.grid(row=0, column=1, sticky='w', padx=(6, 0))
+        ttk.Label(box, text='Speed').grid(row=0, column=0, padx=(0, 3))
+        entry = ttk.Entry(box, textvariable=speed, width=4)
+        entry.grid(row=0, column=1)
+        ttk.Label(box, text='(0 fast, 14 slow)').grid(row=0, column=2, padx=(3, 0))
+        self.magnon_rotator_speed_entry = entry
+        self.rte_edit_widgets.append((entry, 'normal'))
 
     def _magnon_claim(self):
         if MAGNON_LINK is None:

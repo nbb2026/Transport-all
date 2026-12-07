@@ -555,6 +555,15 @@ class SharedPanelTests(unittest.TestCase):
             self.panel._rte_show_matrix_rows(False)
             self.assertFalse(cell.grid_removed, name)
 
+    def test_the_rotator_speed_box_beside_the_stage_buttons(self):
+        # User, 2026-12-07: "add the speed setting of rotator here, apply the value when do PHE, SHHV angle scan".
+        entry = self.panel.magnon_rotator_speed_entry
+        self.assertIs(entry.options["textvariable"], self.shell.ppms_panel.ppms_motor_speed_var, "one value with the PPMS tab's Decel box")
+        self.assertIn((entry, "normal"), self.panel.rte_edit_widgets, "locked while a scan runs")
+        self.assertIs(entry.parent.parent, self.panel.rte_stage_slot, "beside Go to 0°")
+        texts = [w.options.get("text") for w in self.made if w.parent is entry.parent]
+        self.assertEqual(texts, ["Speed", None, "(0 fast, 14 slow)"])
+
     def test_the_zurich_is_the_connection_panels(self):
         ppms = self.shell.ppms_panel
         self.assertIs(self.panel.zurich_controller, self.zurich)

@@ -74,7 +74,7 @@ Scan box (user, 2026-11-27; SSE since 2026-12-02; in this order since 2026-12-02
 | Tab | Scans |
 |---|---|
 | **PHE** | Angle+Field, Angle+Current |
-| **SHHV** | Angle+Field, Angle+W-Field, Single-Angle, Angle+Current |
+| **SHHV** | Angle+Field, Single-Angle, Angle+Current |
 | **SSE** | Field, Field+Angle, Field+Current |
 | **Switch-IP** | Switch, Switch-loop, Switch2 |
 | **NLH** | Current |
@@ -193,7 +193,7 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
     run's settings list the states under `pulse.states`.
   - In a wide Scan box the table stands beside the scan's rows; in a narrow
     one it is in the first row, beside the scan list.
-- **SHHV** opens on Angle+Field 0 to -360 in 5, Loops 1, and every SHHV scan (Angle+Field, Angle+W-Field,
+- **SHHV** opens on Angle+Field 0 to -360 in 5, Loops 1, and every SHHV scan (Angle+Field,
   Single-Angle, Angle+Current) starts with **Settle s 1, Acquire s 3** (user's figure, 2026-12-04: "use settle 1s acquire 3s
   for all SHHV scan's default settings pls."; 0.5 and 2 from 2026-12-03, Angle+Current had 0.5 and 5).
 - **PHE**'s Outer field G list opens as `200, 1000` (user's figure, 2026-12-04: "PHE default use this
@@ -255,11 +255,10 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   should be right."): during the first point of a pass or outer step every reading is a check, and under
   10 % the SR830 steps down at once, waits 5 time constants and at least 3 s, and is read again, until the
   reading is in range. The later points keep the rule above (three low points in a row).
-- **Angle+W-Field** (SHHV tab; 2026-12-04, user: "add this the a new Angle+W-Field scan mode in SHHV pls"):
-  Angle+Field in everything (typed fields outside, each reached as Set field reaches it, alternating angle
-  sweeps, the same columns) with its own "Outer field G" list, which opens as 200, 300, 400, 500, 600, 700,
-  800, 900, 1000, 1200, 1400, 1600, 1800, 2000, 2400, 2800, 3200, 4000, 4500, 5000, 5500, 6000 (22 fields).
-  Rows say `scan_mode` "Angle+W-Field". Angle+Field keeps its own list.
+- **Angle+W-Field** (SHHV tab, 2026-12-04 to 2026-12-07) is deleted (user, 2026-12-07: "delete the Wfield scan
+  mode. only use this for Angle+Field scan pls."); older SHHV files may say `scan_mode` "Angle+W-Field".
+  SHHV's and Auto-SHHV's **Angle+Field** "Outer field G" list opens as 7000, 5900, 5000, 4100, 3400, 2800,
+  2200, 1700, 1200 (user, same day); PHE's opens as 1000.
 - **Single-Angle** (SHHV tab; 2026-12-04, user: "add a single angle scan in SHHV, the field is only 200 Oe
   default."): the same angle scan with its own "Outer field G" box, which opens as the one field 200 G (a
   typed list still works). The sweep starts at whichever end is nearer to the stage. Rows say `scan_mode`

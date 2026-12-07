@@ -155,19 +155,22 @@ class AngleScans(Scans):
         self.start(h)
         h.showerror.assert_not_called()
         self.assertEqual(self.field_commands(h), points(150, rate=75.0) + [ZERO_COMMAND], "the field is set once and held")
-        self.assertEqual(self.moves(h), [0.0, 10.0, 0.0, 10.0])
+        # User, 2026-12-07: "also angle + current use this mode in PPMS and RT": each next current's sweep runs the other way.
+        self.assertIn("each next current's sweep runs the other way, so the stage is not turned back between currents.", h.askyesno.call_args.args[1])
+        self.assertEqual(self.moves(h), [0.0, 10.0, 10.0, 0.0])
         self.assertEqual(sequence(h), [
             ("6221", "on", 0.5), field(150, 75.0),
             ("stage", "move", 0.0), ("stage", "at", 0.0), ("lockins", "first"), ("stage", "move", 10.0), ("stage", "at", 10.01), ("lockins", "read"),
             ("6221", "current", 1.0),
-            ("stage", "move", 0.0), ("stage", "at", 0.01), ("lockins", "first"), ("stage", "move", 10.0), ("stage", "at", 10.01), ("lockins", "read"),
+            ("stage", "move", 10.0), ("stage", "at", 10.01), ("lockins", "first"), ("stage", "move", 0.0), ("stage", "at", 0.01), ("lockins", "read"),
             *OFF, ZERO])
         rows = self.rows(h)
         self.assertEqual([(r["scan_mode"], r["outer_current_index"], r["6221_current_rms_ma"], r["stage_target_deg"], r["stage_angle_deg"], r["measured_field_g"]) for r in rows],
                          [("Angle+Current", "1", "0.5", "0.0", "0.0", "150.5"), ("Angle+Current", "1", "0.5", "10.0", "10.01", "150.5"),
-                          ("Angle+Current", "2", "1.0", "0.0", "0.01", "150.5"), ("Angle+Current", "2", "1.0", "10.0", "10.01", "150.5")])
+                          ("Angle+Current", "2", "1.0", "10.0", "10.01", "150.5"), ("Angle+Current", "2", "1.0", "0.0", "0.01", "150.5")])
         self.assertNotIn("outer_target_field_g", rows[0])
-        self.assert_field_zeroed_at_the_end(h, "Completed; PPMS and 6221 zeroed; stage at +10.010°")
+        self.assertEqual(len([e for e in self.events(h) if e["event"] == "angle_sweep_order"]), 1)
+        self.assert_field_zeroed_at_the_end(h, "Completed; PPMS and 6221 zeroed; stage at +0.010°")
 
     def test_an_angle_scan_in_the_phe_tab(self):
         h = self.make(measurement="PHE", mode="Angle+Field", outer="-250", span=("10", "0", "10"))

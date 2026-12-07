@@ -712,6 +712,7 @@ FIELD_CURRENT_SCAN_MODE = 'Field+Current'
 RTE_SCAN_MODES = ('Field', 'Current', 'Angle+Field', 'Angle+W-Field', 'Single-Angle', 'Angle+Current', FIELD_ANGLE_SCAN_MODE, FIELD_CURRENT_SCAN_MODE, 'Switch', 'Switch-loop', 'Switch2')
 RTE_ANGLE_FIELD_MODES = ('Angle+Field', 'Angle+W-Field', 'Single-Angle')
 RTE_ANGLE_MODES = ('Angle', *RTE_ANGLE_FIELD_MODES, 'Angle+Current')
+RTE_ALTERNATING_MODES = (*RTE_ANGLE_FIELD_MODES, 'Angle+Current')
 RTE_STAGE_MODES = (*RTE_ANGLE_MODES, FIELD_ANGLE_SCAN_MODE)
 RTE_FIELD_SWEEP_MODES = ('Field', FIELD_ANGLE_SCAN_MODE, FIELD_CURRENT_SCAN_MODE)
 RTE_CURRENT_OUTER_MODES = ('Angle+Current', FIELD_CURRENT_SCAN_MODE)
@@ -7946,7 +7947,7 @@ class RTEPanel(PPMSPanel):
         if outer and angle:
             angles = [target for _loop, _point, target in plan] * (len(outer) * len(passes))
             turning = sum(abs(b - a) for a, b in zip(angles, angles[1:]))
-            if mode in RTE_ANGLE_FIELD_MODES:
+            if mode in RTE_ALTERNATING_MODES:
                 turning = sum(abs(b[2] - a[2]) for a, b in zip(plan, plan[1:])) * len(outer) * len(passes)
             steps_s = len(outer) * STFMR_FIELD_SETTLE_REQUIRED_SAMPLES * RTE_FIELD_SETTLE_POLL_S if mode in RTE_FIELD_OUTER_MODES else (len(outer) - 1) * duration
             least_s += turning / NEWMARK_SPEED_DEG_S + len(passes) * steps_s
@@ -8599,10 +8600,10 @@ class RTEPanel(PPMSPanel):
         passes_text = f' Each of the {len(passes)} harmonic passes runs the whole {unit} x angle scan.' if len(passes) > 1 else ''
         return (f'{mode} scan.\n\n{outer_text}\n\n'
                 f'Angles of each {unit}, the INNER loop: from {first:g}° to {last:g}° (step '
-                f'{abs(float(self.ppms_simple_range[2].get())):g}°{trip}): {len(plan)} angles. ' + (f'The first field\'s sweep starts at whichever of {first:g}° and {plan[-1][2]:g}° is nearer to where the stage is, and each next field\'s sweep runs the other way, so the stage is not turned back between fields.\n\n' if mode in RTE_ANGLE_FIELD_MODES and plan[-1][2] != first else f'The stage goes back '
+                f'{abs(float(self.ppms_simple_range[2].get())):g}°{trip}): {len(plan)} angles. ' + (f'The first {unit}\'s sweep starts at whichever of {first:g}° and {plan[-1][2]:g}° is nearer to where the stage is, and each next {unit}\'s sweep runs the other way, so the stage is not turned back between {unit}s.\n\n' if mode in RTE_ALTERNATING_MODES and plan[-1][2] != first else f'The stage goes back '
                 f'to {first:g}° as the first move of each {unit}\'s sweep, after the {unit} has changed.\n\n') + (
                 f'{len(outer)} {unit} steps x {len(plan)} angles x {len(passes)} harmonic pass(es) = '
-                f'{len(plan) * steps} points.{passes_text} {moves} stage moves' + ('' if mode in RTE_ANGLE_FIELD_MODES and plan[-1][2] != first else f' ({steps - 1} of them back to {first:g}°)') + (
+                f'{len(plan) * steps} points.{passes_text} {moves} stage moves' + ('' if mode in RTE_ALTERNATING_MODES and plan[-1][2] != first else f' ({steps - 1} of them back to {first:g}°)') + (
                 f', {turning:g}° of turning in all.\n\n'
                 f'Each angle waits {settle_text} before it is read; the scan takes at least {least_text} (the '
                 f'turning counted, the move to the first angle not).{ramp_text}\n\n'
@@ -8822,7 +8823,7 @@ class RTEPanel(PPMSPanel):
             stage_fixed = {} if angle or field_angle or (pulse and pulse.get('states') and pulse['states'][0]['angle_deg'] is not None) else self._rte_scan_stage_columns(mode)
             matrix_columns = self._rte_scan_matrix_columns(mode)
             steps = tuple(enumerate(outer, 1)) if outer else ((None, None),)
-            points = self._rte_alternating_angle_points(mode, steps, plan) if mode in RTE_ANGLE_FIELD_MODES and outer else [(step_index, step_value, loop, point, target) for step_index, step_value in steps for loop, point, target in plan]
+            points = self._rte_alternating_angle_points(mode, steps, plan) if mode in RTE_ALTERNATING_MODES and outer else [(step_index, step_value, loop, point, target) for step_index, step_value in steps for loop, point, target in plan]
             for index, (step_index, step_value, loop, point, target) in enumerate(points, 1):
                 self._rte_wait(0)
                 progress = index + settings.get('progress_offset', 0)

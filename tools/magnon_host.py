@@ -997,9 +997,9 @@ SOURCE_REPLACE = (
     # field's sweep runs the other way, so the stage is never turned back between fields.  A sweep that ends where it
     # starts (Round trip) is never reversed.  With Loops above 1 the whole of a field's angles is reversed.  The
     # "point" and "loop" of a row count in the order measured.  A stage that cannot be read: first sweep from Start.
-    # Angle+Current keeps going back to Start (not asked).
+    # Angle+Current alternates the same way per current since 2026-12-07 (user: "also angle + current use this mode in PPMS and RT").
     ("            points = [(step_index, step_value, loop, point, target) for step_index, step_value in steps for loop, point, target in plan]\n",
-     "            points = self._rte_alternating_angle_points(mode, steps, plan) if mode in RTE_ANGLE_FIELD_MODES and outer else [(step_index, step_value, loop, point, target) for step_index, step_value in steps for loop, point, target in plan]\n"),
+     "            points = self._rte_alternating_angle_points(mode, steps, plan) if mode in RTE_ALTERNATING_MODES and outer else [(step_index, step_value, loop, point, target) for step_index, step_value in steps for loop, point, target in plan]\n"),
     ('    def _rte_scan_move_stage(self, target):\n',
      "    def _rte_alternating_angle_points(self, mode, steps, plan):\n"
      "        first, last = plan[0][2], plan[-1][2]\n"
@@ -1018,13 +1018,13 @@ SOURCE_REPLACE = (
      "    def _rte_scan_move_stage(self, target):\n"),
     ("            turning = sum(abs(b - a) for a, b in zip(angles, angles[1:]))\n            steps_s = len(outer)",
      "            turning = sum(abs(b - a) for a, b in zip(angles, angles[1:]))\n"
-     "            if mode in RTE_ANGLE_FIELD_MODES:\n"
+     "            if mode in RTE_ALTERNATING_MODES:\n"
      "                turning = sum(abs(b[2] - a[2]) for a, b in zip(plan, plan[1:])) * len(outer) * len(passes)\n"
      "            steps_s = len(outer)"),
     ("{len(plan)} angles. The stage goes back '\n                f'to {first:g}° as the first move of each {unit}\\'s sweep, after the {unit} has changed.\\n\\n'\n",
-     "{len(plan)} angles. ' + (f'The first field\\'s sweep starts at whichever of {first:g}° and {plan[-1][2]:g}° is nearer to where the stage is, and each next field\\'s sweep runs the other way, so the stage is not turned back between fields.\\n\\n' if mode in RTE_ANGLE_FIELD_MODES and plan[-1][2] != first else f'The stage goes back '\n                f'to {first:g}° as the first move of each {unit}\\'s sweep, after the {unit} has changed.\\n\\n') + (\n"),
+     "{len(plan)} angles. ' + (f'The first {unit}\\'s sweep starts at whichever of {first:g}° and {plan[-1][2]:g}° is nearer to where the stage is, and each next {unit}\\'s sweep runs the other way, so the stage is not turned back between {unit}s.\\n\\n' if mode in RTE_ALTERNATING_MODES and plan[-1][2] != first else f'The stage goes back '\n                f'to {first:g}° as the first move of each {unit}\\'s sweep, after the {unit} has changed.\\n\\n') + (\n"),
     ("{moves} stage moves ({steps - 1} of them back to '\n                f'{first:g}°), {turning:g}° of turning in all.\\n\\n'\n",
-     "{moves} stage moves' + ('' if mode in RTE_ANGLE_FIELD_MODES and plan[-1][2] != first else f' ({steps - 1} of them back to {first:g}°)') + (\n                f', {turning:g}° of turning in all.\\n\\n'\n"),
+     "{moves} stage moves' + ('' if mode in RTE_ALTERNATING_MODES and plan[-1][2] != first else f' ({steps - 1} of them back to {first:g}°)') + (\n                f', {turning:g}° of turning in all.\\n\\n'\n"),
     ("                f'within ±{NEWMARK_CABLE_LIMIT_DEG:g}° of it). Can the wires follow?\\n\\nStart the scan?')\n    def _rte_run_settings(",
      "                f'within ±{NEWMARK_CABLE_LIMIT_DEG:g}° of it). Can the wires follow?\\n\\nStart the scan?')))\n    def _rte_run_settings("),
     # Angle+W-Field (user, 2026-12-04: "200, 300, 400, 500, 600, 700, 800, 900, 1000, 1200, 1400, 1600, 1800, 2000,
@@ -1037,7 +1037,9 @@ SOURCE_REPLACE = (
     # In this program the W-Field list starts at 5000 to 60000 Oe in 5000 (user, 2026-12-07: "the SHHV angle+W-Field use
     # 5000, 10000, 15000, 20000, 25000, 30000, 35000, 40000, 45000, 50000, 55000, 60000 Oe").
     ("RTE_ANGLE_MODES = ('Angle', 'Angle+Field', 'Angle+Current')\n",
-     "RTE_ANGLE_FIELD_MODES = ('Angle+Field', 'Angle+W-Field', 'Single-Angle')\nRTE_ANGLE_MODES = ('Angle', *RTE_ANGLE_FIELD_MODES, 'Angle+Current')\n"),
+     "RTE_ANGLE_FIELD_MODES = ('Angle+Field', 'Angle+W-Field', 'Single-Angle')\nRTE_ANGLE_MODES = ('Angle', *RTE_ANGLE_FIELD_MODES, 'Angle+Current')\n"
+     # Angle+Current sweeps alternate direction per current too (user, 2026-12-07: "also angle + current use this mode in PPMS and RT").
+     "RTE_ALTERNATING_MODES = (*RTE_ANGLE_FIELD_MODES, 'Angle+Current')\n"),
     ("RTE_SCAN_MODES = ('Field', 'Current', 'Angle+Field', 'Angle+Current',", "RTE_SCAN_MODES = ('Field', 'Current', 'Angle+Field', 'Angle+W-Field', 'Single-Angle', 'Angle+Current',"),
     ("RTE_FIELD_OUTER_MODES = ('Angle+Field', *SWITCH_MODES)\nRTE_FIELD_LIST_MODES = ('Angle+Field', *SWITCH_MODES)\n",
      "RTE_FIELD_OUTER_MODES = ('Angle+Field', 'Angle+W-Field', 'Single-Angle', *SWITCH_MODES)\nRTE_FIELD_LIST_MODES = ('Angle+Field', 'Angle+W-Field', 'Single-Angle', *SWITCH_MODES)\n"),

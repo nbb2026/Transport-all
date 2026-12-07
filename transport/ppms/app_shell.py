@@ -383,7 +383,8 @@ class AppShell:
                 pass
 
     def build_ui(self) -> None:
-        notebook_row = 1 if self.preview_config is not None else 0
+        connection_row = 1 if self.preview_config is not None else 0
+        notebook_row = connection_row + 1
         self.root.rowconfigure(notebook_row, weight=1)
         self.root.columnconfigure(0, weight=1)
         self._configure_ui_styles()
@@ -417,6 +418,12 @@ class AppShell:
             )
             self._preview_mock_button.pack(side="right", padx=(4, 0))
         notebook_pad = self._ui_px(3, 2)
+        # One connection panel above every tab (user, 2026-12-07: "all module use the same connection panel pls").
+        self.connection_area = ttk.Frame(
+            self.root, padding=(notebook_pad + 2, notebook_pad, notebook_pad + 2, 0)
+        )
+        self.connection_area.grid(row=connection_row, column=0, sticky="ew")
+        self.connection_area.columnconfigure(0, weight=1)
         self.notebook = ttk.Notebook(
             self.root, padding=(notebook_pad, notebook_pad, notebook_pad, 0)
         )

@@ -309,10 +309,11 @@ class PPMSPanelView:
         self.ppms_device_connect_buttons: dict[str, ttk.Button] = {}
         self.ppms_device_disconnect_buttons: dict[str, ttk.Button] = {}
         self.ppms_device_resource_widgets: dict[str, tk.Widget] = {}
+        # Start-up Measure ticks: SR830-1 only (user, 2026-12-07, with a figure of them).
         self.ppms_lockin_selection = {
-            key: tk.BooleanVar(value=True) for key in PPMS_SR830_KEYS
+            key: tk.BooleanVar(value=key == "830_a") for key in PPMS_SR830_KEYS
         }
-        self.ppms_lockin_selection["zurich"] = tk.BooleanVar(value=True)
+        self.ppms_lockin_selection["zurich"] = tk.BooleanVar(value=False)
         self.zurich_resource = tk.StringVar(value=zurich_mfli_label("MF-DEV4414"))
         self.zurich_reference = tk.StringVar(value="Trigger In 1")
         self.zurich_harmonic = tk.StringVar(value="1+2+3")
@@ -334,9 +335,18 @@ class PPMSPanelView:
         content.grid(row=0, column=0, sticky="ew")
         content.columnconfigure(0, weight=2)
         content.columnconfigure(1, weight=1)
+        # The PPMS row, the instruments and the live readings sit above all tabs when the window has a place for them.
+        area = getattr(self.shell, "connection_area", None)
+        shared = content
+        if isinstance(area, tk.Widget):
+            shared = ttk.Frame(area)
+            shared.grid(row=0, column=0, sticky="ew")
+            shared.columnconfigure(0, weight=2)
+            shared.columnconfigure(1, weight=1)
+        self.ppms_connection_frame = shared
 
         environment = ttk.LabelFrame(
-            content, text="PPMS MultiVu / EverCool II", padding=2
+            shared, text="PPMS MultiVu / EverCool II", padding=2
         )
         environment.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 2))
         environment.columnconfigure(10, weight=1)
@@ -409,7 +419,7 @@ class PPMSPanelView:
         status.grid(row=0, column=10, sticky="ew")
         show_trimmed(status, self.ppms_connection_shown_var)
 
-        metrics_outer = ttk.LabelFrame(content, text="Live readings", padding=3)
+        metrics_outer = ttk.LabelFrame(shared, text="Live readings", padding=3)
         self.ppms_metrics_frame = metrics_outer
         metrics_outer.grid_propagate(False)
         metrics_outer.grid(row=1, column=1, sticky="nsew", padx=(6, 0), pady=(0, 2))
@@ -577,7 +587,11 @@ class PPMSPanelView:
         self._on_ppms_backend_changed()
 
         instruments = ttk.LabelFrame(
-            content, text="PPMS external instruments (independent connections)", padding=8
+            shared,
+            text="External instruments (one connection for all tabs)"
+            if shared is not content
+            else "PPMS external instruments (independent connections)",
+            padding=8,
         )
         instruments.grid(row=1, column=0, sticky="ew", pady=(0, 2))
 
@@ -655,8 +669,8 @@ class PPMSPanelView:
                 shown_var,
             )
 
+        # The Macro / SR830 TC row is not shown (user, 2026-12-07: "delete the row in figure"); SR830s keep the 1 s TC.
         macro_row = ttk.Frame(instruments)
-        macro_row.grid(row=2, column=0, columnspan=2, sticky="e")
         self.ppms_macro_row = macro_row
         ttk.Button(macro_row, text="Macro", command=self.open_ppms_macro).grid(
             row=0, column=0
@@ -1042,9 +1056,6 @@ class PPMSPanelView:
         scan.columnconfigure(8, weight=1)
 
         instruments.configure(padding=3)
-        self.ppms_macro_row.grid_configure(
-            row=2, column=0, rowspan=1, columnspan=1, sticky="w", padx=2
-        )
         self._ppms_arrange_by_width(
             control.master, instruments, self.ppms_metrics_frame, control, scan, left, harm
         )

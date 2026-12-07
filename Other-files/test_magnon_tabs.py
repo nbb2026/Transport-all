@@ -362,7 +362,7 @@ class SharedInstrumentsTests(unittest.TestCase):
     def test_the_measurement_tabs_use_the_ppms_tabs_instruments(self):
         for key in app.MAGNON_SHARED_INSTRUMENTS:
             self.assertIs(self.panel.ppms_instrument_controllers[key], self.devices[key])
-        self.assertNotIn("zurich", app.MAGNON_SHARED_INSTRUMENTS, "the Zurich stays each side's own")
+        self.assertNotIn("zurich", app.MAGNON_SHARED_INSTRUMENTS, "the Zurich is shared through the connection panel (SharedPanelTests)")
 
     def test_a_change_of_tab_shows_the_connections_on_both_sides(self):
         device = self.devices["6221"]
@@ -398,25 +398,6 @@ class SharedInstrumentsTests(unittest.TestCase):
         self.shell.state.scan_running = False
         self.panel.disconnect_ppms_device("6221")
         self.assertEqual(self.devices["6221"].disconnects, 1)
-
-    def test_the_ppms_row_and_live_readings_are_the_ppms_tabs(self):
-        """User, 2026-12-07, with a figure of the PPMS tab's PPMS row, instruments and Live readings: "also show this in
-        other modules pls"; their choice: the PPMS line and the live readings, on the one PPMS connection."""
-        ppms, row = self.shell.ppms_panel, self.panel.magnon_ppms_row
-        self.assertEqual(row["box"].grid_options["row"], 0)
-        self.assertEqual(self.panel.rte_measurement_frame.grid_options["row"], 1, "the instruments under the PPMS row")
-        self.assertIs(row["host"].options["textvariable"], ppms.ppms_host_var)
-        self.assertIs(row["port"].options["textvariable"], ppms.ppms_port_var)
-        self.assertEqual(row["host"].options["values"], ("192.168.137.5", "192.168.137.109"))
-        for name, call in (("on_button", "connect PPMS"), ("off_button", "disconnect PPMS"), ("now_button", "read PPMS")):
-            row[name].options["command"]()
-            self.assertEqual(ppms.calls[-1], (call,))
-        shown = {w.options.get("textvariable") for w in support.Recorder.made if w.options.get("textvariable") is not None}
-        for name in ("ppms_connection_var", "ppms_temperature_var", "ppms_temperature_status_var", "ppms_field_var", "ppms_field_status_var",
-                     "ppms_angle_live_var", "ppms_pressure_live_var", "ppms_helium_live_var", "ppms_current_live_var"):
-            self.assertIn(getattr(ppms, name), shown, name)
-        self.assertEqual([row[name].options["state"] for name in ("host", "port", "on_button", "off_button", "now_button")],
-                         ["disabled", "disabled", "disabled", "normal", "normal"], "as enabled as the PPMS tab's own")
 
     def test_i_off_in_the_ppms_tab_also_stops_a_scan_here(self):
         # Independent review, 2026-12-07: a Switch scan here would switch the 6221 on again at its next pulse.
@@ -456,6 +437,122 @@ class SharedInstrumentsTests(unittest.TestCase):
             data = self.panel._rte_idle_read(317.3)
         self.assertEqual(data["references"]["830_a"][0], "In use by the PPMS tab")
         self.assertEqual(data["current_display"], "in use by the PPMS tab")
+
+
+class SharedPanelTests(unittest.TestCase):
+    """User, 2026-12-07: "all module use the same connection panel pls; 2. add 3706A connection"; their choices: the
+    panel above all tabs, and the Zurich shared ("Share it, test well")."""
+
+    class Zurich:
+        def __init__(self):
+            self.mfli_connected, self.lock, self.disconnects = True, threading.RLock(), 0
+
+        def disconnect_mfli(self):
+            self.disconnects += 1
+            self.mfli_connected = False
+
+    class PPMSTabWithPanel(SharedInstrumentsTests.PPMSTabWithInstruments):
+        def __init__(self, state):
+            super().__init__(state)
+            self.ppms_instruments_frame = support.Recorder(None, name="instruments")
+            self.zurich_resource, self.zurich_reference, self.zurich_timeconstant = support.Var("MF-DEV4414"), support.Var("Trigger In 2"), support.Var("0.3")
+            self.zurich_connect_button, self.zurich_disconnect_button = support.Recorder(None), support.Recorder(None)
+            self.polls = 0
+
+        def connect_ppms2_zurich(self, *, apply_only=False):
+            self.calls.append(("zurich", apply_only))
+
+        def disconnect_ppms2_zurich(self):
+            self.calls.append(("zurich off",))
+
+        def _poll_ppms2_zurich(self):
+            self.polls += 1
+
+    def setUp(self):
+        support.fast_timing(self)
+        self.shell = support.FakeShell()
+        self.shell.connection_area = support.Widget()
+        self.devices = {key: SharedInstrumentsTests.Device(key) for key in app.MAGNON_SHARED_INSTRUMENTS}
+        self.zurich = self.Zurich()
+        self.shell.state.ppms_instrument_controllers = self.devices
+        self.shell.state.zurich_controller, self.shell.state.zurich_busy = self.zurich, False
+        self.shell.ppms_panel = self.PPMSTabWithPanel(self.shell.state)
+        support.attach_link(self, self.shell)
+        self.tabs = support.build_tabs(self.shell)
+        self.panel = self.tabs.panel
+        self.made = list(support.Recorder.made)
+        self.addCleanup(self.panel.ppms_executor.shutdown, wait=True)
+        self.showinfo = Mock()
+        for name, value in (("showinfo", self.showinfo), ("showerror", Mock())):
+            guard = patch.object(app.messagebox, name, value)
+            guard.start()
+            self.addCleanup(guard.stop)
+
+    def test_the_pages_own_instrument_rows_are_not_shown(self):
+        self.assertTrue(self.panel.rte_measurement_frame.grid_removed)
+        self.panel.rte_measurement_frame.grid(row=0, column=0)
+        self.assertTrue(self.panel.rte_measurement_frame.grid_removed, "the page's layout cannot put it back")
+
+    def test_the_3706a_row_is_in_the_connection_panel_and_always_shown(self):
+        holder = next(w for w in self.made if w.parent is self.shell.ppms_panel.ppms_instruments_frame)
+        self.assertEqual((holder.grid_options["row"], holder.grid_options["columnspan"]), (4, 3), "under the Zurich row")
+        (row,) = self.panel.rte_matrix_rows
+        self.assertIs(row.parent, holder)
+        self.assertIs(self.panel.rte_controllers["matrix"].connected, False)
+        for name in app.RTE_MEASUREMENTS:
+            self.panel.__dict__["rte_measurement"] = name
+            self.panel._rte_show_matrix_rows(False)
+            self.assertFalse(row.grid_removed, name)
+
+    def test_the_zurich_is_the_connection_panels(self):
+        ppms = self.shell.ppms_panel
+        self.assertIs(self.panel.zurich_controller, self.zurich)
+        for name in ("zurich_resource", "zurich_reference", "zurich_timeconstant"):
+            self.assertIs(getattr(self.panel, name), getattr(ppms, name), name)
+        self.assertIsNot(self.panel.zurich_harmonic, getattr(ppms, "zurich_harmonic", None), "the harmonic stays per tab")
+
+    def test_the_ppms_tab_does_not_set_or_read_the_zurich_while_these_tabs_run(self):
+        ppms = self.shell.ppms_panel
+        ppms.zurich_connect_button.options["command"]()
+        ppms._poll_ppms2_zurich()
+        self.assertEqual((ppms.calls, ppms.polls), ([("zurich", False)], 1))
+        self.panel.__dict__["ppms_field_scan_running"] = True
+        ppms.zurich_connect_button.options["command"]()
+        ppms.zurich_disconnect_button.options["command"]()
+        ppms.connect_ppms2_zurich(apply_only=True)
+        ppms._poll_ppms2_zurich()
+        self.assertEqual((ppms.calls, ppms.polls), ([("zurich", False)], 1), "refused, and the read waits")
+        self.assertEqual(self.showinfo.call_count, 3)
+        self.assertEqual(self.shell.root.pending[-1], (1000, ppms._poll_ppms2_zurich), "the PPMS tab's poll is kept going")
+        self.panel.__dict__["ppms_field_scan_running"] = False
+        self.panel.__dict__["zurich_busy"] = True
+        ppms.zurich_disconnect_button.options["command"]()
+        self.assertEqual(ppms.calls, [("zurich", False)], "nor while these tabs set the Zurich")
+
+    def test_these_tabs_do_not_set_or_read_the_zurich_while_the_ppms_tab_holds_it(self):
+        for holder in ("scan_running", "zurich_busy"):
+            with self.subTest(holder=holder):
+                setattr(self.shell.state, holder, True)
+                self.shell.root.pending.clear()
+                with patch.object(app.RTEPanel, "connect_ppms2_zurich") as own_set, patch.object(app.RTEPanel, "disconnect_ppms2_zurich") as own_off, \
+                        patch.object(app.RTEPanel, "_poll_ppms2_zurich") as own_poll:
+                    self.panel.connect_ppms2_zurich(apply_only=True)
+                    self.panel.disconnect_ppms2_zurich()
+                    self.panel._poll_ppms2_zurich()
+                self.assertEqual((own_set.call_count, own_off.call_count, own_poll.call_count), (0, 0, 0))
+                self.assertEqual(self.shell.root.pending[-1][0], 1000, "the page's poll is kept going")
+                setattr(self.shell.state, holder, False)
+        self.assertEqual(app.MAGNON_LINK.busy_reason(), "")
+        self.shell.state.zurich_busy = True
+        self.assertEqual(app.MAGNON_LINK.busy_reason(), "The PPMS tab is connecting or setting the Zurich")
+        self.shell.state.zurich_busy = False
+        with patch.object(app.RTEPanel, "connect_ppms2_zurich") as own_set:
+            self.panel.connect_ppms2_zurich(apply_only=True)
+        own_set.assert_called_once_with(apply_only=True)
+
+    def test_the_close_here_leaves_the_shared_zurich_to_the_ppms_tab(self):
+        self.panel.safe_close_ppms()
+        self.assertEqual((self.zurich.disconnects, self.zurich.mfli_connected), (0, True))
 
 
 if __name__ == "__main__":

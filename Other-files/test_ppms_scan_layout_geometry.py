@@ -63,6 +63,8 @@ class PPMSScanLayoutGeometryTests(unittest.TestCase):
                             self.assertTrue(scan.winfo_ismapped(), tag)
                             self.assertTrue(panel.ppms_metrics_frame.winfo_ismapped(), tag)
                             self.assert_siblings_disjoint(content, f"content {tag}")
+                            # Since 2026-12-07 the connection panel is above all tabs; the scan stays in the PPMS tab.
+                            self.assert_siblings_disjoint(scan.master, f"tab content {tag}")
                             self.assert_siblings_disjoint(scan, f"scan {tag}")
                             self.assert_siblings_disjoint(actions, f"actions {tag}")
                             for button in (

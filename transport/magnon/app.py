@@ -9251,7 +9251,8 @@ class RTEPanel(PPMSPanel):
                                          points_saved=len(self.__dict__.get('ppms_field_scan_rows') or ()),
                                          status='the program closed', stage=self.rte_stage_where,
                                          outputs=self.__dict__.get('rte_scan_outputs'))
-            self.zurich_executor.submit(self.zurich_controller.disconnect_mfli)
+            if not self.__dict__.get('magnon_zurich_shared'):
+                self.zurich_executor.submit(self.zurich_controller.disconnect_mfli)
             self.zurich_executor.shutdown(wait=False)
         self.ppms_executor.submit(cleanup)
         self.ppms_executor.shutdown(wait=False)
@@ -9479,7 +9480,6 @@ MAGNON_CLOSE_WAIT_S = 1900.0
 MAGNON_FIELD_LEFT = "left as it was"
 MAGNON_LINK = None
 MAGNON_SHARED_INSTRUMENTS = ("6221", "2400", "830_a", "830_b", "830_c")
-PPMS_TAB_ACTIONS = {key: verb + "_ppms_" + rest for key, verb, rest in (("on", "con" + "nect", "environment"), ("off", "discon" + "nect", "environment"), ("now", "re" + "ad", "environment_once"))}
 def magnon_link():
     if MAGNON_LINK is None:
         raise RuntimeError("The Magnon tabs are not attached to the PPMS program")
@@ -9527,6 +9527,8 @@ class MagnonPPMSLink:
             return "The PPMS tab is moving the rotator"
         if state.environment_busy:
             return "The PPMS tab is busy with a PPMS command"
+        if getattr(state, "zurich_busy", False):
+            return "The PPMS tab is connecting or setting the Zurich"
         for key, status in (getattr(panel, "ppms_device_connection_vars", None) or {}).items():
             text = str(status.get())
             if key in MAGNON_SHARED_INSTRUMENTS and (text.startswith("Connecting") or text.startswith("Disconnecting")):
@@ -10150,82 +10152,70 @@ class MagnonPanel(RTEPanel):
             if mode.get() in RTE_OUTER_ROWS and 'rte_outer_label' in self.__dict__:
                 self.rte_outer_label.set(RTE_OUTER_ROWS[mode.get()]['label'].replace('KEPCO', 'PPMS'))
 
-    def _magnon_build_ppms_row(self):
-        """The PPMS tab's PPMS row and live readings on these tabs too (user, 2026-12-07, with a figure of them: "also
-        show this in other modules pls"; their choice: the PPMS line and the live readings).  Every box, button and
-        reading is the PPMS tab's own (its variables, its Connect / Disconnect / Read now): one PPMS connection."""
-        ppms = getattr(MAGNON_LINK, 'panel', None) if MAGNON_LINK is not None else None
-        measurement = self.__dict__.get('rte_measurement_frame')
-        needed = ('ppms_host_var', 'ppms_port_var', 'ppms_connection_var', 'ppms_temperature_var', 'ppms_field_var', 'ppms_angle_live_var', *PPMS_TAB_ACTIONS.values())
-        if ppms is None or measurement is None or not all(hasattr(ppms, name) for name in needed):
-            return
-        outer = getattr(measurement, 'master', None) or getattr(measurement, 'parent', None)
-        box = ttk.LabelFrame(outer, text='PPMS MultiVu / EverCool II (the PPMS tab\'s connection)', padding=2)
-        box.grid(row=0, column=0, sticky='ew', pady=(0, 2))
-        measurement.grid(row=1, column=0, sticky='ew')
-        line = ttk.Frame(box)
-        line.grid(row=0, column=0, sticky='w')
-        ttk.Label(line, text='PPMS IP:').grid(row=0, column=0, sticky='w')
-        host_values = ()
-        try:
-            host_values = tuple(ppms.ppms_host_entry.cget('values'))
-        except Exception:
-            pass
-        host = ttk.Combobox(line, textvariable=ppms.ppms_host_var, values=host_values, width=16)
-        host.grid(row=0, column=1, padx=(0, 8), sticky='w')
-        ttk.Label(line, text='Port:').grid(row=0, column=2, sticky='w')
-        port = ttk.Entry(line, textvariable=ppms.ppms_port_var, width=7)
-        port.grid(row=0, column=3, padx=(0, 8), sticky='w')
-        on_button = ttk.Button(line, text='Connect PPMS', command=getattr(ppms, PPMS_TAB_ACTIONS['on']))
-        on_button.grid(row=0, column=4, padx=2)
-        off_button = ttk.Button(line, text='Disconnect', command=getattr(ppms, PPMS_TAB_ACTIONS['off']))
-        off_button.grid(row=0, column=5, padx=2)
-        now_button = ttk.Button(line, text='Read now', command=getattr(ppms, PPMS_TAB_ACTIONS['now']))
-        now_button.grid(row=0, column=6, padx=(8, 2))
-        self._create_connection_indicator(line, 'magnon_ppms').grid(row=0, column=7, padx=(8, 1))
-        ttk.Label(line, textvariable=ppms.ppms_connection_var).grid(row=0, column=8, sticky='w')
-        readings = ttk.Frame(box)
-        readings.grid(row=1, column=0, sticky='w', pady=(2, 0))
-        column = 0
-        for title, names in (('Temperature:', ('ppms_temperature_var', 'ppms_temperature_status_var')), ('Field:', ('ppms_field_var', 'ppms_field_status_var')),
-                             ('Angle:', ('ppms_angle_live_var',)), ('Pressure:', ('ppms_pressure_live_var',)), ('He level:', ('ppms_helium_live_var',)),
-                             ('6221 current:', ('ppms_current_live_var',))):
-            variables = [getattr(ppms, name) for name in names if hasattr(ppms, name)]
-            if not variables:
-                continue
-            ttk.Label(readings, text=title).grid(row=0, column=column, sticky='w', padx=(0 if column == 0 else 14, 3))
-            for variable in variables:
-                column += 1
-                ttk.Label(readings, textvariable=variable).grid(row=0, column=column, sticky='w', padx=(0, 4))
-            column += 1
-        self.magnon_ppms_row = dict(box=box, host=host, port=port, on_button=on_button, off_button=off_button, now_button=now_button)
-        trace = getattr(ppms.ppms_connection_var, 'trace_add', None)
-        if trace is not None:
-            trace('write', lambda *_args: self._magnon_show_ppms_row())
-        self._magnon_show_ppms_row()
+    @staticmethod
+    def _magnon_connection_panel():
+        """The PPMS tab's panel when the window has the one connection panel above all tabs, else None."""
+        if MAGNON_LINK is None or getattr(MAGNON_LINK.shell, 'connection_area', None) is None:
+            return None
+        ppms = getattr(MAGNON_LINK.shell, 'ppms_panel', None)
+        return ppms if getattr(ppms, 'ppms_instruments_frame', None) is not None else None
 
-    def _magnon_show_ppms_row(self):
-        """The row's buttons and boxes as enabled as the PPMS tab's, and its light as the PPMS connection."""
-        row = self.__dict__.get('magnon_ppms_row')
-        ppms = getattr(MAGNON_LINK, 'panel', None) if MAGNON_LINK is not None else None
-        if not row or ppms is None:
+    def _rte_build_matrix_rows(self, instruments):
+        # The 3706A in the one connection panel, under the Zurich (user, 2026-12-07: "add 3706A connection").
+        ppms = self._magnon_connection_panel()
+        if ppms is not None:
+            instruments = ttk.Frame(ppms.ppms_instruments_frame)
+            instruments.grid(row=4, column=0, columnspan=3, sticky='w', pady=(3, 0), padx=2)
+        super()._rte_build_matrix_rows(instruments)
+
+    def _rte_show_matrix_rows(self, two_columns):
+        # Always shown in the one connection panel, whatever the tab.
+        super()._rte_show_matrix_rows(two_columns or self._magnon_connection_panel() is not None)
+
+    def _magnon_share_zurich(self):
+        """The Zurich of the connection panel (the PPMS tab's) is these tabs' Zurich too (user's choice, 2026-12-07:
+        "Share it, test well"): its connection, its device box, its reference and its time constant.  The harmonic
+        and the Measure tick stay per tab.  Called once the page is built."""
+        ppms = self._magnon_connection_panel()
+        shared = getattr(MAGNON_LINK.state, 'zurich_controller', None) if ppms is not None else None
+        if shared is None:
             return
-        for name, theirs in (('host', 'ppms_host_entry'), ('port', 'ppms_port_entry'), ('on_button', 'ppms_connect_button'),
-                             ('off_button', 'ppms_disconnect_button'), ('now_button', 'ppms_read_button')):
-            widget = getattr(ppms, theirs, None)
-            try:
-                state = str(widget.cget('state')) if widget is not None else 'normal'
-                row[name].configure(state=state)
-            except Exception:
-                pass
-        try:
-            self._set_connection_indicator('magnon_ppms', MAGNON_LINK.connected)
-        except Exception:
-            pass
+        self.zurich_controller = shared
+        for name in ('zurich_resource', 'zurich_reference', 'zurich_timeconstant'):
+            if hasattr(ppms, name):
+                setattr(self, name, getattr(ppms, name))
+        self.magnon_zurich_shared = True
+
+    def _magnon_zurich_held(self) -> bool:
+        """The shared Zurich is the PPMS tab's while it scans, runs a macro or a command, or sets the Zurich."""
+        if not self.__dict__.get('magnon_zurich_shared') or MAGNON_LINK is None:
+            return False
+        return bool(MAGNON_LINK.busy_reason() or getattr(MAGNON_LINK.state, 'zurich_busy', False))
+
+    def _poll_ppms2_zurich(self):
+        if self._magnon_zurich_held() and not (self.zurich_closed or self.closing):
+            self.zurich_after_id = self.root.after(1000, self._poll_ppms2_zurich)
+            return
+        super()._poll_ppms2_zurich()
+
+    def connect_ppms2_zurich(self, *, apply_only=False):
+        if self._magnon_zurich_held():
+            return
+        super().connect_ppms2_zurich(apply_only=apply_only)
+
+    def disconnect_ppms2_zurich(self):
+        if self._magnon_zurich_held():
+            return
+        super().disconnect_ppms2_zurich()
 
     def build_ppms_ui(self):
         super().build_ppms_ui()
-        self._magnon_build_ppms_row()
+        # One connection panel above all tabs (user, 2026-12-07: "all module use the same connection panel pls"): the
+        # page's own instrument rows are not shown; its 3706A row is built into that panel (_rte_build_matrix_rows).
+        measurement = self.__dict__.get('rte_measurement_frame')
+        if measurement is not None and self._magnon_connection_panel() is not None:
+            measurement.grid_remove()
+            measurement.grid = measurement.grid_configure = lambda *_a, **_k: None
         combo = self.__dict__.get('rte_magnet_choice_combo')
         if not isinstance(combo, tk.Widget):
             return
@@ -10258,6 +10248,7 @@ class MagnonTabs:
                 self.spare_tabs.append(ttk.Frame(self.notebook))
                 self.notebook.insert(shell.log_tab, self.spare_tabs[-1], text=name)
         self.panel = MagnonPanel(shell, self.page_tab)
+        self.panel._magnon_share_zurich()
         self.notebook.bind("<<NotebookTabChanged>>", self.tab_changed, add="+")
         self.guard_ppms_tab()
 
@@ -10274,7 +10265,7 @@ class MagnonTabs:
                 self.request_stop()
                 sources_off()
             ppms.ppms_sources_off = both_off
-            pending = [getattr(self.shell, "ppms_panel_tab", None)]
+            pending = [getattr(self.shell, "ppms_panel_tab", None), getattr(self.shell, "connection_area", None)]
             while pending:
                 widget = pending.pop()
                 children = getattr(widget, "winfo_children", None)
@@ -10286,6 +10277,7 @@ class MagnonTabs:
                         widget.configure(command=both_off)
                 except Exception:
                     pass
+        self.guard_ppms_zurich(ppms)
         for name in ("connect_ppms_device", "disconnect_ppms_device"):
             original = getattr(ppms, name, None)
             if original is None:
@@ -10297,6 +10289,34 @@ class MagnonTabs:
                     return
                 original(key)
             setattr(ppms, name, guarded)
+
+    def guard_ppms_zurich(self, ppms) -> None:
+        """The shared Zurich: the PPMS tab does not set, disconnect or read it while these tabs run a scan or a job or
+        set it themselves (the PPMS tab's Zurich buttons call these through their commands, set again here)."""
+        def held() -> bool:
+            return bool(self.busy() or self.panel.__dict__.get("zurich_busy"))
+        for name, button in (("connect_ppms2_zurich", "zurich_connect_button"), ("disconnect_ppms2_zurich", "zurich_disconnect_button")):
+            original = getattr(ppms, name, None)
+            if original is None:
+                continue
+            def guarded(*args, original=original, **kwargs):
+                if held():
+                    messagebox.showinfo("Zurich MFLI", "A scan or a job of the measurement tabs is using the Zurich. "
+                                        "Wait for it to end, or stop it there, then try again here.", parent=self.shell.root)
+                    return
+                original(*args, **kwargs)
+            setattr(ppms, name, guarded)
+            widget = getattr(ppms, button, None)
+            if widget is not None:
+                widget.configure(command=guarded)
+        poll = getattr(ppms, "_poll_ppms2_zurich", None)
+        if poll is not None:
+            def polled(poll=poll):
+                if held() and not (self.shell.closing or getattr(ppms.state, "closed", False)):
+                    self.shell.root.after(1000, ppms._poll_ppms2_zurich)
+                    return
+                poll()
+            ppms._poll_ppms2_zurich = polled
 
     def sync_instruments(self) -> None:
         """Both sides show what the shared 6221, 2400 and SR830s are now: run on every change of tab."""
@@ -10317,7 +10337,6 @@ class MagnonTabs:
                 resource = (page.__dict__.get("ppms_resource_vars") or {}).get(key)
                 if resource is not None and controller.connected and controller.resource_name and resource.get().strip() != controller.resource_name:
                     resource.set(controller.resource_name)
-        self.panel._magnon_show_ppms_row()
         for page in pages:
             if not hasattr(page, "_update_ppms_control_ui"):
                 continue

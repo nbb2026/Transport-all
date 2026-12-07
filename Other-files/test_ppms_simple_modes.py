@@ -89,11 +89,14 @@ class ModeTests(unittest.TestCase):
                         parents[target.id] = node.value.args[0].id
         self.assertEqual(parents["content"], "outer")
         self.assertNotIn("scroller", parents)
-        for name in ("environment", "control", "instruments"):
-            self.assertEqual(parents[name], "content")
+        # Since 2026-12-07 the PPMS row, the instruments and the live readings are built in "shared": the shell's
+        # connection panel above all tabs when there is one (user: "all module use the same connection panel pls").
+        self.assertEqual(parents["shared"], "area")
+        for name in ("environment", "instruments", "metrics_outer"):
+            self.assertEqual(parents[name], "shared")
+        self.assertEqual(parents["control"], "content")
         self.assertEqual(parents["transport_plot"], "outer")
         self.assertEqual(parents["scan"], "content")
-        self.assertEqual(parents["metrics_outer"], "content")
         self.assertEqual(parents["metrics_view"], "metrics_outer")
         self.assertEqual(parents["metrics"], "metrics_view")
         self.assertNotIn("in_=", inspect.getsource(PPMSPanelView._build_compact_controls))

@@ -55,6 +55,7 @@ class Page:
         panel._require_ppms_control_ready = mock.Mock()
         panel.ppms_lockin_selection["zurich"].set(False)
         panel.ppms_lockin_selection["830_b"].set(False)
+        panel.ppms_lockin_selection["830_c"].set(True)  # as the Rig; only SR830-1 is ticked at start-up since 2026-12-07
         panel.ppms_motor_confirm_var.set(True)
         panel.ppms_motor_target_var.set("26")
         panel.ppms_temperature_target_var.set("300")

@@ -276,6 +276,7 @@ class TwoPanelTests(unittest.TestCase):
     def test_dual_harmonic_layout_and_csv_plot_mapping(self):
         parent, panel, controller = self.make_panel()
         panel.zurich_harmonic.set('1+2')
+        panel.ppms_lockin_selection['zurich'].set(True)  # ticked here: only SR830-1 is ticked at start-up since 2026-12-07
         for key in ('830_a', '830_b', '830_c'):
             panel.ppms_lockin_selection[key].set(False)
         panel.ppms_harmonic_plot_frames = {key: Mock() for key in panel.ppms_harmonic_plot_frames}
@@ -305,6 +306,7 @@ class TwoPanelTests(unittest.TestCase):
     def test_triple_configuration_and_plot_rows(self):
         _, panel, controller = self.make_panel()
         panel.zurich_harmonic.set('1+2+3')
+        panel.ppms_lockin_selection['zurich'].set(True)  # ticked here: only SR830-1 is ticked at start-up since 2026-12-07
         for key in ('830_a', '830_b', '830_c'):
             panel.ppms_lockin_selection[key].set(False)
         panel.connect_ppms2_zurich()
@@ -338,6 +340,8 @@ class TwoPanelTests(unittest.TestCase):
     def test_same_order_meters_share_one_row(self):
         _, panel, _ = self.make_panel()
         panel.zurich_harmonic.set('1')
+        panel.ppms_lockin_selection['zurich'].set(True)  # ticked here: only SR830-1 is ticked at start-up since 2026-12-07
+        panel.ppms_lockin_selection['830_b'].set(True)
         panel.ppms_transport_harmonic_a_var.set(1)
         panel.ppms_transport_harmonic_b_var.set(2)
         panel.ppms_lockin_selection['830_c'].set(False)
@@ -678,6 +682,7 @@ class TwoPanelTests(unittest.TestCase):
     def test_zurich_third_row_uses_saved_points_not_idle_titles(self):
         _, panel, controller = self.make_panel()
         panel.zurich_harmonic.set('2')
+        panel.ppms_lockin_selection['zurich'].set(True)  # ticked here: only SR830-1 is ticked at start-up since 2026-12-07
         for key in ('830_a', '830_b', '830_c'):
             panel.ppms_lockin_selection[key].set(False)
         panel.ppms_plot_axis = 'angle'

@@ -2390,7 +2390,9 @@ class MagnonPanel(RTEPanel):
     def start_ppms_field_scan(self):
         if self.rte_closed or self.closing or self.ppms_environment_busy or self.ppms_field_scan_running:
             return
-        self.__dict__['magnon_stop_leaves_field'] = False
+        # SHHV leaves the field where its scan ends, completed or stopped (user, 2026-12-07: "The next step at the end of a
+        # completed scan is taking the field from 13500 Oe to 0 Oe. no need to do this!"); the other tabs zero it.
+        self.__dict__['magnon_stop_leaves_field'] = self.__dict__.get('rte_measurement') == 'SHHV'
         link, title = magnon_link(), f'{self.ppms_page_name} scan'
         if self._magnon_refused(title):
             return
@@ -2439,7 +2441,7 @@ class MagnonPanel(RTEPanel):
     # Stop in SHHV turns off only the 6221: the PPMS field and the rotator stay as they are (user, 2026-12-07: "In the
     # PPMS-SHHV, when I click stop, only turn off 6221. the angle and the field no need to change pls."). No field
     # command is sent at the end, so a ramp under way when Stop is pressed still ends at the field it was sent to (in
-    # Driven).  Completed and failed scans, the OFF buttons, PPMS to 0 Oe and the window's close zero the field as before.
+    # Driven).  Since later that day a completed SHHV scan leaves it too; failed scans, PPMS to 0 Oe and the close zero it.
     def stop_ppms_field_scan(self):
         if self.ppms_field_scan_running and self.__dict__.get('rte_measurement') == 'SHHV':
             self.__dict__['magnon_stop_leaves_field'] = True
@@ -2467,7 +2469,7 @@ class MagnonPanel(RTEPanel):
     def _rte_zero_outputs_after_scan(self):
         supply, magnet = self._rte_supply(), self.rte_controllers['lakeshore']
         # The scan's own error (a fault while stopping) is read here; the Stop flag only when the field step is reached,
-        # so "PPMS to 0 Oe" pressed while the 6221 goes off still counts.  Only a Stop (no fault) leaves the field.
+        # so "PPMS to 0 Oe" pressed while the 6221 goes off still counts.  In SHHV a completed or stopped end (no fault) leaves the field.
         ending = sys.exc_info()[1]
         stopped = ending is None or isinstance(ending, (PPMSScanCancelled, LakeShoreRampStopped))
         drove = bool(magnet.driven)

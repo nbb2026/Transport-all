@@ -101,6 +101,15 @@ class TabsTests(unittest.TestCase):
         self.assertEqual((self.panel.ppms_simple_mode.get(), [v.get() for v in self.panel.ppms_simple_range]), ("Field", ["-200", "200", "5"]),
                          "the other tabs' field sweeps unchanged")
 
+    def test_shhv_w_field_starts_at_5000_to_60000_oe(self):
+        # User, 2026-12-07: "the SHHV angle+W-Field use 5000, 10000, ... 60000 Oe".
+        self.assertEqual(app.RTE_OUTER_ROWS["Angle+W-Field"]["defaults"], (", ".join(str(5000 * n) for n in range(1, 13)),))
+        self.choose("SHHV")
+        self.panel.ppms_simple_mode.set("Angle+W-Field")
+        self.panel._rte_mode_changed()
+        self.assertEqual(self.panel.rte_outer_ranges["Angle+W-Field"][0].get(), "5000, 10000, 15000, 20000, 25000, 30000, 35000, 40000, 45000, 50000, 55000, 60000")
+        self.assertLess(60000, app.PPMS_FIELD_LIMIT_OE)
+
     def test_every_measurement_can_be_chosen_in_turn(self):
         for title in ORDER + ORDER[::-1]:
             self.choose(title)

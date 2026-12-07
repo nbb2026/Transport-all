@@ -1032,13 +1032,15 @@ SOURCE_REPLACE = (
     # Single-Angle (user, 2026-12-04: "add a single angle scan in SHHV, the field is only 200 Oe default."): the same
     # scan again with its own list box, which starts as the one field 200 G.  Rows say scan_mode "Single-Angle".
     # Rows say scan_mode "Angle+W-Field".  The list box keeps its width (long: not measured for it).
+    # In this program the W-Field list starts at 5000 to 60000 Oe in 5000 (user, 2026-12-07: "the SHHV angle+W-Field use
+    # 5000, 10000, 15000, 20000, 25000, 30000, 35000, 40000, 45000, 50000, 55000, 60000 Oe").
     ("RTE_ANGLE_MODES = ('Angle', 'Angle+Field', 'Angle+Current')\n",
      "RTE_ANGLE_FIELD_MODES = ('Angle+Field', 'Angle+W-Field', 'Single-Angle')\nRTE_ANGLE_MODES = ('Angle', *RTE_ANGLE_FIELD_MODES, 'Angle+Current')\n"),
     ("RTE_SCAN_MODES = ('Field', 'Current', 'Angle+Field', 'Angle+Current',", "RTE_SCAN_MODES = ('Field', 'Current', 'Angle+Field', 'Angle+W-Field', 'Single-Angle', 'Angle+Current',"),
     ("RTE_FIELD_OUTER_MODES = ('Angle+Field', *SWITCH_MODES)\nRTE_FIELD_LIST_MODES = ('Angle+Field', *SWITCH_MODES)\n",
      "RTE_FIELD_OUTER_MODES = ('Angle+Field', 'Angle+W-Field', 'Single-Angle', *SWITCH_MODES)\nRTE_FIELD_LIST_MODES = ('Angle+Field', 'Angle+W-Field', 'Single-Angle', *SWITCH_MODES)\n"),
     ("    'Angle+Current': dict(label='Outer 6221 mA RMS:'",
-     "    'Angle+W-Field': dict(label='Outer field G:', defaults=('200, 300, 400, 500, 600, 700, 800, 900, 1000, 1200, 1400, 1600, 1800, 2000, 2400, 2800, 3200, 4000, 4500, 5000, 5500, 6000',), index_column='outer_field_index', listed=True, long=True),\n"
+     "    'Angle+W-Field': dict(label='Outer field G:', defaults=('5000, 10000, 15000, 20000, 25000, 30000, 35000, 40000, 45000, 50000, 55000, 60000',), index_column='outer_field_index', listed=True, long=True),\n"
      "    'Single-Angle': dict(label='Outer field G:', defaults=('200',), index_column='outer_field_index', listed=True),\n"
      "    'Angle+Current': dict(label='Outer 6221 mA RMS:'"),
     ("    'Angle+Field': 'Angle+Field: Stage °; outer: field G',\n",

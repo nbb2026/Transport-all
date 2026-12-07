@@ -509,6 +509,8 @@ class TwoPanelTests(unittest.TestCase):
         self.assertEqual(panel.ppms_host_var.get(), PPMS_DEFAULT_HOST)
         self.assertEqual(other_panel.ppms_host_var.get(), PPMS_DEFAULT_HOST)
         self.assertEqual(panel.zurich_resource.get(), 'DEV4414 (Super)')
+        # The rotator's slow-down code starts at 8 (user, 2026-12-07: "default use 8 speed code").
+        self.assertEqual(panel.ppms_motor_speed_var.get(), "8")
         # SR830-1/2/3 at GPIB 9, 10, 11 since 2026-12-07 (user: "change the default SR830 address to 9,10,11 in the PPMS module").
         self.assertEqual([panel.ppms_resource_vars[key].get() for key in ('830_a', '830_b', '830_c')], ['GPIB0::9::INSTR', 'GPIB0::10::INSTR', 'GPIB0::11::INSTR'])
         self.assertEqual(panel.zurich_reference.get(), 'Trigger In 1')

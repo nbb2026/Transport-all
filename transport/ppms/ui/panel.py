@@ -137,6 +137,7 @@ PPMS_CELL_LABEL_CHARS = (14, 12)
 # so the live readings get the room (user, 2026-12-07: "make the instruments connection module more compact").
 PPMS_CELL_ENTRY_CHARS = (16, 16)
 PPMS_CELL_STATUS_CHARS = 8
+PPMS_ROTATOR_DEFAULT_SLOWDOWN = "8"
 PPMS_STATUS_WORDS = {"Not connected": "Offline", "Connected": "Online", "Pass complete": "Done"}
 
 
@@ -290,7 +291,8 @@ class PPMSPanelView:
         self.ppms_control_safety_var = tk.BooleanVar(value=False)
         self.ppms_motor_confirm_var = self.ppms_control_safety_var
         self.ppms_motor_target_var = tk.StringVar(value="0")
-        self.ppms_motor_speed_var = tk.StringVar(value="14")
+        # The rotator's MOVE slow-down code starts at 8 (user, 2026-12-07: "default use 8 speed code"); 0 fastest, 14 slowest.
+        self.ppms_motor_speed_var = tk.StringVar(value=PPMS_ROTATOR_DEFAULT_SLOWDOWN)
         self.ppms_motor_status_var = tk.StringVar(
             value="Not read yet; QDInstrument debug interface only"
         )

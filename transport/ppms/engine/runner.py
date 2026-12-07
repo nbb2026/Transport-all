@@ -61,6 +61,7 @@ from transport.ppms.engine.planning import (
 )
 from transport.ppms.protocol import (
     PPMS_FIELD_END_MODE_PERSISTENT,
+    PPMS_FIELD_PERSIST_RELEASE_APPROACH,
     PPMS_FIELD_PERSIST_RELEASE_RATE_OE_S,
     PPMS_FIELD_PERSIST_ZERO_APPROACH,
     PPMS_FIELD_PERSIST_ZERO_RATE_OE_S,
@@ -72,6 +73,8 @@ from transport.ppms.protocol import (
 )
 
 PPMS_SR830_DOWNRANGE_FRACTION = LOCKIN_DOWNRANGE_FRACTION
+# Each field point starts from Persistent since 2026-12-07: the Driven wait allows for the switch heater too.
+PPMS_FIELD_SWITCH_ALLOWANCE_S = 600.0
 PPMS_SR830_DOWNRANGE_READINGS = 3
 PPMS_SR830_RANGE_COOLDOWN_READINGS = 3
 PPMS_SR830_RANGE_LIMIT_S = 180.0
@@ -1341,7 +1344,9 @@ class PPMSScanRunner:
             self.state.ppms_environment_controller,
             intended_target_oe=float(target),
             rate_oe_s=rate_oe_s,
-            approach_code=approach_code,
+            # Linear to the field already held, whatever the scan's approach: a new Oscillate or No-overshoot
+            # command could move the field around the point (independent review, 2026-12-07).
+            approach_code=PPMS_FIELD_PERSIST_RELEASE_APPROACH,
             timeout_s=PPMS_PERSIST_RELEASE_TIMEOUT_S,
             poll_interval_s=PPMS_SCAN_POLL_S,
             abort_event=stop,
@@ -1496,7 +1501,7 @@ class PPMSScanRunner:
                 distance = (
                     abs(target - last_field) if last_field is not None else abs(target)
                 )
-                timeout_s = distance / rate_oe_s + 180.0
+                timeout_s = distance / rate_oe_s + 180.0 + PPMS_FIELD_SWITCH_ALLOWANCE_S
                 deadline = time.monotonic() + timeout_s
                 while check_field and not (
                     ppms_field_is_ready(result, target, driven=True)

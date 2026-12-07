@@ -539,6 +539,7 @@ class SteppingPPMS:
     def set_field(self, target, rate, approach, mode):
         self.calls.append((float(target), int(mode)))
         self.log.append(("set", float(target), int(mode), self.clock.now))
+        self.__dict__.setdefault("approaches", []).append((int(mode), int(approach)))
         self.field, self.mode, self.sent_at = float(target), int(mode), self.clock.now
         return self.read_environment()
 
@@ -607,6 +608,13 @@ class EveryFieldPointPersistentTests(unittest.TestCase):
         self.assertEqual([row["field_status"] for row in panel.state.scan_rows], ["StablePersistent"] * 3)
         self.assertFalse(panel.state.scan_field_zero_accepted, "a completed scan is not zeroed here")
         panel.runner._stop_transport_source.assert_not_called()
+
+    def test_the_persistent_command_is_linear_whatever_the_scans_approach(self):
+        # Independent review, 2026-12-07: a new No-overshoot or Oscillate command to the field already held could
+        # move the field around the point.  The scan here uses No overshoot (1); the Persistent commands are Linear.
+        _panel, remote = self.run_scan((100., -200.))
+        self.assertIsNone(self.error)
+        self.assertEqual(remote.approaches, [(1, 1), (0, 0), (1, 1), (0, 0)])
 
     def test_stop_during_the_persistent_wait_ends_the_scan_and_zeroes_the_field(self):
         def on_wait(panel, remote, _seconds):

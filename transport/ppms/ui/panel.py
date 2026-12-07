@@ -4236,6 +4236,11 @@ class PPMSPanelView:
             f"Scan mode: {mode}\n{frequency_line}Measurement points: {total}\n{settle_line}\n"
             f"Estimated duration: about {estimate_text}\n\n"
             "This is an estimate; the actual duration may grow with instrument settling and rotation waits."
+            + (
+                " Each field point also waits for the magnet's persistent switch to open and close (not in this time)."
+                if field_commanded
+                else ""
+            )
             + rotation_note
             + end_line
             + "\n\nContinue to choose the run folder and start the scan?",

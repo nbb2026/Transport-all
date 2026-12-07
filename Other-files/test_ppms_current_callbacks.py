@@ -49,6 +49,8 @@ class CurrentCallbacks(unittest.TestCase):
                     harmonics[key] = int(command.split()[1])
                 obj.runner.write_sr830_checked = write
                 def query(key, command, count):
+                    if command.startswith('OEXP?'):
+                        return (0., 0.)       # X/Y offset 0 %, expand x1 (read at every scan start since 2026-12-07)
                     if command == 'HARM?':
                         return (harmonics[key],)
                     # OFLT?: every scan start reads each SR830's time
@@ -84,6 +86,8 @@ class CurrentCallbacks(unittest.TestCase):
         writes = []
         obj.runner.write_6221_checked = lambda command: writes.append(command)
         def query(key, command, count):
+            if command.startswith('OEXP?'):
+                return (0., 0.)
             if command == 'SOUR:WAVE:AMPL?':
                 return (float(next(c.split()[-1] for c in reversed(writes) if c.startswith('SOUR:WAVE:AMPL '))),)
             return ({'CURR:COMP?': 50., 'SOUR:WAVE:FREQ?': 317.3,

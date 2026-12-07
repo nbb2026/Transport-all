@@ -4650,6 +4650,7 @@ class CombinedControlApp:
                 reference_slope = int(round(self._ppms_query_numbers(key, "RSLP?", 1)[0]))
             if actual_harmonic != harmonic or reference_mode != 0 or reference_slope != PPMS_SR830_REFERENCE_SLOPE:
                 raise RuntimeError(f'SR830 #{address} configuration readback mismatch: HARM={actual_harmonic}, FMOD={reference_mode}, RSLP={reference_slope}')
+            self._ppms_sr830_expand_x1(key, address)
             self._ppms_read_sr830_time_constant_for_scan(key, address)
         for command in ('SOUR:WAVE:ABOR', 'SOUR:WAVE:ARM', 'SOUR:WAVE:INIT'):
             self._ppms_write_6221_checked(command)
@@ -10040,6 +10041,15 @@ class MagnonPanel(RTEPanel):
         self.rte_drive_live.set('PPMS field: going to 0 Oe')
         self._rte_submit(magnet.zero, lambda _reading: self.rte_drive_live.set('PPMS field: 0 Oe, Persistent'),
                          failed=lambda error: self.rte_drive_live.set(f'PPMS 0 Oe NOT confirmed: {short_status_error(error, 60)}'))
+
+    def _ppms_sr830_expand_x1(self, key, address):
+        for channel, name in ((1, 'X'), (2, 'Y')):
+            offset, expand = self._ppms_query_numbers(key, f'OEXP? {channel}', 2)
+            if int(round(expand)) != 0:
+                self._ppms_write_sr830_checked(key, f'OEXP {channel},{offset:.2f},0')
+                expand = self._ppms_query_numbers(key, f'OEXP? {channel}', 2)[1]
+                if int(round(expand)) != 0:
+                    raise RuntimeError(f'SR830 #{address} {name} expand readback mismatch: requested x1, read code {int(round(expand))}')
 
     def _magnon_zero_when_free(self):
         # A press during a scan or job that its end did not act on (no field set by the scan, or pressed after its end's

@@ -121,6 +121,10 @@ REPLACE = {
 # (RTE_MEASUREMENTS, RTE_DEFAULT_MEASUREMENT, RTE_SCAN_BOX_FIRST; the values further down replace them),
 # rte_set_measurement, the Scan box before the Settings box, and the measurement in the saved rows and settings.
 SOURCE_REPLACE = (
+    # The measurement tabs' scans set each SR830's X and Y expand to x1 (user, 2026-12-07: "the lock-in 830, pls set the
+    # expand to 1* not 10* and 100* in X and Y pls!"), as the PPMS tab's (transport/ppms/engine/runner.py).
+    ("            self._ppms_read_sr830_time_constant_for_scan(key, address)\n",
+     "            self._ppms_sr830_expand_x1(key, address)\n            self._ppms_read_sr830_time_constant_for_scan(key, address)\n"),
     # The shared Zurich (2026-12-07) is the PPMS tab's to disconnect at the close, as the shared 6221, 2400 and SR830s.
     ("            self.zurich_executor.submit(self.zurich_controller.disconnect_mfli)\n            self.zurich_executor.shutdown(wait=False)\n        self.ppms_executor.submit(cleanup)\n",
      "            if not self.__dict__.get('magnon_zurich_shared'):\n                self.zurich_executor.submit(self.zurich_controller.disconnect_mfli)\n            self.zurich_executor.shutdown(wait=False)\n        self.ppms_executor.submit(cleanup)\n"),
@@ -2344,6 +2348,15 @@ class MagnonPanel(RTEPanel):
         self.rte_drive_live.set('PPMS field: going to 0 Oe')
         self._rte_submit(magnet.zero, lambda _reading: self.rte_drive_live.set('PPMS field: 0 Oe, Persistent'),
                          failed=lambda error: self.rte_drive_live.set(f'PPMS 0 Oe NOT confirmed: {short_status_error(error, 60)}'))
+
+    def _ppms_sr830_expand_x1(self, key, address):
+        for channel, name in ((1, 'X'), (2, 'Y')):
+            offset, expand = self._ppms_query_numbers(key, f'OEXP? {channel}', 2)
+            if int(round(expand)) != 0:
+                self._ppms_write_sr830_checked(key, f'OEXP {channel},{offset:.2f},0')
+                expand = self._ppms_query_numbers(key, f'OEXP? {channel}', 2)[1]
+                if int(round(expand)) != 0:
+                    raise RuntimeError(f'SR830 #{address} {name} expand readback mismatch: requested x1, read code {int(round(expand))}')
 
     def _magnon_zero_when_free(self):
         # A press during a scan or job that its end did not act on (no field set by the scan, or pressed after its end's

@@ -171,7 +171,7 @@ class FakeSR830:
         frequency = self.reference()
         return {
             "*ESR?": "0", "HARM?": str(self.harmonic), "FMOD?": "0",
-            "RSLP?": str(PPMS_SR830_REFERENCE_SLOPE), "OFLT?": "10",
+            "RSLP?": str(PPMS_SR830_REFERENCE_SLOPE), "OFLT?": "10", "OEXP? 1": "0,0", "OEXP? 2": "0,0",
             "FREQ?": f"{frequency:.12g}",
             "SNAP? 1,2,3,4,9": f"{1e-6 * self.address},0,{1e-6 * self.address},0,{frequency:.12g}",
         }[command]

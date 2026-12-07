@@ -199,9 +199,14 @@ class FakeSR830:
                       "RMOD": 0, "PHAS": 0}
         self.keeps_time_constant = keeps_time_constant
         self.answers, self.hooks = {"FREQ?": "317.3", "LIAS?": "0"}, {}
+        self.expand = {1: (0.0, 0), 2: (0.0, 0)}      # OEXP: (offset %, expand code 0 = x1, 1 = x10, 2 = x100)
 
     def write(self, command):
         self.writes.append(command)
+        if command.startswith("OEXP "):
+            channel, offset, code = command[5:].split(",")
+            self.expand[int(channel)] = (float(offset), int(code))
+            return
         name, _, value = command.partition(" ")
         if name in self.state and value and "," not in value:
             self.state[name] = float(value)
@@ -213,6 +218,9 @@ class FakeSR830:
             hook()
         if command in self.answers:
             return self.answers[command]
+        if command.startswith("OEXP? "):
+            offset, code = self.expand[int(command.split()[1])]
+            return f"{offset:g},{code}"
         name = command.rstrip("?")
         if name == "OFLT" and self.keeps_time_constant is not None:
             return str(self.keeps_time_constant)
@@ -952,3 +960,54 @@ class WheelTests(NoWindows):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExpandTests(unittest.TestCase):
+    """User, 2026-12-07: "the lock-in 830, pls set the expand to 1* not 10* and 100* in X and Y pls!": every scan's
+    SR830 set-up leaves X and Y at expand x1, each channel's offset kept, read back."""
+
+    def runner(self, sr830):
+        from transport.ppms.engine.runner import PPMSScanRunner
+        from transport.ppms.state import PPMSAppState
+        state = PPMSAppState()
+        state.ppms_instrument_controllers = {"830_a": types.SimpleNamespace(instrument=sr830, lock=threading.RLock(), label="SR830-1")}
+        return PPMSScanRunner(state, post_ui=lambda callback: None)
+
+    def test_x10_and_x100_become_x1_with_the_offset_kept(self):
+        sr830 = FakeSR830()
+        sr830.expand = {1: (12.5, 1), 2: (-3.0, 2)}
+        with mock.patch.object(time, "sleep"):
+            self.runner(sr830).sr830_expand_x1("830_a", 9)
+        self.assertEqual(sr830.expand, {1: (12.5, 0), 2: (-3.0, 0)})
+        self.assertIn("OEXP 1,12.50,0", sr830.writes)
+        self.assertIn("OEXP 2,-3.00,0", sr830.writes)
+
+    def test_x1_already_sends_nothing(self):
+        sr830 = FakeSR830()
+        self.runner(sr830).sr830_expand_x1("830_a", 9)
+        self.assertEqual([w for w in sr830.writes if w.startswith("OEXP")], [])
+        self.assertEqual([q for q in sr830.queries if q.startswith("OEXP?")], ["OEXP? 1", "OEXP? 2"])
+
+    def test_an_expand_that_stays_stops_the_scan(self):
+        sr830 = FakeSR830()
+        sr830.expand = {1: (0.0, 0), 2: (0.0, 1)}
+        real = sr830.write
+        sr830.write = lambda command: None if command.startswith("OEXP ") else real(command)
+        with mock.patch.object(time, "sleep"), self.assertRaisesRegex(RuntimeError, "Y expand readback mismatch"):
+            self.runner(sr830).sr830_expand_x1("830_a", 9)
+
+    def test_the_measurement_tabs_do_the_same(self):
+        import transport.magnon.app as magnon_app
+        source = Path(magnon_app.__file__).read_text(encoding="utf-8")
+        self.assertIn("self._ppms_sr830_expand_x1(key, address)\n            self._ppms_read_sr830_time_constant_for_scan(key, address)", source)
+        panel = types.SimpleNamespace(writes=[], expand={1: (5.0, 2), 2: (0.0, 1)})
+        def query(key, command, n):
+            return panel.expand[int(command.split()[1])]
+        def write(key, command):
+            panel.writes.append(command)
+            channel, offset, code = command[5:].split(",")
+            panel.expand[int(channel)] = (float(offset), int(code))
+        panel._ppms_query_numbers, panel._ppms_write_sr830_checked = query, write
+        magnon_app.MagnonPanel._ppms_sr830_expand_x1(panel, "830_a", 9)
+        self.assertEqual(panel.expand, {1: (5.0, 0), 2: (0.0, 0)})
+        self.assertEqual(panel.writes, ["OEXP 1,5.00,0", "OEXP 2,0.00,0"])

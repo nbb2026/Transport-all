@@ -205,6 +205,8 @@ class FakeSR830:
             return str(self.reference_mode)
         if upper == "RSLP?":
             return str(self.reference_slope)
+        if upper.startswith("OEXP?"):
+            return "0,0"
         if upper == "FREQ?":
             return str(self.frequency)
         if upper == "LIAS?":

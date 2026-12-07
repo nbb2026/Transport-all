@@ -388,6 +388,17 @@ class PPMSScanRunner:
                     f"6221 reported an error after {command!r}: {response}"
                 )
 
+    def sr830_expand_x1(self, key: str, address) -> None:
+        # X and Y expand at x1 (user, 2026-12-07: "the lock-in 830, pls set the expand to 1* not 10* and 100* in X and Y
+        # pls!"): OEXP i,offset,0 keeps each channel's offset as it is; read back.
+        for channel, name in ((1, "X"), (2, "Y")):
+            offset, expand = self.query_numbers(key, f"OEXP? {channel}", 2)
+            if int(round(expand)) != 0:
+                self.write_sr830_checked(key, f"OEXP {channel},{offset:.2f},0")
+                expand = self.query_numbers(key, f"OEXP? {channel}", 2)[1]
+                if int(round(expand)) != 0:
+                    raise RuntimeError(f"SR830 #{address} {name} expand readback mismatch: requested x1, read code {int(round(expand))}")
+
     def write_sr830_checked(self, key: str, command: str) -> None:
         controller = self.state.ppms_instrument_controllers[key]
         with controller.lock:
@@ -782,6 +793,7 @@ class PPMSScanRunner:
                 raise RuntimeError(
                     f"SR830 #{address} configuration readback mismatch: HARM={actual_harmonic}, FMOD={reference_mode}, RSLP={reference_slope}"
                 )
+            self.sr830_expand_x1(key, address)
             self._read_sr830_time_constant_for_scan(key, address, sink)
         for command in ("SOUR:WAVE:ABOR", "SOUR:WAVE:ARM", "SOUR:WAVE:INIT"):
             self.write_6221_checked(command)

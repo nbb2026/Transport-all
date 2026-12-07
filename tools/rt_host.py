@@ -1183,8 +1183,8 @@ SOURCE_REPLACE = (
     # Angle+Field's Outer field G list: 1000 G down to 200 G from 2026-12-06 (user: "change the Angle+Field from 1000 to
     # 200G"); since 2026-12-07 the nine fields 7000 → 1200 (user: "7000 → 5900 → 5000 → 4100 → 3400 → 2800 → 2200 →
     # 1700 → 1200 Oe use this for RT-SHHV scan field default sequence ... only use this for Angle+Field scan pls."), in
-    # SHHV and Auto-SHHV.  PHE's own is 1000 alone (below).
-    ("                         defaults=('200, 300, 400, 500, 600, 700, 800, 900, 1000',),\n", "                         defaults=('7000, 5900, 5000, 4100, 3400, 2800, 2200, 1700, 1200',),\n"),
+    # SHHV and Auto-SHHV; since later that day the seven fields 6500 → 1000 (user: "6500 → 5200 → 4100 → 3100 → 2300 → 1600 → 1000 Oe for RT").  PHE's own is 1000 alone.
+    ("                         defaults=('200, 300, 400, 500, 600, 700, 800, 900, 1000',),\n", "                         defaults=('6500, 5200, 4100, 3100, 2300, 1600, 1000',),\n"),
     # Wide window: Field G / ± / Set field right of the LS475's line, on its row; the supply's line spans both columns
     # (user, 2026-12-06: "put the field G on the right of LS475 not connected row in all module in RT pls.").
     ("                        widget.grid(in_=instruments, row=index, column=1, columnspan=1, sticky='w', padx=(RTE_LIVE_BESIDE_PAD_PX, 0), pady=0)\n",

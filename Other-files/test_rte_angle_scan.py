@@ -3102,9 +3102,9 @@ class OuterListTests(unittest.TestCase):
         # The user's start-up series (their figure, 2026-11-20; to 1100 G
         # from 2026-11-17, 7000, 200, 5000, ... before), within the 7300 Oe.
         # The box is still measured against the earlier, longer series.
-        # Since 2026-12-07 (user: "7000 → 5900 → ... → 1200 Oe use this for RT-SHHV scan field default sequence").
+        # Since 2026-12-07 (user: "6500 → 5200 → 4100 → 3100 → 2300 → 1600 → 1000 Oe for RT").
         self.assertEqual(app.rte_outer_list_plan(row["defaults"][0]),
-                         (7000.0, 5900.0, 5000.0, 4100.0, 3400.0, 2800.0, 2200.0, 1700.0, 1200.0))
+                         (6500.0, 5200.0, 4100.0, 3100.0, 2300.0, 1600.0, 1000.0))
         self.assertEqual(app.rte_outer_list_plan(app.RTE_OUTER_LIST_WIDTH_TEXT),
                          (7000.0, 200.0, 5000.0, 500.0, 2000.0, 300.0, 6000.0, 1000.0, 3500.0, 200.0, 7000.0))
         note = app.RTE_SCAN_NOTES["Angle+Field"]
@@ -3220,7 +3220,7 @@ class OuterRowPageTests(unittest.TestCase):
         self.assertEqual(panel.ppms_simple_mode.get(), "Angle+Field")
         self.assertFalse(any(w.grid_removed for w in listed), "shown at start-up")
         self.assertEqual(panel.rte_outer_ranges["Angle+Field"][0].get(),
-                         "7000, 5900, 5000, 4100, 3400, 2800, 2200, 1700, 1200")
+                         "6500, 5200, 4100, 3100, 2300, 1600, 1000")
         self.mode(panel, "Angle")
         self.assertTrue(all(w.grid_removed for w in listed), "removed on Angle")
         self.mode(panel, "Angle+Field")
@@ -3231,7 +3231,7 @@ class OuterRowPageTests(unittest.TestCase):
         self.assertEqual(panel.rte_outer_label.get(), "Outer field G:")
         self.assertIs(entry.options["textvariable"], panel.rte_outer_ranges["Angle+Field"][0])
         self.assertEqual(panel.rte_outer_ranges["Angle+Field"][0].get(),
-                         "7000, 5900, 5000, 4100, 3400, 2800, 2200, 1700, 1200")
+                         "6500, 5200, 4100, 3100, 2300, 1600, 1000")
         self.assertEqual((entry.grid_options["row"], entry.grid_options["column"], entry.grid_options["columnspan"]),
                          (3, 1, 6))
         self.assertEqual(panel.rte_scan_note.get(), "Angle+Field: Stage °; outer: field G")

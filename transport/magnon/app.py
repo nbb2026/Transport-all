@@ -709,8 +709,8 @@ RTE_DEFAULT_SCAN_MODE = 'Angle+Field'
 RTE_ANGLE_DEFAULT_RANGE = ('0', '360', '5')
 FIELD_ANGLE_SCAN_MODE = 'Field+Angle'
 FIELD_CURRENT_SCAN_MODE = 'Field+Current'
-RTE_SCAN_MODES = ('Field', 'Current', 'Angle+Field', 'Angle+W-Field', 'Single-Angle', 'Angle+Current', FIELD_ANGLE_SCAN_MODE, FIELD_CURRENT_SCAN_MODE, 'Switch', 'Switch-loop', 'Switch2')
-RTE_ANGLE_FIELD_MODES = ('Angle+Field', 'Angle+W-Field', 'Single-Angle')
+RTE_SCAN_MODES = ('Field', 'Current', 'Angle+Field', 'Single-Angle', 'Angle+Current', FIELD_ANGLE_SCAN_MODE, FIELD_CURRENT_SCAN_MODE, 'Switch', 'Switch-loop', 'Switch2')
+RTE_ANGLE_FIELD_MODES = ('Angle+Field', 'Single-Angle')
 RTE_ANGLE_MODES = ('Angle', *RTE_ANGLE_FIELD_MODES, 'Angle+Current')
 RTE_ALTERNATING_MODES = (*RTE_ANGLE_FIELD_MODES, 'Angle+Current')
 RTE_STAGE_MODES = (*RTE_ANGLE_MODES, FIELD_ANGLE_SCAN_MODE)
@@ -730,7 +730,7 @@ SWITCH_6221_MODES = (SWITCH_SCAN_MODE, SWITCH_LOOP_SCAN_MODE)
 SWITCH_LOOP_DEFAULT_RANGE = ("22", "-22", "2")
 RTE_MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
-    "SHHV": ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current"),
+    "SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
     "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
     "NLH": ("Current",),
@@ -738,7 +738,7 @@ RTE_MEASUREMENTS = {
     "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
 }
 RTE_MEASUREMENT_START = {
-    "SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}),
+    "SHHV": dict(angle_field_g="70000, 47000, 35000, 27000, 21000, 17000, 14000, 12000, 10000", settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),
     # PHE Angle+Field at 1000 Oe alone (user, 2026-12-07, with a figure: "PHE default use 1000 Oe").
     "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="1000", acquire_s={"Angle+Field": "2"}),
     # AHE Field scan from -3 T to +3 T in 1500 Oe (user, 2026-12-07: "default use −3 T to +3 T, step 1500Oe").
@@ -778,8 +778,8 @@ RTE_DEFAULT_MEASUREMENT = "SHHV"
 RTE_SCAN_BOX_FIRST = True
 RTE_PLOT_TITLE_TAIL = 'X, Y, phase vs measured field / excitation current / sample angle / pulse current'
 RTE_LIVE_BESIDE_PAD_PX = 10
-RTE_FIELD_OUTER_MODES = ('Angle+Field', 'Angle+W-Field', 'Single-Angle', *SWITCH_MODES)
-RTE_FIELD_LIST_MODES = ('Angle+Field', 'Angle+W-Field', 'Single-Angle', *SWITCH_MODES)
+RTE_FIELD_OUTER_MODES = ('Angle+Field', 'Single-Angle', *SWITCH_MODES)
+RTE_FIELD_LIST_MODES = ('Angle+Field', 'Single-Angle', *SWITCH_MODES)
 RTE_SCAN_ROWS_LAST_COLUMN = 14
 RTE_SR830_ADDRESSES = (9, 10, 11)
 SWITCH_DEFAULT_PULSES_MA = '14, 12, 10, 8, 6, 4, 2, 0, -2, -4, -6, -8, -10, -12, -14, -12, -10, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10, 12, 14'
@@ -803,7 +803,6 @@ RTE_OUTER_ROWS = {
     'Angle+Field': dict(label='Outer field G:',
                          defaults=('200, 300, 400, 500, 600, 700, 800, 900, 1000',),
                          index_column='outer_field_index', listed=True),
-    'Angle+W-Field': dict(label='Outer field G:', defaults=('5000, 10000, 15000, 20000, 25000, 30000, 35000, 40000, 45000, 50000, 55000, 60000',), index_column='outer_field_index', listed=True, long=True),
     'Single-Angle': dict(label='Outer field G:', defaults=('200',), index_column='outer_field_index', listed=True),
     'Angle+Current': dict(label='Outer 6221 mA RMS:', defaults=('0.01', '1', '0.01'),
                           index_column='outer_current_index'),
@@ -5786,7 +5785,6 @@ RTE_SCAN_NOTES = {
     'Current': 'Field: PPMS Oe',
     'Angle': 'Angle: rotator °; field: PPMS Oe',
     'Angle+Field': 'Angle+Field: Stage °; outer: field G',
-    'Angle+W-Field': 'Angle+W-Field: Stage °; outer: field G',
     'Single-Angle': 'Single-Angle: Stage °; field G',
     'Angle+Current': 'Angle+Current: Stage °; outer: 6221 mA',
     'Field+Angle': 'Field+Angle: PPMS Oe; outer: rotator °',

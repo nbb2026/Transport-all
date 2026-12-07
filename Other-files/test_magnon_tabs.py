@@ -47,7 +47,7 @@ class TabsTests(unittest.TestCase):
     def test_the_measurements_and_their_scans(self):
         self.assertEqual(list(app.RTE_MEASUREMENTS), ORDER)
         self.assertEqual(app.RTE_MEASUREMENTS, {
-            "PHE": ("Angle+Field", "Angle+Current"), "SHHV": ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current"),
+            "PHE": ("Angle+Field", "Angle+Current"), "SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
             "SSE": ("Field", "Field+Angle", "Field+Current"), "Switch-IP": ("Switch", "Switch-loop", "Switch2"), "NLH": ("Current",),
             "AHE": ("Field", "Field+Angle", "Field+Current"), "Switch-OOP": ("Switch", "Switch-loop", "Switch2")})
 
@@ -101,14 +101,23 @@ class TabsTests(unittest.TestCase):
         self.assertEqual((self.panel.ppms_simple_mode.get(), [v.get() for v in self.panel.ppms_simple_range]), ("Field", ["-200", "200", "5"]),
                          "the other tabs' field sweeps unchanged")
 
-    def test_shhv_w_field_starts_at_5000_to_60000_oe(self):
-        # User, 2026-12-07: "the SHHV angle+W-Field use 5000, 10000, ... 60000 Oe".
-        self.assertEqual(app.RTE_OUTER_ROWS["Angle+W-Field"]["defaults"], (", ".join(str(5000 * n) for n in range(1, 13)),))
+    def test_shhv_angle_field_starts_at_70000_to_10000_oe_and_w_field_is_gone(self):
+        # User, 2026-12-07: "70000 → 47000 → 35000 → 27000 → 21000 → 17000 → 14000 → 12000 → 10000 Oe use this for
+        # PPMS-SHHV scan field default sequence. delete the Wfield scan mode. only use this for Angle+Field scan pls."
+        fields = "70000, 47000, 35000, 27000, 21000, 17000, 14000, 12000, 10000"
+        for table in (app.RTE_ANGLE_MODES, app.RTE_ANGLE_FIELD_MODES, app.RTE_ALTERNATING_MODES, app.RTE_STAGE_MODES, app.RTE_FIELD_OUTER_MODES,
+                      app.RTE_FIELD_LIST_MODES, app.RTE_SCAN_MODES, app.RTE_OUTER_ROWS, app.RTE_SCAN_NOTES, *app.RTE_MEASUREMENTS.values()):
+            self.assertNotIn("Angle+W-Field", table)
         self.choose("SHHV")
-        self.panel.ppms_simple_mode.set("Angle+W-Field")
+        self.panel.ppms_simple_mode.set("Angle+Field")
         self.panel._rte_mode_changed()
-        self.assertEqual(self.panel.rte_outer_ranges["Angle+W-Field"][0].get(), "5000, 10000, 15000, 20000, 25000, 30000, 35000, 40000, 45000, 50000, 55000, 60000")
-        self.assertLess(60000, app.PPMS_FIELD_LIMIT_OE)
+        self.assertEqual(self.panel.rte_outer_ranges["Angle+Field"][0].get(), fields)
+        self.assertLess(70000, app.PPMS_FIELD_LIMIT_OE)
+        self.assertLessEqual(70000, app.RTE_OUTER_FIELD_MAX_G)
+        self.choose("PHE")
+        self.assertEqual(self.panel.rte_outer_ranges["Angle+Field"][0].get(), "1000", "PHE keeps its own")
+        self.choose("SHHV")
+        self.assertEqual(self.panel.rte_outer_ranges["Angle+Field"][0].get(), fields)
 
     def test_phe_angle_field_starts_at_1000_oe_alone(self):
         # User, 2026-12-07, with a figure: "PHE default use 1000 Oe".

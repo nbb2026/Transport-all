@@ -9187,6 +9187,7 @@ MAGNON_ROTATOR_MAX_DEG = 370.0
 MAGNON_CLOSE_WAIT_S = 1900.0
 MAGNON_FIELD_LEFT = "left as it was"
 MAGNON_LINK = None
+MAGNON_SHARED_INSTRUMENTS = ("6221", "2400", "830_a", "830_b", "830_c")
 def magnon_link():
     if MAGNON_LINK is None:
         raise RuntimeError("The Magnon tabs are not attached to the PPMS program")
@@ -9762,8 +9763,31 @@ class MagnonPanel(RTEPanel):
         self.post_ui(show)
         return results
 
+    def _initialize_ppms_state(self):
+        super()._initialize_ppms_state()
+        # One connection per instrument for the whole program (user, 2026-12-07: "once the device is connected. it
+        # should be also showed in green LED in other module"; their choice "Share connections"): these tabs use the
+        # PPMS tab's 6221, 2400 and SR830s.  The Zurich stays each side's own (different code on the two sides).
+        if MAGNON_LINK is not None:
+            shared = getattr(MAGNON_LINK.state, 'ppms_instrument_controllers', None) or {}
+            for key in MAGNON_SHARED_INSTRUMENTS:
+                if key in shared and key in self.ppms_instrument_controllers:
+                    self.ppms_instrument_controllers[key] = shared[key]
+
+    def connect_ppms_device(self, key):
+        if key in MAGNON_SHARED_INSTRUMENTS and self._magnon_refused(f'{self.ppms_page_name} instruments'):
+            return
+        super().connect_ppms_device(key)
+
+    def disconnect_ppms_device(self, key):
+        if key in MAGNON_SHARED_INSTRUMENTS and self._magnon_refused(f'{self.ppms_page_name} instruments'):
+            return
+        super().disconnect_ppms_device(key)
+
     def _rte_idle_read(self, expected):
         # The PPMS tab reads the PPMS once a second: these tabs show that reading and do not ask the PPMS again.
+        # While the PPMS tab runs a scan, a macro or a command, the shared 6221 and SR830s are its own: not read here.
+        held = bool(MAGNON_LINK is not None and MAGNON_LINK.busy_reason())
         link, magnet = magnon_link(), self.rte_controllers['lakeshore']
         data = link.cached()
         field_display, stage_display, magnet_display = 'PPMS: not connected (connect it in the PPMS tab)', 'Rotator: PPMS not connected', None
@@ -9786,6 +9810,9 @@ class MagnonPanel(RTEPanel):
             if not self.ppms_instrument_controllers[key].connected:
                 references[key] = ('Not connected', False, False)
                 continue
+            if held:
+                references[key] = ('In use by the PPMS tab', True, False)
+                continue
             try:
                 frequency = self._ppms_query_numbers(key, 'FREQ?', 1)[0]
                 status = self._ppms_read_sr830_status(key)
@@ -9793,7 +9820,7 @@ class MagnonPanel(RTEPanel):
                 references[key] = ('LOCK reference locked' if valid else 'WARNING reference unlocked / frequency mismatch', valid, bool(status & 7))
             except Exception as error:
                 references[key] = ('Read failed: ' + short_status_error(error, 45), False, False)
-        return dict(field_display=field_display, current_display=self._read_ppms_current_display(), references=references, stage_display=stage_display, magnet_display=magnet_display)
+        return dict(field_display=field_display, current_display='in use by the PPMS tab' if held else self._read_ppms_current_display(), references=references, stage_display=stage_display, magnet_display=magnet_display)
 
     def _rte_show_magnet_choice(self):
         for widgets in (self.__dict__.get('rte_supply_widgets') or {}).values():
@@ -9849,12 +9876,58 @@ class MagnonTabs:
                 self.notebook.insert(shell.log_tab, self.spare_tabs[-1], text=name)
         self.panel = MagnonPanel(shell, self.page_tab)
         self.notebook.bind("<<NotebookTabChanged>>", self.tab_changed, add="+")
+        self.guard_ppms_tab()
+
+    def guard_ppms_tab(self) -> None:
+        """The PPMS tab does not connect or disconnect a shared instrument while these tabs run a scan or a job."""
+        ppms = getattr(self.shell, "ppms_panel", None)
+        if ppms is None:
+            return
+        for name in ("connect_ppms_device", "disconnect_ppms_device"):
+            original = getattr(ppms, name, None)
+            if original is None:
+                continue
+            def guarded(key, original=original):
+                if key in MAGNON_SHARED_INSTRUMENTS and self.busy():
+                    messagebox.showinfo("PPMS external instruments", "A scan or a job of the measurement tabs is using the instruments. "
+                                        "Wait for it to end, or stop it there, then try again here.", parent=self.shell.root)
+                    return
+                original(key)
+            setattr(ppms, name, guarded)
+
+    def sync_instruments(self) -> None:
+        """Both sides show what the shared 6221, 2400 and SR830s are now: run on every change of tab."""
+        state, ppms = self.shell.state, getattr(self.shell, "ppms_panel", None)
+        pages = [self.panel] + ([ppms] if ppms is not None else [])
+        for key in MAGNON_SHARED_INSTRUMENTS:
+            controller = (getattr(state, "ppms_instrument_controllers", None) or {}).get(key)
+            if controller is None:
+                continue
+            for page in pages:
+                status = (page.__dict__.get("ppms_device_connection_vars") or {}).get(key)
+                if status is not None:
+                    text = status.get()
+                    if controller.connected and not text.startswith("Connecting") and text != "Connected":
+                        status.set("Connected")
+                    elif not controller.connected and text == "Connected":
+                        status.set("Not connected")
+                resource = (page.__dict__.get("ppms_resource_vars") or {}).get(key)
+                if resource is not None and controller.connected and controller.resource_name and resource.get().strip() != controller.resource_name:
+                    resource.set(controller.resource_name)
+        for page in pages:
+            if not hasattr(page, "_update_ppms_control_ui"):
+                continue
+            try:
+                page._update_ppms_control_ui()
+            except Exception as error:
+                self.shell.append_log(f"Instruments: the connection lights were not refreshed: {error}")
 
     def tab_changed(self, _event=None) -> None:
         try:
             shown = self.notebook.nametowidget(self.notebook.select())
         except (tk.TclError, KeyError):
             return
+        self.sync_instruments()
         if shown not in self.spare_tabs:
             return
         names = tuple(RTE_MEASUREMENTS)

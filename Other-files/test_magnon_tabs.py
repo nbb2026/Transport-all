@@ -293,5 +293,100 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(panel.rte_controllers["lakeshore"].check_rate(panel.rte_magnet_rate.get()), 100.0)
 
 
+class SharedInstrumentsTests(unittest.TestCase):
+    """User, 2026-12-07: "once the device is connected. it should be also showed in green LED in other module"; their
+    choice "Share connections": one 6221, 2400 and SR830-1/2/3 connection for the PPMS tab and the measurement tabs."""
+
+    class Device:
+        def __init__(self, label):
+            self.label, self.connected, self.resource_name, self.lock = label, False, "", threading.RLock()
+            self.disconnects = 0
+
+        def disconnect(self):
+            self.disconnects += 1
+            self.connected = False
+
+    class PPMSTabWithInstruments(support.FakeTab):
+        def __init__(self, state):
+            super().__init__(state)
+            self.ppms_device_connection_vars = {key: support.Var("Not connected") for key in app.MAGNON_SHARED_INSTRUMENTS}
+            self.ppms_resource_vars = {key: support.Var("") for key in app.MAGNON_SHARED_INSTRUMENTS}
+            self.calls, self.refreshed = [], 0
+
+        def connect_ppms_device(self, key):
+            self.calls.append(("connect", key))
+
+        def disconnect_ppms_device(self, key):
+            self.calls.append(("disconnect", key))
+
+        def _update_ppms_control_ui(self):
+            self.refreshed += 1
+
+    def setUp(self):
+        support.fast_timing(self)
+        self.shell = support.FakeShell()
+        self.devices = {key: self.Device(key) for key in app.MAGNON_SHARED_INSTRUMENTS}
+        self.shell.state.ppms_instrument_controllers = self.devices
+        self.shell.ppms_panel = self.PPMSTabWithInstruments(self.shell.state)
+        support.attach_link(self, self.shell)
+        self.tabs = support.build_tabs(self.shell)
+        self.panel = self.tabs.panel
+        self.addCleanup(self.panel.ppms_executor.shutdown, wait=True)
+        self.showinfo = Mock()
+        for name, value in (("showinfo", self.showinfo), ("showerror", Mock())):
+            guard = patch.object(app.messagebox, name, value)
+            guard.start()
+            self.addCleanup(guard.stop)
+
+    def test_the_measurement_tabs_use_the_ppms_tabs_instruments(self):
+        for key in app.MAGNON_SHARED_INSTRUMENTS:
+            self.assertIs(self.panel.ppms_instrument_controllers[key], self.devices[key])
+        self.assertNotIn("zurich", app.MAGNON_SHARED_INSTRUMENTS, "the Zurich stays each side's own")
+
+    def test_a_change_of_tab_shows_the_connections_on_both_sides(self):
+        device = self.devices["6221"]
+        device.connected, device.resource_name = True, "GPIB0::30::INSTR"
+        self.tabs.tab_changed()
+        ppms = self.shell.ppms_panel
+        self.assertEqual(self.panel.ppms_device_connection_vars["6221"].get(), "Connected")
+        self.assertEqual(ppms.ppms_device_connection_vars["6221"].get(), "Connected")
+        self.assertEqual(self.panel.ppms_resource_vars["6221"].get(), "GPIB0::30::INSTR")
+        self.assertGreaterEqual(ppms.refreshed, 1)
+        device.connected = False
+        self.tabs.tab_changed()
+        self.assertEqual(self.panel.ppms_device_connection_vars["6221"].get(), "Not connected")
+        self.assertEqual(ppms.ppms_device_connection_vars["6221"].get(), "Not connected")
+        self.assertEqual(self.panel.ppms_device_connection_vars["2400"].get(), "Not connected")
+
+    def test_the_ppms_tab_does_not_connect_or_disconnect_while_the_measurement_tabs_run(self):
+        ppms = self.shell.ppms_panel
+        ppms.disconnect_ppms_device("6221")
+        self.assertEqual(ppms.calls, [("disconnect", "6221")])
+        self.panel.__dict__["ppms_field_scan_running"] = True
+        ppms.disconnect_ppms_device("6221")
+        ppms.connect_ppms_device("830_a")
+        self.assertEqual(ppms.calls, [("disconnect", "6221")], "refused while a scan of the measurement tabs runs")
+        self.assertEqual(self.showinfo.call_count, 2)
+
+    def test_the_measurement_tabs_do_not_disconnect_while_the_ppms_tab_scans(self):
+        self.devices["6221"].connected = True
+        self.shell.state.scan_running = True
+        self.panel.disconnect_ppms_device("6221")
+        self.assertEqual(self.devices["6221"].disconnects, 0)
+        self.assertIn("A scan of the PPMS tab is running", self.showinfo.call_args[0][1])
+        self.shell.state.scan_running = False
+        self.panel.disconnect_ppms_device("6221")
+        self.assertEqual(self.devices["6221"].disconnects, 1)
+
+    def test_no_instrument_reads_while_the_ppms_tab_scans(self):
+        self.devices["830_a"].connected = True
+        self.shell.state.scan_running = True
+        with patch.object(self.panel, "_ppms_query_numbers", side_effect=AssertionError("read while the PPMS tab scans")), \
+                patch.object(self.panel, "_read_ppms_current_display", side_effect=AssertionError("read while the PPMS tab scans")):
+            data = self.panel._rte_idle_read(317.3)
+        self.assertEqual(data["references"]["830_a"][0], "In use by the PPMS tab")
+        self.assertEqual(data["current_display"], "in use by the PPMS tab")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -446,6 +446,7 @@ class SharedPanelTests(unittest.TestCase):
     class Zurich:
         def __init__(self):
             self.mfli_connected, self.lock, self.disconnects = True, threading.RLock(), 0
+            self.mfli_device = "dev4435"
 
         def disconnect_mfli(self):
             self.disconnects += 1
@@ -529,26 +530,55 @@ class SharedPanelTests(unittest.TestCase):
         ppms.zurich_disconnect_button.options["command"]()
         self.assertEqual(ppms.calls, [("zurich", False)], "nor while these tabs set the Zurich")
 
-    def test_these_tabs_do_not_set_or_read_the_zurich_while_the_ppms_tab_holds_it(self):
+    def test_these_tabs_do_not_read_the_zurich_while_the_ppms_tab_holds_it(self):
         for holder in ("scan_running", "zurich_busy"):
             with self.subTest(holder=holder):
                 setattr(self.shell.state, holder, True)
                 self.shell.root.pending.clear()
-                with patch.object(app.RTEPanel, "connect_ppms2_zurich") as own_set, patch.object(app.RTEPanel, "disconnect_ppms2_zurich") as own_off, \
-                        patch.object(app.RTEPanel, "_poll_ppms2_zurich") as own_poll:
-                    self.panel.connect_ppms2_zurich(apply_only=True)
-                    self.panel.disconnect_ppms2_zurich()
+                with patch.object(app.RTEPanel, "_poll_ppms2_zurich") as own_poll:
                     self.panel._poll_ppms2_zurich()
-                self.assertEqual((own_set.call_count, own_off.call_count, own_poll.call_count), (0, 0, 0))
+                self.assertEqual(own_poll.call_count, 0)
                 self.assertEqual(self.shell.root.pending[-1][0], 1000, "the page's poll is kept going")
                 setattr(self.shell.state, holder, False)
         self.assertEqual(app.MAGNON_LINK.busy_reason(), "")
         self.shell.state.zurich_busy = True
         self.assertEqual(app.MAGNON_LINK.busy_reason(), "The PPMS tab is connecting or setting the Zurich")
         self.shell.state.zurich_busy = False
-        with patch.object(app.RTEPanel, "connect_ppms2_zurich") as own_set:
+        with patch.object(app.RTEPanel, "_poll_ppms2_zurich") as own_poll:
+            self.panel._poll_ppms2_zurich()
+        own_poll.assert_called_once_with()
+
+    def test_these_tabs_never_set_or_disconnect_the_shared_zurich(self):
+        # Independent review, 2026-12-07: a tab change applied this tab's harmonic to the device, which could land
+        # under a PPMS-tab scan that started in between.  The scans set the Zurich at their own start.
+        with patch.object(app.RTEPanel, "connect_ppms2_zurich") as own_set, patch.object(app.RTEPanel, "disconnect_ppms2_zurich") as own_off:
             self.panel.connect_ppms2_zurich(apply_only=True)
-        own_set.assert_called_once_with(apply_only=True)
+            self.panel.connect_ppms2_zurich()
+            self.panel.disconnect_ppms2_zurich()
+        self.assertEqual((own_set.call_count, own_off.call_count), (0, 0))
+
+    def test_the_mf_md_check_follows_the_panels_connection(self):
+        self.shell.state.zurich_has_md = False
+        self.assertIn("has no MF-MD option", self.panel._zurich_needs_md_text("1+2"))
+        self.assertIsNone(self.panel._zurich_needs_md_text("2"))
+        self.shell.state.zurich_has_md = True
+        self.assertIsNone(self.panel._zurich_needs_md_text("1+2+3"))
+
+    def test_the_avtech_row_is_in_the_connection_panel_for_switch2(self):
+        # Independent review, 2026-12-07: hidden with the page's own rows, Switch2 could not be started.
+        row = self.panel.rte_avtech_row
+        self.assertIs(row.parent, self.shell.ppms_panel.ppms_instruments_frame)
+        self.assertEqual((row.grid_options["row"], row.grid_options["columnspan"]), (5, 3))
+        entry, on, _off = self.panel.rte_connection_widgets["avtech"]
+        self.assertIs(entry.parent, row)
+        self.assertIs(entry.options["textvariable"], self.panel.rte_resources["avtech"])
+        self.assertTrue(row.grid_removed, "not shown for SHHV")
+        self.panel.ppms_simple_mode.set(app.SWITCH2_SCAN_MODE)
+        self.panel._rte_show_avtech_row()
+        self.assertFalse(row.grid_removed, "shown for Switch2")
+        with patch.object(self.panel, "_rte_connect") as connect:
+            on.options["command"]()
+        connect.assert_called_once_with("avtech")
 
     def test_the_close_here_leaves_the_shared_zurich_to_the_ppms_tab(self):
         self.panel.safe_close_ppms()

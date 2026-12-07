@@ -2531,14 +2531,44 @@ class MagnonPanel(RTEPanel):
         super()._poll_ppms2_zurich()
 
     def connect_ppms2_zurich(self, *, apply_only=False):
-        if self._magnon_zurich_held():
+        # The shared Zurich is connected and set from the connection panel; these tabs' scans set their own harmonic,
+        # reference and TC at their start.  A tab change here does not touch the device (independent review,
+        # 2026-12-07: it could change the Zurich under a PPMS-tab scan that started in between).
+        if self.__dict__.get('magnon_zurich_shared'):
             return
         super().connect_ppms2_zurich(apply_only=apply_only)
 
     def disconnect_ppms2_zurich(self):
-        if self._magnon_zurich_held():
+        if self.__dict__.get('magnon_zurich_shared'):
             return
         super().disconnect_ppms2_zurich()
+
+    def _zurich_needs_md_text(self, harmonic):
+        # Whether the shared Zurich has MF-MD is learnt by the connection panel's connect.
+        if self.__dict__.get('magnon_zurich_shared'):
+            self.zurich_has_md = bool(getattr(MAGNON_LINK.state, 'zurich_has_md', True))
+        return super()._zurich_needs_md_text(harmonic)
+
+    def _magnon_build_avtech_row(self, ppms):
+        """The Avtech (Switch2's pulser) in the connection panel too, shown as on the page: for Switch2 or when
+        connected (independent review, 2026-12-07: hidden with the page's own rows, Switch2 could not start)."""
+        if 'avtech' not in self.__dict__.get('rte_resources', {}):
+            return
+        group = ttk.Frame(ppms.ppms_instruments_frame)
+        group.grid(row=5, column=0, columnspan=3, sticky='w', pady=(3, 0), padx=2)
+        ttk.Label(group, text='Avtech', width=13).grid(row=0, column=0, sticky='w')
+        entry = ttk.Entry(group, textvariable=self.rte_resources['avtech'], width=18)
+        entry.grid(row=0, column=1)
+        on = ttk.Button(group, text='Connect', width=8, command=lambda: self._rte_connect('avtech'))
+        on.grid(row=0, column=2)
+        off = ttk.Button(group, text='Disconnect', width=10, command=lambda: self._rte_disconnect('avtech'))
+        off.grid(row=0, column=3)
+        self._create_connection_indicator(group, 'rte_avtech').grid(row=0, column=4, padx=3)
+        ttk.Label(group, textvariable=self.rte_connections['avtech'], width=13).grid(row=0, column=5, sticky='w')
+        self.rte_connection_widgets['avtech'] = (entry, on, off)
+        group.grid_remove()
+        self.rte_avtech_row, self.rte_avtech_row_shown = group, False
+        self._rte_show_avtech_row()
 
     def build_ppms_ui(self):
         super().build_ppms_ui()
@@ -2548,6 +2578,7 @@ class MagnonPanel(RTEPanel):
         if measurement is not None and self._magnon_connection_panel() is not None:
             measurement.grid_remove()
             measurement.grid = measurement.grid_configure = lambda *_a, **_k: None
+            self._magnon_build_avtech_row(self._magnon_connection_panel())
         combo = self.__dict__.get('rte_magnet_choice_combo')
         if not isinstance(combo, tk.Widget):
             return
@@ -2647,7 +2678,7 @@ class MagnonTabs:
         if poll is not None:
             def polled(poll=poll):
                 if held() and not (self.shell.closing or getattr(ppms.state, "closed", False)):
-                    self.shell.root.after(1000, ppms._poll_ppms2_zurich)
+                    ppms.zurich_after_id = self.shell.root.after(1000, ppms._poll_ppms2_zurich)
                     return
                 poll()
             ppms._poll_ppms2_zurich = polled

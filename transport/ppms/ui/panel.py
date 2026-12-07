@@ -1220,7 +1220,8 @@ class PPMSPanelView:
 
         def place(_event=None) -> None:
             try:
-                available = content.winfo_width() or 0
+                # The instruments and live readings may sit in the connection panel above all tabs: its width.
+                available = instruments.master.winfo_width() or 0
                 if available <= 1:
                     return
                 one, inset = harm_width(), self.shell._pair_inset(control)
@@ -1280,7 +1281,7 @@ class PPMSPanelView:
                     column=column + 6 * (row % 2) if columns == 2 else column,
                 )
 
-        for widget in (content, scan):
+        for widget in (content, scan, *((instruments.master,) if instruments.master is not content else ())):
             widget.bind("<Configure>", place, add="+")
         place()
 

@@ -92,7 +92,8 @@ set "OLD_HASH=%HASH%"
 if /i "%OLD_HASH%"=="%NEW_HASH%" goto already_newest
 
 rem --- 3. never under a running program ----------------------------------------
-tasklist /FI "IMAGENAME eq %EXE%" /NH 2>nul | find /I "%EXE%" >nul
+rem (CSV: the table form cuts image names to 25 characters, and this one is longer)
+tasklist /FI "IMAGENAME eq %EXE%" /NH /FO CSV 2>nul | find /I "%EXE%" >nul
 if not errorlevel 1 goto running
 
 rem --- 4. download, check, replace ---------------------------------------------
@@ -173,7 +174,7 @@ if exist "_update_version.tmp" del /q "_update_version.tmp" >nul 2>nul
 if exist "_update_sha256.tmp" del /q "_update_sha256.tmp" >nul 2>nul
 if not "%START_AFTER%"=="1" goto finish_no_start
 if not exist "%EXE%" goto finish_no_start
-tasklist /FI "IMAGENAME eq %EXE%" /NH 2>nul | find /I "%EXE%" >nul
+tasklist /FI "IMAGENAME eq %EXE%" /NH /FO CSV 2>nul | find /I "%EXE%" >nul
 if not errorlevel 1 goto finish_no_start
 echo Starting %EXE% ...
 start "" "%EXE%"

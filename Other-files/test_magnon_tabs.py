@@ -110,6 +110,11 @@ class TabsTests(unittest.TestCase):
         self.assertEqual(self.panel.rte_outer_ranges["Angle+W-Field"][0].get(), "5000, 10000, 15000, 20000, 25000, 30000, 35000, 40000, 45000, 50000, 55000, 60000")
         self.assertLess(60000, app.PPMS_FIELD_LIMIT_OE)
 
+    def test_phe_angle_field_starts_at_1000_oe_alone(self):
+        # User, 2026-12-07, with a figure: "PHE default use 1000 Oe".
+        self.choose("PHE")
+        self.assertEqual((self.panel.ppms_simple_mode.get(), self.panel.rte_outer_ranges["Angle+Field"][0].get()), ("Angle+Field", "1000"))
+
     def test_every_measurement_can_be_chosen_in_turn(self):
         for title in ORDER + ORDER[::-1]:
             self.choose(title)
@@ -512,16 +517,35 @@ class SharedPanelTests(unittest.TestCase):
         self.panel.rte_measurement_frame.grid(row=0, column=0)
         self.assertTrue(self.panel.rte_measurement_frame.grid_removed, "the page's layout cannot put it back")
 
-    def test_the_3706a_row_is_in_the_connection_panel_and_always_shown(self):
-        holder = next(w for w in self.made if w.parent is self.shell.ppms_panel.ppms_instruments_frame)
-        self.assertEqual((holder.grid_options["row"], holder.grid_options["columnspan"]), (4, 3), "under the Zurich row")
-        (row,) = self.panel.rte_matrix_rows
-        self.assertIs(row.parent, holder)
-        self.assertIs(self.panel.rte_controllers["matrix"].connected, False)
+    def test_the_3706a_cell_is_under_the_2400_with_set_pad(self):
+        # User, 2026-12-07: "3706 under 2400, add a button named Set pad. after click it then to set pad pls".
+        (cell,) = self.panel.rte_matrix_rows
+        self.assertIs(cell.parent, self.shell.ppms_panel.ppms_instruments_frame)
+        self.assertEqual((cell.grid_options["row"], cell.grid_options["column"]), (2, 0), "left column, under the 2400")
+        parts = {w.options.get("text"): w for w in self.made if w.parent is cell}
+        self.assertEqual(parts["3706A matrix:"].options["width"], app.PPMS_CELL_LABEL_CHARS[0], "lined up with the Keithleys")
+        self.assertEqual([w.options["textvariable"] for w in self.made if w.parent is cell and "textvariable" in w.options][0],
+                         self.panel.rte_resources["matrix"])
+        window = self.panel.magnon_pads_window
+        self.assertIs(window.options["shown"], False, "the pads wait for Set pad")
+        self.assertEqual(window.options["title"], "3706A pads")
+        parts["Set pad"].options["command"]()
+        self.assertIs(window.options["shown"], True)
+        window.options["WM_DELETE_WINDOW"]()
+        self.assertIs(window.options["shown"], False, "closing only hides it")
+        pads = [w for w in self.made if w.options.get("textvariable") in self.panel.rte_matrix_pad_vars]
+        self.assertEqual(len(pads), 4)
+        self.assertEqual({w.parent.parent for w in pads}, {window}, "the I+, I-, V+, V- boxes are in the window")
+        buttons = {w.options.get("text"): w for w in self.made if w.parent is pads[0].parent}
+        self.assertEqual(buttons["Apply pads"].options["command"], self.panel._rte_matrix_apply)
+        with patch.object(self.panel, "_rte_matrix_apply") as apply:
+            buttons["Open all"].options["command"]()
+        apply.assert_called_once_with(open_all=True)
+        self.assertEqual(len(self.panel.rte_matrix_widgets), 6, "boxes and buttons follow the page's busy state")
         for name in app.RTE_MEASUREMENTS:
             self.panel.__dict__["rte_measurement"] = name
             self.panel._rte_show_matrix_rows(False)
-            self.assertFalse(row.grid_removed, name)
+            self.assertFalse(cell.grid_removed, name)
 
     def test_the_zurich_is_the_connection_panels(self):
         ppms = self.shell.ppms_panel
@@ -586,7 +610,7 @@ class SharedPanelTests(unittest.TestCase):
         # Independent review, 2026-12-07: hidden with the page's own rows, Switch2 could not be started.
         row = self.panel.rte_avtech_row
         self.assertIs(row.parent, self.shell.ppms_panel.ppms_instruments_frame)
-        self.assertEqual((row.grid_options["row"], row.grid_options["columnspan"]), (5, 3))
+        self.assertEqual((row.grid_options["row"], row.grid_options["column"]), (4, 0), "left column, under the 3706A")
         entry, on, _off = self.panel.rte_connection_widgets["avtech"]
         self.assertIs(entry.parent, row)
         self.assertIs(entry.options["textvariable"], self.panel.rte_resources["avtech"])

@@ -118,6 +118,11 @@ class Widget:
     def bind(self, *args, **kwargs): pass
     def configure(self, **kwargs): self.options.update(kwargs)
     def grid_size(self): return (18, 9)
+    def withdraw(self): self.options["shown"] = False
+    def deiconify(self): self.options["shown"] = True
+    def lift(self): pass
+    def title(self, text): self.options["title"] = text
+    def protocol(self, name, callback): self.options[name] = callback
 
 
 class Recorder(Widget):
@@ -332,6 +337,7 @@ class stand_in_widgets:
         for name in ("Frame", "LabelFrame", "Label", "Entry", "Button", "Combobox", "Checkbutton", "Progressbar"):
             stack.enter_context(patch.object(app.ttk, name, Recorder))
         stack.enter_context(patch.object(app.tk, "Canvas", Recorder))
+        stack.enter_context(patch.object(app.tk, "Toplevel", Recorder))
         for name in ("StringVar", "IntVar", "BooleanVar"):
             stack.enter_context(patch.object(app.tk, name, Var))
         stack.enter_context(patch.object(app, "ThreadPoolExecutor", ImmediateExecutor))

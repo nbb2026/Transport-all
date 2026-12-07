@@ -131,6 +131,9 @@ from transport.ppms.ui.theme import (
 from transport.common.harmonics import parse_harmonic_mode, schedule_harmonic_passes
 
 PPMS_HELIUM_HISTORY_FILENAME = "PPMS_He_history.csv"
+# The instrument cells' names, in characters, right-aligned so that the boxes of a column line up (user, 2026-12-07:
+# "put zurich under 830 and align them"): left column Keithleys, 3706A, Reference; right column SR830s and Zurich.
+PPMS_CELL_LABEL_CHARS = (14, 12)
 PPMS_SR830_RESOURCE_OPTIONS = tuple(
     f"GPIB0::{address}::INSTR" for address in (9, 10, 11, 8)
 )
@@ -341,7 +344,9 @@ class PPMSPanelView:
         if isinstance(area, tk.Widget):
             shared = ttk.Frame(area)
             shared.grid(row=0, column=0, sticky="ew")
-            shared.columnconfigure(0, weight=2)
+            # The live readings take as much of the spare width as the instruments (user, 2026-12-07: "make the
+            # live reading wider").
+            shared.columnconfigure(0, weight=1)
             shared.columnconfigure(1, weight=1)
         self.ppms_connection_frame = shared
 
@@ -418,6 +423,12 @@ class PPMSPanelView:
         status = ttk.Label(environment, width=1)
         status.grid(row=0, column=10, sticky="ew")
         show_trimmed(status, self.ppms_connection_shown_var)
+        # A reminder at the row's right end (user, 2026-12-07: "add a note to the right blank in this row that is Use
+        # same channel for bonding!").
+        self.ppms_bonding_note = ttk.Label(
+            environment, text="Use same channel for bonding!", foreground="#c00000"
+        )
+        self.ppms_bonding_note.grid(row=0, column=11, sticky="e", padx=(8, 4))
 
         metrics_outer = ttk.LabelFrame(shared, text="Live readings", padding=3)
         self.ppms_metrics_frame = metrics_outer
@@ -618,7 +629,12 @@ class PPMSPanelView:
         ):
             cell = ttk.Frame(instruments)
             cell.grid(row=cell_row, column=cell_column, sticky="ew", padx=2)
-            name = ttk.Label(cell, text=f"{labels[key]}:")
+            name = ttk.Label(
+                cell,
+                text=f"{labels[key]}:",
+                width=PPMS_CELL_LABEL_CHARS[cell_column],
+                anchor="e",
+            )
             name.grid(row=0, column=0, sticky="e", pady=2)
             if key in PPMS_SR830_KEYS:
                 entry = ttk.Combobox(
@@ -1061,35 +1077,36 @@ class PPMSPanelView:
         )
 
     def _build_zurich_ui(self) -> None:
-        row = ttk.Frame(self.ppms_instruments_frame)
-        compact = False
-        row.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(3, 0), padx=2)
-        row.columnconfigure(11, weight=1)
-        ttk.Label(row, text="Zurich MFLI").grid(row=0, column=0)
-        self.zurich_entries = []
-        for column, variable, width in (
-            (1, self.zurich_resource, 12),
-            (5, self.zurich_timeconstant, 7),
-        ):
-            if column == 1:
-                entry = create_zurich_chooser(row, variable, match_chars=None)
-                extra = entry.zurich_shortfall
-            else:
-                entry = ttk.Entry(row, textvariable=variable, width=width)
-                extra = 0
-            entry.grid(row=0, column=column, padx=(3, 3 + extra))
-            self.zurich_entries.append(entry)
-        self.ppms_zurich_reference_label = ttk.Label(row, text="Reference")
-        self.ppms_zurich_reference_label.grid(row=0, column=2, padx=(4, 2))
+        # Laid out as an SR830 cell, under SR830-3; its Reference at the left, under the 3706A; the TC box is not
+        # shown (user, 2026-12-07: "put zurich under 830 and align them. connect/apply settings button change to
+        # connect. the zurich panel should be same like 830. Put reference on the leftest. hide TC settings").
+        rack = self.ppms_instruments_frame
+        row = ttk.Frame(rack)
+        row.grid(row=3, column=1, sticky="ew", padx=2)
+        ttk.Label(
+            row, text="Zurich MFLI:", width=PPMS_CELL_LABEL_CHARS[1], anchor="e"
+        ).grid(row=0, column=0, sticky="e", pady=2)
+        chooser = create_zurich_chooser(row, self.zurich_resource, match_chars=None)
+        chooser.grid(row=0, column=1, sticky="w", padx=(0, 3), pady=2)
+        # The TC box keeps its 1 s; it is not placed in the window.
+        self.zurich_entries = [
+            chooser,
+            ttk.Entry(row, textvariable=self.zurich_timeconstant, width=7),
+        ]
+        reference = ttk.Frame(rack)
+        reference.grid(row=3, column=0, sticky="ew", padx=2)
+        self.ppms_zurich_reference_label = ttk.Label(
+            reference, text="Reference:", width=PPMS_CELL_LABEL_CHARS[0], anchor="e"
+        )
+        self.ppms_zurich_reference_label.grid(row=0, column=0, sticky="e", pady=2)
         self.zurich_reference_combo = ttk.Combobox(
-            row,
+            reference,
             textvariable=self.zurich_reference,
             values=tuple(NONLOCAL_MFLI_REFERENCE_INPUTS),
             state="readonly",
-            width=12,
+            width=16,
         )
-        self.zurich_reference_combo.grid(row=0, column=3)
-        ttk.Label(row, text="TC (s)").grid(row=0, column=4, padx=(4, 2))
+        self.zurich_reference_combo.grid(row=0, column=1, sticky="w", padx=(0, 3), pady=2)
         zurich_row = 3
         ttk.Label(self.ppms_settings_panel, text="Zurich harmonic").grid(
             row=zurich_row, column=13, sticky="e", padx=(12, 3)
@@ -1121,10 +1138,11 @@ class PPMSPanelView:
         )
         self.zurich_connect_button = ttk.Button(
             row,
-            text="Connect / apply settings",
+            text="Connect",
             command=self.connect_ppms2_zurich,
+            width=8,
         )
-        self.zurich_connect_button.grid(row=0, column=8, padx=4)
+        self.zurich_connect_button.grid(row=0, column=3, padx=2, pady=2)
         self.zurich_disconnect_button = ttk.Button(
             row,
             text="Disconnect",
@@ -1132,12 +1150,12 @@ class PPMSPanelView:
             state="disabled",
             width=10,
         )
-        self.zurich_disconnect_button.grid(row=0, column=9)
+        self.zurich_disconnect_button.grid(row=0, column=4, padx=2, pady=2)
         self.shell._create_connection_indicator(
             row, "zurich_connection"
-        ).grid(row=0, column=10, padx=3, sticky="w")
-        status_label = ttk.Label(row, width=1, wraplength=0)
-        status_label.grid(row=0, column=11, sticky="ew")
+        ).grid(row=0, column=5, padx=(8, 1), pady=2)
+        status_label = ttk.Label(row, width=13, wraplength=0)
+        status_label.grid(row=0, column=6, sticky="w", padx=(1, 8), pady=2)
         show_trimmed(status_label, self.zurich_status)
 
         self.zurich_canvases = {}
@@ -1324,7 +1342,10 @@ class PPMSPanelView:
                 )
                 compact.trace_add("write", refresh)
                 refresh()
-            name.configure(text=f"{key}:" if tight and not sr830 else text)
+            name.configure(
+                text=f"{key}:" if tight and not sr830 else text,
+                width=0 if tight else PPMS_CELL_LABEL_CHARS[1 if sr830 else 0],
+            )
             entry.configure(
                 width=(12 if sr830 else 13)
                 if tight
@@ -1338,10 +1359,9 @@ class PPMSPanelView:
         label = getattr(self, "ppms_zurich_reference_label", None)
         button = getattr(self, "zurich_connect_button", None)
         if label is not None and button is not None:
-            label.configure(text="Ref." if tight else "Reference")
-            button.configure(
-                text="Connect" if tight else "Connect / apply settings",
-                width=8 if tight else "",
+            label.configure(
+                text="Ref.:" if tight else "Reference:",
+                width=0 if tight else PPMS_CELL_LABEL_CHARS[0],
             )
 
     def _ppms_compact_status(self, source: tk.StringVar) -> tk.StringVar:

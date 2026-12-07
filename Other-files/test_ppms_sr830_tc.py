@@ -337,13 +337,38 @@ class PageTests(NoWindows):
         self.assertEqual(panel.ppms_sr830_time_constant_var.get(), "1 s")
         self.assertEqual(panel._ppms_sr830_time_constant_code(), 10)
 
-    def test_the_zurich_row_says_tc_s_on_ppms(self):
+    def test_the_zurich_cell_is_like_the_sr830s_under_sr830_3(self):
+        """User, 2026-12-07: "put zurich under 830 and align them. connect/apply settings button change to connect. the
+        zurich panel should be same like 830. Put reference on the leftest. hide TC settings"."""
         panel, ttk = build_ppms_panel()
-        (name,) = [w for w in ttk.made if w.options.get("text") == "Zurich MFLI"]
-        row = [w.options.get("text") for w in name.master.children if w.kind == "Label"]
-        self.assertIn("TC (s)", row)
-        self.assertNotIn("Time constant s", self.texts(ttk))
-        self.assertIn(panel.zurich_timeconstant, [w.options.get("textvariable") for w in name.master.children])
+        (name,) = [w for w in ttk.made if w.options.get("text") == "Zurich MFLI:"]
+        cell = name.master
+        self.assertEqual((cell.grid_options["row"], cell.grid_options["column"]), (3, 1))
+        sr830 = panel.ppms_device_resource_widgets["830_c"].master
+        self.assertEqual((sr830.grid_options["row"], sr830.grid_options["column"]), (2, 1), "SR830-3 above it")
+        layout = lambda frame: [(w.kind, w.grid_options["column"]) for w in sorted(
+            (w for w in frame.children if w.grid_options), key=lambda w: w.grid_options["column"])]
+        # Name, (device chooser in column 1, made outside these stand-ins), Connect, Disconnect, light, status.
+        self.assertEqual(layout(cell), [("Label", 0), ("Button", 3), ("Button", 4), ("StandIn", 5), ("Label", 6)])
+        self.assertEqual([column for _, column in layout(sr830)], [0, 1, 3, 4, 5, 6], "the same columns as SR830-3")
+        self.assertEqual(name.options["width"], sr830.children[0].options["width"], "names of one width")
+        self.assertEqual((panel.zurich_connect_button.options["text"], panel.zurich_connect_button.options["width"]), ("Connect", 8))
+        tc = panel.zurich_entries[1]
+        self.assertIs(tc.options["textvariable"], panel.zurich_timeconstant)
+        self.assertIsNone(tc.grid_options, "the TC box is not shown")
+        self.assertEqual(panel.zurich_timeconstant.get(), "1")
+        self.assertNotIn("TC (s)", self.texts(ttk))
+        reference = panel.zurich_reference_combo.master
+        self.assertEqual((reference.grid_options["row"], reference.grid_options["column"]), (3, 0), "Reference at the left")
+        self.assertEqual(panel.ppms_zurich_reference_label.options["text"], "Reference:")
+
+    def test_the_ppms_row_says_use_the_same_channel_for_bonding(self):
+        # User, 2026-12-07: "add a note to the right blank in this row that is Use same channel for bonding!".
+        panel, _ttk = build_ppms_panel()
+        note = panel.ppms_bonding_note
+        self.assertEqual(note.options["text"], "Use same channel for bonding!")
+        self.assertIs(note.master, panel.ppms_connect_button.master, "in the PPMS MultiVu row")
+        self.assertEqual(note.grid_options["column"], 11)
 
 class ConnectTests(NoWindows):
     def connect(self, panel, key="830_a", label=None, keeps=None):

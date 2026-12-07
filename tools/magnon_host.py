@@ -60,6 +60,8 @@ PACKAGE_IMPORTS = {
     "transport.ppms.engine.motor": ("PPMSMotorDebug",),
     "transport.ppms.engine.runner": ("ppms_field_is_ready",),
     "transport.ppms.engine.field_lifecycle": ("finalize_ppms_field_persistent", "is_ppms_field_fault", "is_ppms_field_persistent"),
+    # The connection panel's cell name width, so that the 3706A and Avtech cells line up with the PPMS tab's.
+    "transport.ppms.ui.panel": ("PPMS_CELL_LABEL_CHARS",),
     # (the protocol constants and ppms_scan_axis are named in ppms_package_glue.py, whose table is read after this one)
 }
 # Lines after the imports.  _PROGRAM_FILE stands for the main program's
@@ -1536,7 +1538,8 @@ RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_
 # settings pls."): Settle s 1 and Acquire s 3 in Angle+Field, Angle+W-Field and Angle+Current (were 0.5 and 2, 2, 5).
 RTE_MEASUREMENT_START = {
     "SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}),
-    "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="200, 1000", acquire_s={"Angle+Field": "2"}),
+    # PHE Angle+Field at 1000 Oe alone (user, 2026-12-07, with a figure: "PHE default use 1000 Oe").
+    "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="1000", acquire_s={"Angle+Field": "2"}),
     # AHE Field scan from -3 T to +3 T in 1500 Oe (user, 2026-12-07: "default use −3 T to +3 T, step 1500Oe").
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-30000", "30000", "1500")}),
     "SSE": dict(scan="Field", current_ma="1.5", harmonic_a="2"),
@@ -2495,13 +2498,62 @@ class MagnonPanel(RTEPanel):
         ppms = getattr(MAGNON_LINK.shell, 'ppms_panel', None)
         return ppms if getattr(ppms, 'ppms_instruments_frame', None) is not None else None
 
+    def _magnon_panel_cell(self, ppms, row, text, key):
+        """A cell of the connection panel laid out as the PPMS tab's Keithley cells (left column, name right-aligned
+        to the same width): name, address box, Connect, Disconnect, light, status.  Returns the cell and its widgets."""
+        cell = ttk.Frame(ppms.ppms_instruments_frame)
+        cell.grid(row=row, column=0, sticky='ew', padx=2)
+        ttk.Label(cell, text=text, width=PPMS_CELL_LABEL_CHARS[0], anchor='e').grid(row=0, column=0, sticky='e', pady=2)
+        entry = ttk.Entry(cell, textvariable=self.rte_resources[key], width=18)
+        entry.grid(row=0, column=1, sticky='w', padx=(0, 3), pady=2)
+        return cell, entry
+
     def _rte_build_matrix_rows(self, instruments):
-        # The 3706A in the one connection panel, under the Zurich (user, 2026-12-07: "add 3706A connection").
+        # The 3706A in the one connection panel, under the Keithley 2400; its pads in a window opened by "Set pad"
+        # (user, 2026-12-07: "add 3706A connection"; then "3706 under 2400, add a button named Set pad. after click it
+        # then to set pad pls").
         ppms = self._magnon_connection_panel()
-        if ppms is not None:
-            instruments = ttk.Frame(ppms.ppms_instruments_frame)
-            instruments.grid(row=4, column=0, columnspan=3, sticky='w', pady=(3, 0), padx=2)
-        super()._rte_build_matrix_rows(instruments)
+        if ppms is None:
+            return super()._rte_build_matrix_rows(instruments)
+        self.rte_resources['matrix'] = tk.StringVar(value=K3706_DEFAULT_RESOURCE)
+        self.rte_connections['matrix'] = tk.StringVar(value='Not connected')
+        cell, entry = self._magnon_panel_cell(ppms, 2, '3706A matrix:', 'matrix')
+        on = ttk.Button(cell, text='Connect', width=8, command=self._rte_matrix_connect)
+        on.grid(row=0, column=3, padx=2, pady=2)
+        off = ttk.Button(cell, text='Disconnect', width=10, command=self._rte_matrix_disconnect)
+        off.grid(row=0, column=4, padx=2, pady=2)
+        self._create_connection_indicator(cell, 'rte_matrix').grid(row=0, column=5, padx=(8, 1), pady=2)
+        ttk.Label(cell, textvariable=self.rte_connections['matrix'], width=13).grid(row=0, column=6, sticky='w', padx=(1, 8), pady=2)
+        ttk.Button(cell, text='Set pad', width=8, command=self._magnon_show_pads).grid(row=0, column=7, padx=2, pady=2)
+        self.rte_connection_widgets['matrix'] = (entry, on, off)
+        window = self.magnon_pads_window = tk.Toplevel(self.root)
+        window.withdraw()
+        window.title('3706A pads')
+        window.protocol('WM_DELETE_WINDOW', window.withdraw)
+        pads = ttk.Frame(window, padding=8)
+        pads.grid(row=0, column=0, sticky='nsew')
+        self.rte_matrix_pad_vars, self.rte_matrix_widgets = [], []
+        for index, (name, _row) in enumerate(K3706_LINES):
+            variable = tk.StringVar(value='')
+            ttk.Label(pads, text=name).grid(row=0, column=2 * index, padx=(8 if index else 0, 2))
+            box = ttk.Entry(pads, textvariable=variable, width=4)
+            box.grid(row=0, column=2 * index + 1)
+            self.rte_matrix_pad_vars.append(variable)
+            self.rte_matrix_widgets.append((box, 'normal'))
+        apply_pads = ttk.Button(pads, text='Apply pads', width=10, command=self._rte_matrix_apply)
+        apply_pads.grid(row=0, column=2 * len(K3706_LINES), padx=(10, 0))
+        open_all = ttk.Button(pads, text='Open all', width=8, command=lambda: self._rte_matrix_apply(open_all=True))
+        open_all.grid(row=0, column=2 * len(K3706_LINES) + 1, padx=(4, 0))
+        ttk.Label(pads, textvariable=self.rte_connections['matrix']).grid(row=1, column=0, columnspan=2 * len(K3706_LINES) + 2, sticky='w', pady=(6, 0))
+        self.rte_matrix_widgets += [(apply_pads, 'normal'), (open_all, 'normal')]
+        self.rte_matrix_rows, self.rte_matrix_rows_shown = (cell,), True
+
+    def _magnon_show_pads(self):
+        window = self.__dict__.get('magnon_pads_window')
+        if window is None:
+            return
+        window.deiconify()
+        window.lift()
 
     def _rte_show_matrix_rows(self, two_columns):
         # Always shown in the one connection panel, whatever the tab.
@@ -2557,17 +2609,13 @@ class MagnonPanel(RTEPanel):
         connected (independent review, 2026-12-07: hidden with the page's own rows, Switch2 could not start)."""
         if 'avtech' not in self.__dict__.get('rte_resources', {}):
             return
-        group = ttk.Frame(ppms.ppms_instruments_frame)
-        group.grid(row=5, column=0, columnspan=3, sticky='w', pady=(3, 0), padx=2)
-        ttk.Label(group, text='Avtech', width=13).grid(row=0, column=0, sticky='w')
-        entry = ttk.Entry(group, textvariable=self.rte_resources['avtech'], width=18)
-        entry.grid(row=0, column=1)
+        group, entry = self._magnon_panel_cell(ppms, 4, 'Avtech:', 'avtech')
         on = ttk.Button(group, text='Connect', width=8, command=lambda: self._rte_connect('avtech'))
-        on.grid(row=0, column=2)
+        on.grid(row=0, column=3, padx=2, pady=2)
         off = ttk.Button(group, text='Disconnect', width=10, command=lambda: self._rte_disconnect('avtech'))
-        off.grid(row=0, column=3)
-        self._create_connection_indicator(group, 'rte_avtech').grid(row=0, column=4, padx=3)
-        ttk.Label(group, textvariable=self.rte_connections['avtech'], width=13).grid(row=0, column=5, sticky='w')
+        off.grid(row=0, column=4, padx=2, pady=2)
+        self._create_connection_indicator(group, 'rte_avtech').grid(row=0, column=5, padx=(8, 1), pady=2)
+        ttk.Label(group, textvariable=self.rte_connections['avtech'], width=13).grid(row=0, column=6, sticky='w', padx=(1, 8), pady=2)
         self.rte_connection_widgets['avtech'] = (entry, on, off)
         group.grid_remove()
         self.rte_avtech_row, self.rte_avtech_row_shown = group, False

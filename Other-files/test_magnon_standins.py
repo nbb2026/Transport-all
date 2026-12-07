@@ -210,7 +210,7 @@ class MagnetTests(Base):
         self.assertIs(magnet.output_on, False)
         self.assertEqual(magnet.describe(), dict(model="PPMS magnet", backend=app.PPMS_QDINSTRUMENT_BACKEND, unit="Oe", field_limit_oe=89900.0,
                                                  approach="Linear", mode_during_scan="Driven to each field, then Persistent there",
-                                                 end_of_scan="0 Oe, Persistent"))
+                                                 end_of_scan="left where it is (only PPMS to 0 Oe zeroes it)"))
 
     def test_the_field_limit(self):
         magnet = self.magnet

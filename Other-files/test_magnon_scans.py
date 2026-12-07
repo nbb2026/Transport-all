@@ -94,20 +94,8 @@ class Scans(support.MagnonEndToEnd):
         self.assert_nothing_else_was_used(h)
 
     def assert_field_zeroed_at_the_end(self, h, status):
-        self.assertEqual(sequence(h)[-3:], OFF + [ZERO], "the 6221 off and read back, then the field to 0 Oe Persistent at 100 Oe/s")
-        self.assertEqual(h.remote.commands.count(ZERO_COMMAND), 1)
-        self.assertEqual(h.remote.status(), "Persistent")
-        self.assertIs(h.panel.rte_controllers["lakeshore"].driven, False)
-        self.assertEqual(h.panel.ppms_field_scan_status_var.get(), status)
-        events = self.events(h)
-        self.assertEqual(events[-1]["event"], "run_finished")
-        self.assertEqual(events[-1]["outputs"], {"6221": "zeroed", "kepco": "zeroed"})
-        self.assertEqual(events[-1]["status"], status)
-        self.assertEqual((h.panel.rte_drive_live.get(), h.panel.ppms_current_live_var.get()), ("PPMS field: 0 Oe, Persistent", "OFF / 0 mA"))
-        self.assertFalse(h.panel.ppms_field_scan_running)
-        self.assert_held_busy(h)
-        self.assert_nothing_else_was_used(h)
-
+        # Since 2026-12-07 (user: "only the "PPMS to 0 Oe" button will takes field to 0 Oe pls!") a scan's end leaves the field.
+        self.assert_field_left_persistent(h, status)
 
 class AngleScans(Scans):
     def test_angle_field_three_fields_with_alternating_sweeps(self):
@@ -193,12 +181,12 @@ class AngleScans(Scans):
         self.start(h)
         h.showerror.assert_not_called()
         self.assertEqual(h.askyesno.call_args.args[0], "SHHV Angle+Field scan")
-        self.assertEqual(self.field_commands(h), points(-250) + [ZERO_COMMAND])
+        self.assertEqual(self.field_commands(h), points(-250))
         self.assertEqual(self.moves(h), [10.0, 0.0])
         rows = self.rows(h)
         self.assertEqual([(r["measurement"], r["scan_mode"], r["outer_target_field_g"], r["stage_angle_deg"], r["measured_field_g"]) for r in rows],
                          [("PHE", "Angle+Field", "-250.0", "10.0", "-249.5"), ("PHE", "Angle+Field", "-250.0", "0.01", "-249.5")])
-        self.assert_field_zeroed_at_the_end(h, "Completed; PPMS and 6221 zeroed; stage at +0.010°")
+        self.assert_field_zeroed_at_the_end(h, "Completed; 6221 zeroed; PPMS field left as it was; stage at +0.010°")
 
 
 class FieldScans(Scans):
@@ -207,12 +195,12 @@ class FieldScans(Scans):
         h.rotator.angle = 37.5
         self.start(h)
         h.showerror.assert_not_called()
-        self.assertEqual(self.field_commands(h), points(-100, 0, 100, 0, -100) + [ZERO_COMMAND],
+        self.assertEqual(self.field_commands(h), points(-100, 0, 100, 0, -100),
                          "the range is in Oe: every point is one Driven field command")
         self.assertEqual(self.moves(h), [], "the rotator is not turned")
         self.assertEqual(h.rotator.moves, [])
         self.assertEqual(sequence(h), [("6221", "on", 1.5), field(-100), ("lockins", "first"), field(0), ("lockins", "read"), field(100), ("lockins", "read"),
-                                       field(0), ("lockins", "read"), field(-100), ("lockins", "read"), *OFF, ZERO])
+                                       field(0), ("lockins", "read"), field(-100), ("lockins", "read"), *OFF])
         rows = self.rows(h)
         self.assertEqual([(r["measurement"], r["scan_mode"], r["point"], r["measured_field_g"], r["kepco_programmed_current_a"]) for r in rows],
                          [("SSE", "Field", str(point), f"{target + 0.5}", f"{target}") for point, target in enumerate((-100.0, 0.0, 100.0, 0.0, -100.0), 1)])
@@ -220,7 +208,7 @@ class FieldScans(Scans):
                          "the rotator's angle as it stood, read once")
         for name in ("stage_target_deg", "outer_target_field_g", "outer_field_index", "outer_angle_index", "outer_current_index"):
             self.assertNotIn(name, rows[0])
-        self.assert_field_zeroed_at_the_end(h, "Completed; PPMS and 6221 zeroed")
+        self.assert_field_zeroed_at_the_end(h, "Completed; 6221 zeroed; PPMS field left as it was")
 
     def test_field_angle(self):
         h = self.make(measurement="AHE", mode="Field+Angle", span=("-100", "100", "100"), outer="0, 10", rate="50")
@@ -228,19 +216,19 @@ class FieldScans(Scans):
         h.showerror.assert_not_called()
         self.assertEqual(h.askyesno.call_args.args[0], "SHHV Field+Angle scan")
         sweep = points(-100, 0, 100)
-        self.assertEqual(self.field_commands(h), sweep + sweep + [ZERO_COMMAND])
+        self.assertEqual(self.field_commands(h), sweep + sweep)
         self.assertEqual(self.moves(h), [0.0, 10.0])
         self.assertEqual(sequence(h), [
             ("6221", "on", 0.5), ("stage", "move", 0.0), ("stage", "at", 0.0),
             field(-100), ("lockins", "first"), field(0), ("lockins", "read"), field(100), ("lockins", "read"),
             ("stage", "move", 10.0), ("stage", "at", 10.01),
-            field(-100), ("lockins", "read"), field(0), ("lockins", "read"), field(100), ("lockins", "read"), *OFF, ZERO])
+            field(-100), ("lockins", "read"), field(0), ("lockins", "read"), field(100), ("lockins", "read"), *OFF])
         rows = self.rows(h)
         self.assertEqual([(r["scan_mode"], r["outer_angle_index"], r["stage_target_deg"], r["stage_angle_deg"], r["measured_field_g"]) for r in rows],
                          [("Field+Angle", "1", "0.0", "0.0", "-99.5"), ("Field+Angle", "1", "0.0", "0.0", "0.5"), ("Field+Angle", "1", "0.0", "0.0", "100.5"),
                           ("Field+Angle", "2", "10.0", "10.01", "-99.5"), ("Field+Angle", "2", "10.0", "10.01", "0.5"), ("Field+Angle", "2", "10.0", "10.01", "100.5")])
         self.assertEqual({r["measurement"] for r in rows}, {"AHE"})
-        self.assert_field_zeroed_at_the_end(h, "Completed; PPMS and 6221 zeroed; stage at +10.010°")
+        self.assert_field_zeroed_at_the_end(h, "Completed; 6221 zeroed; PPMS field left as it was; stage at +10.010°")
 
     def test_field_current(self):
         h = self.make(measurement="AHE", mode="Field+Current", span=("-100", "100", "100"), outer="0.5, 2", rate="120")
@@ -248,18 +236,18 @@ class FieldScans(Scans):
         h.showerror.assert_not_called()
         self.assertEqual(h.askyesno.call_args.args[0], "SHHV Field+Current scan")
         sweep = points(-100, 0, 100, rate=120.0)
-        self.assertEqual(self.field_commands(h), sweep + sweep + [ZERO_COMMAND])
+        self.assertEqual(self.field_commands(h), sweep + sweep)
         self.assertEqual(self.moves(h), [])
         self.assertEqual(sequence(h), [
             ("6221", "on", 0.5), field(-100, 120.0), ("lockins", "first"), field(0, 120.0), ("lockins", "read"), field(100, 120.0), ("lockins", "read"),
             ("6221", "current", 2.0), field(-100, 120.0), ("lockins", "first"), field(0, 120.0), ("lockins", "read"), field(100, 120.0), ("lockins", "read"),
-            *OFF, ZERO])
+            *OFF])
         rows = self.rows(h)
         self.assertEqual([(r["scan_mode"], r["outer_current_index"], r["6221_current_rms_ma"], r["measured_field_g"]) for r in rows],
                          [("Field+Current", "1", "0.5", "-99.5"), ("Field+Current", "1", "0.5", "0.5"), ("Field+Current", "1", "0.5", "100.5"),
                           ("Field+Current", "2", "2.0", "-99.5"), ("Field+Current", "2", "2.0", "0.5"), ("Field+Current", "2", "2.0", "100.5")])
         self.assertEqual({r["stage_angle_deg"] for r in rows}, {"0.0"})
-        self.assert_field_zeroed_at_the_end(h, "Completed; PPMS and 6221 zeroed")
+        self.assert_field_zeroed_at_the_end(h, "Completed; 6221 zeroed; PPMS field left as it was")
 
 
 class CurrentScans(Scans):
@@ -344,14 +332,14 @@ class SwitchScans(Scans):
         self.start(h)
         h.showerror.assert_not_called()
         self.assertEqual(h.askyesno.call_args.args[0], "SHHV scan")
-        self.assertEqual(self.field_commands(h), points(0, 100, 0, -50, 0) + [ZERO_COMMAND],
+        self.assertEqual(self.field_commands(h), points(0, 100, 0, -50, 0),
                          "the read field first, then each state's field and the read field again; a state written at the read field sends none")
         self.assertEqual(self.moves(h), [0.0, 90.0, 90.0])
         self.assertEqual(self.steps(h), [
             field(0),
             ("stage", "move", 0.0), field(100), ("pulse", -2.0, 30.0), field(0), ("read on",), ("lockins", "first"),
             ("stage", "move", 90.0), field(-50), ("pulse", 2.0, 50.0), field(0), ("read on",), ("lockins", "read"),
-            ("stage", "move", 90.0), ("pulse", 0.0, 30.0), ("read on",), ("lockins", "read"), ZERO])
+            ("stage", "move", 90.0), ("pulse", 0.0, 30.0), ("read on",), ("lockins", "read")])
         rotator_steps = [entry[2:5] for entry in h.log if entry[0] == "rotator"]
         self.assertEqual(len(rotator_steps), 101, "0 to 90 degrees in 100 steps, then one more to 90 from the 90.01 read back")
         self.assertEqual((rotator_steps[0], rotator_steps[99]), ((0.9, 0, 90.0), (90.0, 0, 90.0)))
@@ -364,8 +352,8 @@ class SwitchScans(Scans):
         self.assertEqual({(r["measurement"], r["outer_target_field_g"], r["outer_field_index"]) for r in rows}, {("Switch-IP", "0.0", "1")})
         self.assertEqual([(float(r["pulse_current_ma"]), float(r["pulse_width_s"])) for r in rows], [(-2.0, 3e-5), (2.0, 5e-5), (0.0, 3e-5)])
         self.assertEqual(len(h.fake.trains), 2, "0 mA sends no pulse")
-        self.assertEqual(sequence(h)[-3:], OFF + [ZERO])
-        self.assert_field_zeroed_at_the_end(h, "Completed; PPMS and 6221 zeroed; stage at +90.010°")
+        self.assertEqual(sequence(h)[-2:], OFF)
+        self.assert_field_zeroed_at_the_end(h, "Completed; 6221 zeroed; PPMS field left as it was; stage at +90.010°")
 
     def test_switch_states_read_at_a_typed_zero_field(self):
         h = self.make_switch("Switch", measurement="Switch-OOP", rate="50")
@@ -374,24 +362,24 @@ class SwitchScans(Scans):
         h.panel.ppms_field_scan_loop_var.set("1")
         self.start(h)
         h.showerror.assert_not_called()
-        self.assertEqual(self.field_commands(h), points(-62, 300, -62) + [ZERO_COMMAND])
+        self.assertEqual(self.field_commands(h), points(-62, 300, -62))
         self.assertEqual(h.rotator.moves, [], "no angle typed: the rotator is not turned")
         rows = self.rows(h)
         self.assertEqual([(r["state"], r["write_field_g"], r["measured_field_g"], r["outer_target_field_g"]) for r in rows],
                          [("1", "300.5", "-61.5", "-62.0"), ("2", "", "-61.5", "-62.0")])
-        self.assert_field_zeroed_at_the_end(h, "Completed; PPMS and 6221 zeroed")
+        self.assert_field_zeroed_at_the_end(h, "Completed; 6221 zeroed; PPMS field left as it was")
 
     def test_switch_loop(self):
         h = self.make_switch("Switch-loop", span=("2", "-2", "2"), outer="300, -300", rate="50")
         h.rotator.angle = 45.0
         self.start(h)
         h.showerror.assert_not_called()
-        self.assertEqual(self.field_commands(h), points(300, -300) + [ZERO_COMMAND])
+        self.assertEqual(self.field_commands(h), points(300, -300))
         self.assertEqual(h.rotator.moves, [])
         loop = [("pulse", 2.0, 50.0), ("read on",), ("lockins", "read"), ("pulse", 0.0, 50.0), ("read on",), ("lockins", "read"),
                 ("pulse", -2.0, 50.0), ("read on",), ("lockins", "read")]
         first = [("lockins", "first") if index == 2 else step for index, step in enumerate(loop)]
-        self.assertEqual(self.steps(h), [field(300)] + first + [field(-300)] + loop + [ZERO])
+        self.assertEqual(self.steps(h), [field(300)] + first + [field(-300)] + loop)
         rows = self.rows(h)
         self.assertEqual([(r["scan_mode"], r["outer_target_field_g"], r["outer_field_index"], float(r["pulse_current_ma"]), r["measured_field_g"]) for r in rows],
                          [("Switch-loop", "300.0", "1", 2.0, "300.5"), ("Switch-loop", "300.0", "1", 0.0, "300.5"), ("Switch-loop", "300.0", "1", -2.0, "300.5"),
@@ -407,11 +395,14 @@ class SwitchScans(Scans):
                 on = False
             elif entry[0] == "ppms" and entry[2:6] != ZERO_COMMAND:
                 self.assertFalse(on, entry)
-        self.assert_field_zeroed_at_the_end(h, "Completed; PPMS and 6221 zeroed")
+        self.assert_field_zeroed_at_the_end(h, "Completed; 6221 zeroed; PPMS field left as it was")
 
 
 class StopTests(Scans):
     def assert_stopped(self, h, status):
+        self.assert_stopped_field_left(h, status)
+
+    def assert_stopped_zeroed(self, h, status):
         self.assertEqual(sequence(h)[-3:], OFF + [ZERO])
         self.assertEqual(h.panel.ppms_field_scan_status_var.get(), status)
         events = self.events(h)
@@ -457,9 +448,9 @@ class StopTests(Scans):
         h.remote.set_hooks[0.0] = lambda: setattr(h.remote, "pending", 40)
         h.remote.read_hooks.append(lambda sim: panel.stop_ppms_field_scan() if sim.target == 0.0 and sim.mode == DRIVEN and sim.pending == 30 else None)
         self.start(h)
-        self.assertEqual(self.field_commands(h), points(-1000) + [(0.0, 50.0, LINEAR, DRIVEN), ZERO_COMMAND])
+        self.assertEqual(self.field_commands(h), points(-1000) + [(0.0, 50.0, LINEAR, DRIVEN)])
         self.assertEqual([r["measured_field_g"] for r in self.rows(h)], ["-999.5"])
-        self.assert_stopped(h, "Stopped; PPMS and 6221 zeroed")
+        self.assert_stopped(h, "Stopped; 6221 zeroed; PPMS field left as it was")
 
     def test_stop_while_a_field_goes_persistent(self):
         # Stop while the PPMS sets the second field Persistent: that field is not measured, and the scan's own end
@@ -474,10 +465,10 @@ class StopTests(Scans):
                 panel.stop_ppms_field_scan()
         h.remote.read_hooks.append(press)
         self.start(h)
-        self.assertEqual(self.field_commands(h), points(-1000) + [(0.0, 50.0, LINEAR, DRIVEN), (0.0, 50.0, LINEAR, PERSISTENT), ZERO_COMMAND])
+        self.assertEqual(self.field_commands(h), points(-1000) + [(0.0, 50.0, LINEAR, DRIVEN), (0.0, 50.0, LINEAR, PERSISTENT)])
         self.assertEqual([r["measured_field_g"] for r in self.rows(h)], ["-999.5"], "the field that was stopped is not measured")
         self.assertIn("SHHV stopped during a magnet ramp", self.events(h)[-1]["stop_reason"])
-        self.assert_stopped(h, "Stopped; PPMS and 6221 zeroed")
+        self.assert_stopped(h, "Stopped; 6221 zeroed; PPMS field left as it was")
 
     def test_stop_during_a_rotator_move(self):
         h = self.make(mode="Angle+Field", outer="100, 200", span=("0", "10", "10"))
@@ -500,27 +491,27 @@ class StopTests(Scans):
         h.rotator.hooks[2.7] = stop_then_zero
         self.start(h)
         self.assertEqual(self.field_commands(h), points(100) + [ZERO_COMMAND], "PPMS to 0 Oe after Stop still takes the field to 0 Oe")
-        self.assert_stopped(h, "Stopped; PPMS and 6221 zeroed; stage stopped at +2.710°")
+        self.assert_stopped_zeroed(h, "Stopped; PPMS and 6221 zeroed; stage stopped at +2.710°")
 
-    def test_a_completed_shhv_scan_leaves_the_field_persistent_and_phe_still_zeroes(self):
-        h = self.make(mode="Angle+Field", outer="100", span=("0", "10", "10"))
-        self.start(h)
-        h.showerror.assert_not_called()
-        self.assertEqual(self.field_commands(h), points(100))
-        self.assert_field_left_persistent(h, "Completed; 6221 zeroed; PPMS field left as it was; stage at +10.010°")
-        h = self.make(measurement="PHE", mode="Angle+Field", outer="100", span=("0", "10", "10"))
-        self.start(h)
-        self.assertEqual(self.field_commands(h)[-1], ZERO_COMMAND, "the other tabs still zero the field")
+    def test_a_completed_scan_leaves_the_field_persistent_in_every_tab(self):
+        # User, 2026-12-07: "only the "PPMS to 0 Oe" button will takes field to 0 Oe pls!".
+        for measurement in ("SHHV", "PHE"):
+            with self.subTest(measurement=measurement):
+                h = self.make(measurement=measurement, mode="Angle+Field", outer="100", span=("0", "10", "10"))
+                self.start(h)
+                h.showerror.assert_not_called()
+                self.assertEqual(self.field_commands(h), points(100))
+                self.assert_field_left_persistent(h, "Completed; 6221 zeroed; PPMS field left as it was; stage at +10.010°")
 
-    def test_a_fault_after_shhv_stop_still_zeroes_the_field(self):
-        # Stop, then the rotator step under way fails: a failure, so the field goes to 0 Oe as for any failed scan.
+    def test_a_fault_after_stop_also_leaves_the_field(self):
+        # Stop, then the rotator step under way fails: a failed end leaves the field too (only PPMS to 0 Oe zeroes it).
         h = self.make(mode="Angle+Field", outer="100", span=("0", "10", "10"))
         h.rotator.hooks[1.8] = h.panel.stop_ppms_field_scan
         h.rotator.fail_at = 1.8
         self.start(h)
-        self.assertEqual(self.field_commands(h), points(100) + [ZERO_COMMAND])
+        self.assertEqual(self.field_commands(h), points(100))
         self.assertEqual(self.events(h)[-1]["outcome"], "error")
-        self.assertEqual(self.events(h)[-1]["outputs"], {"6221": "zeroed", "kepco": "zeroed"})
+        self.assertEqual(self.events(h)[-1]["outputs"], {"6221": "zeroed", "kepco": "left as it was"})
 
     def test_ppms_to_0_oe_while_the_6221_goes_off_after_shhv_stop(self):
         h = self.make(mode="Angle+Field", outer="100, 200", span=("0", "10", "10"))
@@ -533,16 +524,7 @@ class StopTests(Scans):
         panel._rte_zero_6221_after_scan = off
         self.start(h)
         self.assertEqual(self.field_commands(h), points(100) + [ZERO_COMMAND], "the press counts though the field step had not begun")
-        self.assert_stopped(h, "Stopped; PPMS and 6221 zeroed; stage stopped at +2.710°")
-
-    def test_closing_the_window_clears_the_shhv_stop(self):
-        h = self.make(mode="Angle+Field", outer="100", span=("0", "10", "10"))
-        h.panel.__dict__["magnon_stop_leaves_field"] = True
-        try:
-            h.panel.safe_close_ppms()
-        except Exception:
-            pass
-        self.assertIs(h.panel.__dict__.get("magnon_stop_leaves_field"), False)
+        self.assert_stopped_zeroed(h, "Stopped; PPMS and 6221 zeroed; stage stopped at +2.710°")
 
     def test_stop_stage_during_a_rotator_move_of_a_field_angle_scan(self):
         h = self.make(measurement="AHE", mode="Field+Angle", span=("-100", "100", "100"), outer="0, 10")
@@ -550,9 +532,9 @@ class StopTests(Scans):
         self.start(h)
         self.assertEqual([entry[2] for entry in h.log if entry[0] == "rotator"], [0.9, 1.8])
         sweep = points(-100, 0, 100)
-        self.assertEqual(self.field_commands(h), sweep + [ZERO_COMMAND], "no field of the second angle's sweep")
+        self.assertEqual(self.field_commands(h), sweep, "no field of the second angle's sweep")
         self.assertEqual(len(self.rows(h)), 3)
-        self.assert_stopped(h, "Stopped; PPMS and 6221 zeroed; stage stopped at +1.810°")
+        self.assert_stopped(h, "Stopped; 6221 zeroed; PPMS field left as it was; stage stopped at +1.810°")
 
     def test_stop_in_a_current_scan_leaves_the_field(self):
         h = self.make(measurement="NLH", mode="Current", span=("0.5", "1.5", "0.5"))
@@ -593,35 +575,34 @@ class FailureTests(Scans):
         h = self.make(mode="Angle+Field", outer="100, 200", span=("0", "10", "10"))
         h.remote.set_hooks[200.0] = lambda: setattr(h.remote, "status_override", "Quench")
         self.start(h)
-        self.assertEqual(self.field_commands(h), points(100) + [(200.0, 50.0, LINEAR, DRIVEN), ZERO_COMMAND],
-                         "the zero is still sent, once")
+        self.assertEqual(self.field_commands(h), points(100) + [(200.0, 50.0, LINEAR, DRIVEN)],
+                         "no 0 Oe at the end: only PPMS to 0 Oe zeroes the field")
         status = h.panel.ppms_field_scan_status_var.get()
         self.assertTrue(status.startswith("Failed: "), status)
         h.showerror.assert_called_once()
         message = h.showerror.call_args.args[1]
         self.assertIn("The PPMS reports the field status 'Quench' on the way to +200 Oe: check MultiVu", message)
-        self.assertIn("CHECK IT: PPMS not confirmed at zero.", message)
         events = self.events(h)
         self.assertEqual(events[-1]["outcome"], "error")
         self.assertEqual(events[-1]["outputs"]["6221"], "zeroed")
-        self.assertTrue(events[-1]["outputs"]["kepco"].startswith("zero FAILED: 0 Oe Persistent was not confirmed (blocked)"), events[-1]["outputs"])
+        self.assertEqual(events[-1]["outputs"]["kepco"], "left as it was")
         self.assertIs(h.panel.rte_controllers["lakeshore"].driven, True, "still marked as set by these tabs")
         self.assertEqual(len(self.rows(h)), 2)
         self.assertIs(h.state.environment_busy, False, "the PPMS tab is free again, to deal with the magnet")
         self.assert_nothing_else_was_used(h)
 
-    def test_a_failed_rotator_step_fails_the_scan_and_zeroes_the_field(self):
+    def test_a_failed_rotator_step_fails_the_scan_and_leaves_the_field(self):
         h = self.make(mode="Angle+Field", outer="100", span=("0", "10", "10"))
         h.rotator.fail_at = 1.8
         self.start(h)
         self.assertEqual([entry[2] for entry in h.log if entry[0] == "rotator"], [0.9, 1.8], "no further step")
-        self.assertEqual(self.field_commands(h), points(100) + [ZERO_COMMAND])
+        self.assertEqual(self.field_commands(h), points(100))
         h.showerror.assert_called_once()
         message = h.showerror.call_args.args[1]
         self.assertIn("The PPMS rotator move to +10° failed: Abnormal motor status", message)
-        self.assertIn("At the end: 6221 zeroed; PPMS zeroed", message)
+        self.assertIn("At the end: 6221 zeroed; PPMS left as it was", message)
         self.assertTrue(h.panel.ppms_field_scan_status_var.get().startswith("Failed: "))
-        self.assertEqual(self.events(h)[-1]["outputs"], {"6221": "zeroed", "kepco": "zeroed"})
+        self.assertEqual(self.events(h)[-1]["outputs"], {"6221": "zeroed", "kepco": "left as it was"})
         self.assertIs(h.state.environment_busy, False)
 
     def test_a_ppms_that_disconnects_during_a_scan(self):
@@ -709,7 +690,7 @@ class LeftoverStateTests(Scans):
                 self.start(h)
                 h.showerror.assert_not_called()
                 self.assertIn("+100.5 Oe", shown, "the field the scan read at its points")
-                self.assertEqual(tab.ppms_field_var.get(), "+0.5 Oe" if measurement == "PHE" else "+100.5 Oe", "PHE zeroes the field at the end; SHHV leaves it")
+                self.assertEqual(tab.ppms_field_var.get(), "+100.5 Oe", "the end leaves the field")
                 self.assertEqual(tab.ppms_temperature_var.get(), "300 K")
                 self.assertTrue(tab.ppms_angle_live_var.get().startswith("10.0100° / "), tab.ppms_angle_live_var.get())
                 self.assertEqual(tab.ppms_current_live_var.get(), "In use by the measurement tab (see its 6221 line)")
@@ -719,13 +700,13 @@ class LeftoverStateTests(Scans):
         panel = h.panel
         h.remote.set_hooks[0.0] = panel.stop_ppms_field_scan
         self.start(h)
-        self.assertEqual(panel.ppms_field_scan_status_var.get(), "Stopped; PPMS and 6221 zeroed")
+        self.assertEqual(panel.ppms_field_scan_status_var.get(), "Stopped; 6221 zeroed; PPMS field left as it was")
         h.remote.commands.clear()
         h.log.clear()
         self.start(h)
         h.showerror.assert_not_called()
-        self.assertEqual(self.field_commands(h), points(-100, 0, 100) + [ZERO_COMMAND])
-        self.assertEqual(panel.ppms_field_scan_status_var.get(), "Completed; PPMS and 6221 zeroed")
+        self.assertEqual(self.field_commands(h), points(-100, 0, 100))
+        self.assertEqual(panel.ppms_field_scan_status_var.get(), "Completed; 6221 zeroed; PPMS field left as it was")
         self.assert_held_busy(h)
 
     def test_two_harmonic_passes_of_a_field_sweep(self):
@@ -733,7 +714,7 @@ class LeftoverStateTests(Scans):
         h.panel.ppms_transport_harmonic_a_var.set("1+2")
         self.start(h)
         h.showerror.assert_not_called()
-        self.assertEqual(self.field_commands(h), points(-100, 100, -100, 100) + [ZERO_COMMAND],
+        self.assertEqual(self.field_commands(h), points(-100, 100, -100, 100),
                          "the field is not zeroed between the passes")
         self.assertEqual([(r["harmonic_pass"], r["sr830_8_harmonic"], r["measured_field_g"]) for r in self.rows(h)],
                          [("1", "1", "-99.5"), ("1", "1", "100.5"), ("2", "2", "-99.5"), ("2", "2", "100.5")])
@@ -840,10 +821,10 @@ class RefusalTests(Scans):
         h = self.make(measurement="SSE", mode="Field", span=("-100", "100", "100"), backend=MULTIPYVU)
         self.start(h)
         h.showerror.assert_not_called()
-        self.assertEqual(self.field_commands(h), points(-100, 0, 100) + [ZERO_COMMAND])
+        self.assertEqual(self.field_commands(h), points(-100, 0, 100))
         self.assertEqual({r["stage_angle_deg"] for r in self.rows(h)}, {""}, "no rotator angle without QDInstrument: left blank")
         self.assertEqual(h.rotator.reads, 0)
-        self.assertEqual(h.panel.ppms_field_scan_status_var.get(), "Completed; PPMS and 6221 zeroed")
+        self.assertEqual(h.panel.ppms_field_scan_status_var.get(), "Completed; 6221 zeroed; PPMS field left as it was")
 
     def test_a_field_outside_the_ppms_limit(self):
         for kwargs, states in ((dict(mode="Angle+Field", outer="100, 89901"), None),
@@ -1009,6 +990,34 @@ class ButtonsAndIdleTests(Scans):
         self.assertEqual(self.field_commands(h), [ZERO_COMMAND])
         self.assertEqual(h.remote.status(), "Persistent")
         self.assertIn("PPMS", h.panel.rte_drive_live.get())
+
+    def test_ppms_to_0_oe_during_a_scan_that_did_not_set_the_field(self):
+        # User, 2026-12-07: "only the "PPMS to 0 Oe" button will takes field to 0 Oe pls!": the press always ends at 0 Oe.
+        h = self.make(measurement="NLH", mode="Current", span=("0.5", "1.5", "0.5"))
+        panel, real = h.panel, h.panel._average_ppms_transport_sample
+
+        def average(*args):
+            panel._rte_zero()
+            return real(*args)
+        panel._average_ppms_transport_sample = average
+        self.start(h)
+        self.pump(h)
+        self.assertEqual(self.field_commands(h), [ZERO_COMMAND], "the scan set no field, yet the press takes it to 0 Oe once the scan has ended")
+        self.assertEqual(panel.rte_drive_live.get(), "PPMS field: 0 Oe, Persistent")
+
+    def test_ppms_to_0_oe_pressed_after_the_ends_field_step(self):
+        h = self.make(mode="Angle+Field", outer="100", span=("0", "10", "10"))
+        panel, real = h.panel, h.panel._rte_zero_outputs_after_scan
+
+        def end():
+            results = real()
+            panel._rte_zero()           # the scan still runs: its end's field step has passed
+            return results
+        panel._rte_zero_outputs_after_scan = end
+        self.start(h)
+        self.pump(h)
+        self.assertEqual(self.field_commands(h), points(100) + [ZERO_COMMAND], "the 0 Oe follows once the scan has ended")
+        self.assertEqual(h.remote.commands.count(ZERO_COMMAND), 1)
 
     def test_ppms_to_0_oe_sends_nothing_while_the_ppms_tab_runs_a_scan(self):
         h = self.make(mode="Angle+Field", outer="100")

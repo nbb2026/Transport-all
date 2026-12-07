@@ -215,17 +215,15 @@ class CloseDuringAScanTests(support.MagnonEndToEnd):
     def test_safe_close_waits_for_the_scans_own_end_and_releases_the_claim(self):
         h = self.running(measurement="SSE", mode="Field", span=("1000", "2000", "1000"))
         self.close(h)
-        self.assertEqual(self.field_commands(h), [(1000.0, 50.0, LINEAR, DRIVEN), ZERO_COMMAND],
-                         "when safe_close returns the scan's end has run: no further field, then 0 Oe Persistent")
-        self.assertEqual(h.remote.status(), "Persistent")
+        self.assertEqual(self.field_commands(h), [(1000.0, 50.0, LINEAR, DRIVEN)],
+                         "when safe_close returns the scan's end has run: no further field, and no 0 Oe (only PPMS to 0 Oe zeroes it)")
         self.assertEqual([entry[:2] for entry in h.log if entry[0] == "6221"], [("6221", "on"), ("6221", "off"), ("6221", "OUTP?")])
-        self.assertIs(h.panel.rte_controllers["lakeshore"].driven, False)
         self.assertIs(h.link.claimed, False, "the claim is released")
         self.assertIs(h.remote.connected, True, "the PPMS connection is left for the PPMS tab to close")
         with self.assertRaises(RuntimeError):
             h.executor.submit(lambda: None)         # the page's worker has ended
         events = self.events(h)
-        self.assertEqual((events[-1]["event"], events[-1]["outcome"], events[-1]["outputs"]), ("run_finished", "stopped", {"6221": "zeroed", "kepco": "zeroed"}))
+        self.assertEqual((events[-1]["event"], events[-1]["outcome"], events[-1]["outputs"]), ("run_finished", "stopped", {"6221": "zeroed", "kepco": "left as it was"}))
         self.assertEqual(self.rows(h), [], "no point was read")
         # What the scan and the page had posted for the Tk thread runs without touching a closed page.
         while h.ui:
@@ -262,7 +260,7 @@ class CloseDuringAScanTests(support.MagnonEndToEnd):
         closer.join(timeout=60)
         self.assertFalse(closer.is_alive())
         self.assertEqual([entry[2] for entry in h.log if entry[0] == "rotator"], [0.9, 1.8, 2.7, 3.6, 4.5], "no step after the one under way")
-        self.assertEqual(self.field_commands(h), [(1000.0, 50.0, LINEAR, DRIVEN), (1000.0, 50.0, LINEAR, PERSISTENT), ZERO_COMMAND])
+        self.assertEqual(self.field_commands(h), [(1000.0, 50.0, LINEAR, DRIVEN), (1000.0, 50.0, LINEAR, PERSISTENT)])
         self.assertIs(h.link.claimed, False)
         self.assertEqual(self.events(h)[-1]["outcome"], "stopped")
 

@@ -1716,15 +1716,17 @@ class AngleStartTests(unittest.TestCase):
         title, question = run.askyesno.call_args.args[:2]
         self.assertEqual(title, "SHHV Angle+Current scan")
         # 6 points x 2 s + 1 s, the first point's second window at the two
-        # later currents (2 s), turning 50° (10 s): 25 s.
+        # later currents (2 s), turning 30° (6 s): 21 s.  Since 2026-12-07 (user: "also angle + current use this
+        # mode in PPMS and RT") each next current's sweep runs back, so the stage is not turned back to 0°.
         for text in ("6221 current, the OUTER loop: 3 steps from 0.01 to 0.03 mA RMS.",
                      "only the 6221 amplitude changes, within the fixed range set for the largest current",
                      "the first point after each change is read with the agreeing windows",
                      "The field is fixed: the KEPCO is set once to +1.5 A (voltage limit 5 V)",
                      "Angles of each current, the INNER loop: from 0° to 10° (step 10°): 2 angles",
                      "3 current steps x 2 angles x 1 harmonic pass(es) = 6 points.",
-                     "6 stage moves (2 of them back to 0°), 50° of turning in all",
-                     "the scan takes at least 25 s"):
+                     "each next current's sweep runs the other way, so the stage is not turned back between currents.",
+                     "6 stage moves, 30° of turning in all",
+                     "the scan takes at least 21 s"):
             self.assertIn(text, question)
         run = self.start(mode="Angle+Current", outer=("0.01", "0.03", "0.01"), span=("0", "10", "10"), trip=False)
         (scan,) = run.panel.ppms_executor.scans()

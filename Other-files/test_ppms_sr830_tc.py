@@ -349,7 +349,9 @@ class PageTests(NoWindows):
         layout = lambda frame: [(w.kind, w.grid_options["column"]) for w in sorted(
             (w for w in frame.children if w.grid_options), key=lambda w: w.grid_options["column"])]
         # Name, (device chooser in column 1, made outside these stand-ins), Connect, Disconnect, light, status.
-        self.assertEqual(layout(cell), [("Label", 0), ("Button", 3), ("Button", 4), ("StandIn", 5), ("Label", 6)])
+        # Since the same evening Reference sits at the right of the status (user: "move the reference panel on the right
+        # of zurich connection").
+        self.assertEqual(layout(cell), [("Label", 0), ("Button", 3), ("Button", 4), ("StandIn", 5), ("Label", 6), ("Label", 7), ("Combobox", 8)])
         self.assertEqual([column for _, column in layout(sr830)], [0, 1, 3, 4, 5, 6], "the same columns as SR830-3")
         self.assertEqual(name.options["width"], sr830.children[0].options["width"], "names of one width")
         self.assertEqual((panel.zurich_connect_button.options["text"], panel.zurich_connect_button.options["width"]), ("Connect", 8))
@@ -358,9 +360,11 @@ class PageTests(NoWindows):
         self.assertIsNone(tc.grid_options, "the TC box is not shown")
         self.assertEqual(panel.zurich_timeconstant.get(), "1")
         self.assertNotIn("TC (s)", self.texts(ttk))
-        reference = panel.zurich_reference_combo.master
-        self.assertEqual((reference.grid_options["row"], reference.grid_options["column"]), (3, 0), "Reference at the left")
+        self.assertIs(panel.zurich_reference_combo.master, cell, "Reference in the Zurich's row")
+        self.assertIs(panel.ppms_zurich_reference_label.master, cell)
         self.assertEqual(panel.ppms_zurich_reference_label.options["text"], "Reference:")
+        cells = {(w.grid_options["row"], w.grid_options["column"]) for w in panel.ppms_instruments_frame.children if w.grid_options}
+        self.assertNotIn((3, 0), cells, "nothing left under the 3706A")
 
     def test_the_ppms_row_says_use_the_same_channel_for_bonding(self):
         # User, 2026-12-07: "add a note to the right blank in this row that is Use same channel for bonding!".

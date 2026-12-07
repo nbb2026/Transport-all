@@ -343,9 +343,9 @@ class PPMSPanelView:
         if isinstance(area, tk.Widget):
             shared = ttk.Frame(area)
             shared.grid(row=0, column=0, sticky="ew")
-            # The live readings take as much of the spare width as the instruments (user, 2026-12-07: "make the
-            # live reading wider").
-            shared.columnconfigure(0, weight=1)
+            # The instruments keep their own width and the live readings take all the spare width (user, 2026-12-07:
+            # "make the live reading wider", twice).
+            shared.columnconfigure(0, weight=0)
             shared.columnconfigure(1, weight=1)
         self.ppms_connection_frame = shared
 
@@ -1077,7 +1077,7 @@ class PPMSPanelView:
     def _build_zurich_ui(self) -> None:
         # Laid out as an SR830 cell, under SR830-3; its Reference at the left, under the 3706A; the TC box is not
         # shown (user, 2026-12-07: "put zurich under 830 and align them. connect/apply settings button change to
-        # connect. the zurich panel should be same like 830. Put reference on the leftest. hide TC settings").
+        # connect. the zurich panel should be same like 830. ... hide TC settings").
         rack = self.ppms_instruments_frame
         row = ttk.Frame(rack)
         row.grid(row=3, column=1, sticky="ew", padx=2)
@@ -1091,20 +1091,18 @@ class PPMSPanelView:
             chooser,
             ttk.Entry(row, textvariable=self.zurich_timeconstant, width=7),
         ]
-        reference = ttk.Frame(rack)
-        reference.grid(row=3, column=0, sticky="ew", padx=2)
-        self.ppms_zurich_reference_label = ttk.Label(
-            reference, text="Reference:", width=PPMS_CELL_LABEL_CHARS[0], anchor="e"
-        )
-        self.ppms_zurich_reference_label.grid(row=0, column=0, sticky="e", pady=2)
+        # Reference on the right of the Zurich's status (user, 2026-12-07: "move the reference panel on the right of
+        # zurich connection").
+        self.ppms_zurich_reference_label = ttk.Label(row, text="Reference:")
+        self.ppms_zurich_reference_label.grid(row=0, column=7, sticky="e", padx=(8, 3), pady=2)
         self.zurich_reference_combo = ttk.Combobox(
-            reference,
+            row,
             textvariable=self.zurich_reference,
             values=tuple(NONLOCAL_MFLI_REFERENCE_INPUTS),
             state="readonly",
             width=16,
         )
-        self.zurich_reference_combo.grid(row=0, column=1, sticky="w", padx=(0, 3), pady=2)
+        self.zurich_reference_combo.grid(row=0, column=8, sticky="w", padx=(0, 3), pady=2)
         zurich_row = 3
         ttk.Label(self.ppms_settings_panel, text="Zurich harmonic").grid(
             row=zurich_row, column=13, sticky="e", padx=(12, 3)

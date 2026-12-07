@@ -281,7 +281,8 @@ class SourceTests(unittest.TestCase):
         self.assertIs(type(supply.controller), app.MagnonPPMSMagnet)
         self.assertEqual((supply.name, supply.label, supply.max_current_a()), ("PPMS", "PPMS", 89900.0))
         self.assertEqual({key: type(value).__name__ for key, value in panel.rte_controllers.items() if key != "avtech"},
-                         {"kepco": "STFMRKepco4886Controller", "gauss": "MagnonPPMSField", "newmark": "MagnonPPMSRotator", "lakeshore": "MagnonPPMSMagnet"})
+                         {"kepco": "STFMRKepco4886Controller", "gauss": "MagnonPPMSField", "newmark": "MagnonPPMSRotator", "lakeshore": "MagnonPPMSMagnet",
+                          "matrix": "Keithley3706Matrix"})  # the 3706A since 2026-12-07 (user: "also add 3706A in it like the RT program")
         self.assertIs(panel.rte_controllers["kepco"].connected, False)
         self.assertIsNone(panel.rte_controllers["kepco"].instrument)
         self.assertEqual(shell.remote.reads, 0, "building the page asks the PPMS nothing")

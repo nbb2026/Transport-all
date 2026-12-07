@@ -5844,6 +5844,7 @@ class RTEPanel(PPMSPanel):
             'newmark': MagnonPPMSRotator(self.thread_log),
             'lakeshore': MagnonPPMSMagnet(self.thread_log),
             'avtech': AvtechPulserController(self.thread_log),
+            'matrix': Keithley3706Matrix(self.thread_log),
         }
         self.rte_magnet_choice = MAGNET_SUPPLY_KEPCO
         self.rte_magnet_rate_a_s = LAKESHORE_DEFAULT_RATE_A_S
@@ -5861,6 +5862,7 @@ class RTEPanel(PPMSPanel):
         self.rte_controllers['kepco'].owner_scope = self.ppms_page_name
         self.rte_controllers['newmark'].owner_scope = self.ppms_page_name
         self.rte_controllers['avtech'].owner_scope = self.ppms_page_name
+        self.rte_controllers['matrix'].owner_scope = self.ppms_page_name
         self.rte_controllers['newmark'].share_stop_record(self._newmark_stage_ownership())
         self.ppms_plot_frame.configure(text=f'{self.ppms_page_name}: {RTE_PLOT_TITLE_TAIL}')
         self.ppms_transport_current_var.set(f'{RTE_TRANSPORT_CURRENT_RMS_MA:g}')
@@ -6108,6 +6110,7 @@ class RTEPanel(PPMSPanel):
         ttk.Label(group, textvariable=self.rte_connections['avtech'], width=13).grid(row=0, column=5, sticky='w')
         self.rte_connection_widgets['avtech'] = (entry, connect, disconnect)
         self.rte_avtech_row, self.rte_measurement_frame = group, measurement
+        self._rte_build_matrix_rows(instruments)
         group.grid_remove()
         self.rte_resources['newmark'] = tk.StringVar(value='auto')
         self.rte_connections['newmark'] = tk.StringVar(value='Not connected')
@@ -6142,7 +6145,7 @@ class RTEPanel(PPMSPanel):
             for section_row in range(4):
                 section.rowconfigure(section_row, weight=1)
         params.rowconfigure(4, weight=1)
-        self.rte_edit_widgets = []
+        self.rte_edit_widgets = list(self.__dict__.get('rte_matrix_widgets', []))
         self.ppms_lockin_choice_widgets = []
         safety = ttk.Checkbutton(params,
             text='Safety confirmed: wiring, limits, sample; these scans set the PPMS field and turn its rotator',
@@ -7072,6 +7075,7 @@ class RTEPanel(PPMSPanel):
         state = self.__dict__.get('rte_connections', {}).get('avtech')
         mode = self.__dict__.get('ppms_simple_mode')
         two_columns = getattr(self.__dict__.get('rte_measurement_frame'), '_pair_side_by_side', False) is True
+        self._rte_show_matrix_rows(two_columns)
         shown = two_columns or (mode is not None and mode.get() == SWITCH2_SCAN_MODE) or controller.connected or (state is not None and state.get() == 'Check output')
         if shown != self.__dict__.get('rte_avtech_row_shown', False):
             self.rte_avtech_row_shown = shown
@@ -7368,6 +7372,134 @@ class RTEPanel(PPMSPanel):
             self._rte_submit(lambda: controller.connect(resource), avtech_connected)
             return
         self._rte_submit(lambda: self.rte_controllers[key].connect(resource), lambda identity: self.rte_connections[key].set('Connected'))
+    def _rte_build_matrix_rows(self, instruments):
+        self.rte_resources['matrix'] = tk.StringVar(value=K3706_DEFAULT_RESOURCE)
+        self.rte_connections['matrix'] = tk.StringVar(value='Not connected')
+        group = ttk.Frame(instruments)
+        group.grid(row=5, column=0, columnspan=3, sticky='w', padx=0)
+        ttk.Label(group, text='3706A matrix', width=13).grid(row=0, column=0, sticky='w')
+        entry = ttk.Entry(group, textvariable=self.rte_resources['matrix'], width=18)
+        entry.grid(row=0, column=1)
+        connect = ttk.Button(group, text='Connect', width=8, command=self._rte_matrix_connect)
+        connect.grid(row=0, column=2)
+        disconnect = ttk.Button(group, text='Disconnect', width=10, command=self._rte_matrix_disconnect)
+        disconnect.grid(row=0, column=3)
+        self._create_connection_indicator(group, 'rte_matrix').grid(row=0, column=4, padx=3)
+        ttk.Label(group, textvariable=self.rte_connections['matrix'], width=13).grid(row=0, column=5, sticky='w')
+        self.rte_connection_widgets['matrix'] = (entry, connect, disconnect)
+        pads = ttk.Frame(group)
+        pads.grid(row=0, column=6, sticky='w', padx=(6, 0))
+        ttk.Label(pads, text='Pads').grid(row=0, column=0, sticky='w', padx=(0, 4))
+        self.rte_matrix_pad_vars, self.rte_matrix_widgets = [], []
+        for index, (name, _row) in enumerate(K3706_LINES):
+            variable = tk.StringVar(value='')
+            ttk.Label(pads, text=name).grid(row=0, column=1 + 2 * index, padx=(6 if index else 0, 2))
+            box = ttk.Entry(pads, textvariable=variable, width=3)
+            box.grid(row=0, column=2 + 2 * index)
+            self.rte_matrix_pad_vars.append(variable)
+            self.rte_matrix_widgets.append((box, 'normal'))
+        apply_pads = ttk.Button(pads, text='Apply pads', width=10, command=self._rte_matrix_apply)
+        apply_pads.grid(row=0, column=9, padx=(8, 0))
+        open_all = ttk.Button(pads, text='Open all', width=8, command=lambda: self._rte_matrix_apply(open_all=True))
+        open_all.grid(row=0, column=10)
+        self.rte_matrix_widgets += [(apply_pads, 'normal'), (open_all, 'normal')]
+        self.rte_matrix_rows, self.rte_matrix_rows_shown = (group,), True
+        self._rte_show_matrix_rows(False)
+    def _rte_show_matrix_rows(self, two_columns):
+        rows = self.__dict__.get('rte_matrix_rows')
+        matrix = (self.__dict__.get('rte_controllers') or {}).get('matrix')
+        if rows is None or matrix is None:
+            return
+        shown = two_columns or matrix.connected or self.__dict__.get('rte_measurement') in RTE_MATRIX_TABS
+        if shown != self.__dict__.get('rte_matrix_rows_shown'):
+            self.rte_matrix_rows_shown = shown
+            for row in rows:
+                row.grid() if shown else row.grid_remove()
+    def _rte_matrix_show_pads(self, found):
+        for (name, _row), variable in zip(K3706_LINES, self.rte_matrix_pad_vars):
+            variable.set('+'.join(str(pad) for pad in found[name]))
+    @staticmethod
+    def _rte_matrix_text(found, extra=()):
+        text = ', '.join(f"{name} {'+'.join(str(pad) for pad in found[name]) if found[name] else 'open'}" for name, _row in K3706_LINES)
+        return f'Pads: {text}' + (f'; also closed: {", ".join(extra)}' if extra else '')
+    def _rte_matrix_connect(self):
+        matrix = self.rte_controllers['matrix']
+        resource = self.rte_resources['matrix'].get().strip()
+        def connect_matrix():
+            matrix.connect(resource)
+            return matrix.pads()
+        def connected(result):
+            self.rte_connections['matrix'].set('Connected')
+            self._rte_matrix_show_pads(result[0])
+            self.thread_log(f'{self.ppms_page_name} {matrix.label}: card {matrix.card}; {self._rte_matrix_text(*result)} (as the 3706A reports, nothing switched)')
+        self._rte_submit(connect_matrix, connected)
+    def _rte_matrix_disconnect(self):
+        def disconnected(_result):
+            self.rte_connections['matrix'].set('Not connected')
+            for variable in self.rte_matrix_pad_vars:
+                variable.set('')
+        self._rte_submit(self.rte_controllers['matrix'].disconnect, disconnected)
+    def _rte_matrix_sources_off(self):
+        for key in ('6221', '2400'):
+            controller = self.ppms_instrument_controllers.get(key)
+            if controller is None or not controller.connected:
+                continue
+            state = int(round(self._ppms_query_numbers(key, 'OUTP?', 1)[0]))
+            if state != 0:
+                raise RuntimeError(f'{controller.label}: its output is on (OUTP? {state}). The pads are not changed: turn the output off first, the relays must not switch a current.')
+    def _rte_matrix_apply(self, open_all=False):
+        if self.rte_closed or self.closing or self.ppms_environment_busy or self.ppms_field_scan_running:
+            return
+        matrix = self.rte_controllers['matrix']
+        title = f'{self.ppms_page_name} {matrix.label}'
+        if not matrix.connected:
+            messagebox.showinfo(title, 'The 3706A is not connected: press Connect in its row first.', parent=self.root)
+            return
+        try:
+            pads = Keithley3706Matrix.check({name: '' if open_all else variable.get() for (name, _row), variable in zip(K3706_LINES, self.rte_matrix_pad_vars)})
+        except ValueError as error:
+            messagebox.showerror(title, str(error), parent=self.root)
+            return
+        source = self.ppms_instrument_controllers.get('6221')
+        if (source is None or not source.connected) and not messagebox.askyesno(
+                title, 'The 6221 is not connected to this program, so its output cannot be read.\n\nThe relays must not switch a current. '
+                'Is the output of every source on the sample off?', parent=self.root):
+            return
+        def switch():
+            self._rte_matrix_sources_off()
+            matrix.apply(pads)
+            return matrix.pads()
+        def switched(result):
+            self.rte_connections['matrix'].set('Pads set')
+            self._rte_matrix_show_pads(result[0])
+            self.thread_log(f'{self.ppms_page_name} {matrix.label}: {self._rte_matrix_text(*result)} (as the 3706A reports)')
+        def failed(_error):
+            self.rte_connections['matrix'].set('Not confirmed')
+        self._rte_submit(switch, switched, failed=failed)
+    def _rte_scan_matrix_columns(self, mode):
+        columns = dict.fromkeys(K3706_PAD_COLUMNS, '')
+        matrix = (self.__dict__.get('rte_controllers') or {}).get('matrix')
+        if matrix is None or not matrix.connected:
+            self._rte_log('matrix_read', connected=False)
+            self._rte_log_check()
+            return columns
+        try:
+            found, extra = matrix.pads()
+        except Exception as error:
+            self._rte_log('matrix_read', connected=True, error=str(error))
+            self._rte_log_check()
+            self.thread_log(f'{self.ppms_page_name} {mode} scan: the 3706A pads could not be read ({error}); they are left blank in the results file')
+            return columns
+        for column, (name, _row) in zip(K3706_PAD_COLUMNS, K3706_LINES):
+            columns[column] = found[name][0] if len(found[name]) == 1 else '+'.join(str(pad) for pad in found[name])
+        self._rte_log('matrix_read', connected=True, also_closed=','.join(extra), **columns)
+        self._rte_log_check()
+        problem = ('the current line I+ or I- is not on exactly one pad' if len(found['I+']) != 1 or len(found['I-']) != 1 else
+                   'I+ and I- are on the same pad' if found['I+'] == found['I-'] else
+                   f"other channels are closed too ({', '.join(extra)})" if extra else None)
+        if problem:
+            raise RuntimeError(f'{self.ppms_page_name} {mode} scan not run: the 3706A is connected and {problem} ({self._rte_matrix_text(found, extra)}). Set the pads with Apply pads, or disconnect the 3706A if the sample is wired without it.')
+        return columns
     def _rte_disconnect(self, key):
         if key == 'lakeshore':
             controller = self.rte_controllers[key]
@@ -8685,6 +8817,7 @@ class RTEPanel(PPMSPanel):
         try:
             sweep_peak = math.sqrt(2.0) * max((p[2] for p in plan)) * 0.001 if mode == 'Current' else math.sqrt(2.0) * max(outer) * 0.001 if mode in RTE_CURRENT_OUTER_MODES else None
             stage_fixed = {} if angle or field_angle or (pulse and pulse.get('states') and pulse['states'][0]['angle_deg'] is not None) else self._rte_scan_stage_columns(mode)
+            matrix_columns = self._rte_scan_matrix_columns(mode)
             steps = tuple(enumerate(outer, 1)) if outer else ((None, None),)
             points = self._rte_alternating_angle_points(mode, steps, plan) if mode in RTE_ANGLE_FIELD_MODES and outer else [(step_index, step_value, loop, point, target) for step_index, step_value in steps for loop, point, target in plan]
             for index, (step_index, step_value, loop, point, target) in enumerate(points, 1):
@@ -8861,7 +8994,7 @@ class RTEPanel(PPMSPanel):
                     kepco_programmed_current_a=supply.programmed_current_a(),
                     kepco_voltage_limit_v=(limit if mode in (*RTE_FIELD_SWEEP_MODES, *RTE_ANGLE_MODES, *SWITCH_MODES)
                                            and not supply.lakeshore else ''),
-                    measured_field_g=measured, **stage_columns, stable_s=stable,
+                    measured_field_g=measured, **stage_columns, **matrix_columns, stable_s=stable,
                     first_point_windows=windows, warmup_s=(windows - 1) * duration,
                     **{'6221_current_rms_ma': point_settings['current_rms_ma'],
                        '6221_frequency_hz': settings['frequency_hz'],
@@ -9125,6 +9258,164 @@ class RTEPanel(PPMSPanel):
 def main() -> None:
     from transport.ppms.app_shell import main as shell_main
     shell_main()
+K3706_DEFAULT_RESOURCE = "GPIB0::16::INSTR"
+K3706_SLOTS = range(1, 7)
+K3706_CARD = "3730"
+K3706_COLUMNS = 16
+K3706_LINES = (("I+", 1), ("I-", 2), ("V+", 3), ("V-", 4))
+K3706_PAD_COLUMNS = ("pad_i_plus", "pad_i_minus", "pad_v_plus", "pad_v_minus")
+class Keithley3706Matrix(SafeVisaIdentityController):
+    def __init__(self, logger):
+        super().__init__(logger, "3706A matrix", "3706", owner_scope="SHHV")
+        self.card, self.slot = "", 1
+
+    def _ask(self, expression):
+        return str(self.instrument.query(f"print({expression})")).strip()
+
+    def _errors(self):
+        found = []
+        for _ in range(32):
+            reply = self._ask("errorqueue.next()")
+            try:
+                code = int(float(reply.split()[0]))
+            except (ValueError, IndexError):
+                found.append(reply)
+                continue
+            if code == 0:
+                break
+            found.append(" ".join(reply.split()))
+        return found
+
+    def _need(self):
+        if self.instrument is None:
+            raise RuntimeError(f"{self.label} is not connected")
+
+    def _clear(self):
+        # A device clear empties the input buffer, the output queue and the command queue and leaves the settings
+        # (Reference Manual, "SDC"): after a timeout the late reply must not be read as the next one's.
+        try:
+            self.instrument.clear()
+        except BaseException:
+            pass
+
+    def _backplane(self):
+        # Analog backplane relays a previous user tied to this card's channels (channel.setbackplane, kept by a saved
+        # setup): channel.exclusiveclose would close them with the crosspoints.
+        return sorted(set(re.findall(r"(?<!\d)\d{4}(?!\d)", self._ask(f'channel.getbackplane("slot{self.slot}")'))))
+
+    def connect(self, resource_name):
+        identity = super().connect(resource_name)
+        with self.lock:
+            try:
+                self._clear()
+                # Replies only when asked: prompts ("TSP>") and unasked error messages would be read as answers.
+                self.instrument.write("localnode.prompts = 0")
+                self.instrument.write("localnode.showerrors = 0")
+                stale = self._errors()
+                cards = {slot: self._ask(f"slot[{slot}].idn") for slot in K3706_SLOTS}
+                found = [slot for slot, text in cards.items() if text.startswith(K3706_CARD)]
+                if len(found) != 1:
+                    raise RuntimeError(f"{'no' if not found else 'more than one'} Model {K3706_CARD} matrix card in its slots ("
+                                       + "; ".join(f"slot {slot}: {text}" for slot, text in cards.items()) + ")")
+                self.slot, card = found[0], cards[found[0]]
+                tied = self._backplane()
+            except BaseException as error:
+                try:
+                    self.disconnect()
+                except BaseException:
+                    pass
+                raise RuntimeError(f"{self.label}: {error}; nothing was switched") from error
+            self.card = f"{card} in slot {self.slot}"
+        if stale:
+            self.logger(f"{self.owner_scope} {self.label}: entries found in its error queue at Connect (read): {'; '.join(stale)}")
+        if tied:
+            self.logger(f"{self.owner_scope} {self.label}: backplane relays {', '.join(tied)} are tied to its channels (channel.setbackplane): the pads cannot be changed until that is cleared at the mainframe")
+        return identity
+
+    def disconnect(self):
+        # Nothing is sent: the base class's SYST:LOC is not a TSP command, and the latching relays stay as they are.
+        with self.lock:
+            instrument, manager, resource_name = self.instrument, self.resource_manager, self.resource_name
+            if instrument is None and manager is None:
+                return
+            if instrument is not None:
+                try:
+                    instrument.close()
+                except BaseException:
+                    pass
+            release_shared_visa_manager(manager)
+            self.instrument, self.resource_manager, self.resource_name, self.identity = None, None, "", ""
+            release_instrument_lease(resource_name, self)
+            self.logger(f"{self.owner_scope} {self.label} disconnected (relays left as they are)")
+
+    @staticmethod
+    def check(pads):
+        checked = {}
+        for name, _row in K3706_LINES:
+            text = str(pads.get(name, "") if pads.get(name) is not None else "").strip()
+            if not text:
+                checked[name] = None
+                continue
+            if not text.isdigit() or not 1 <= int(text) <= K3706_COLUMNS:
+                raise ValueError(f'Pad {name}: "{text}" is not a pad number from 1 to {K3706_COLUMNS}')
+            checked[name] = int(text)
+        if checked["I+"] is not None and checked["I+"] == checked["I-"]:
+            raise ValueError(f'I+ and I- are both on pad {checked["I+"]}: the current would not pass the sample')
+        return checked
+
+    def closed(self):
+        with self.lock:
+            self._need()
+            try:
+                reply = self._ask(f'channel.getclose("slot{self.slot}")')
+                errors = self._errors()
+            except BaseException:
+                self._clear()
+                raise
+        if errors:
+            raise RuntimeError(f"{self.label}: reading the closed channels failed: {'; '.join(errors)}")
+        return sorted(set(re.findall(r"(?<!\d)\d{4}(?!\d)", reply)))
+
+    def pads(self):
+        rows = {row: name for name, row in K3706_LINES}
+        found, extra = {name: [] for name, _row in K3706_LINES}, []
+        for specifier in self.closed():
+            row, column = int(specifier[1]), int(specifier[2:])
+            if specifier[0] == str(self.slot) and row in rows and 1 <= column <= K3706_COLUMNS:
+                found[rows[row]].append(column)
+            else:
+                extra.append(specifier)
+        return found, extra
+
+    def apply(self, pads):
+        pads = self.check(pads)
+        wanted = sorted(f"{self.slot}{row}{pads[name]:02d}" for name, row in K3706_LINES if pads[name] is not None)
+        with self.lock:
+            self._need()
+            try:
+                stale = self._errors()
+                tied = self._backplane()
+                if tied:
+                    raise RuntimeError(f"{self.label}: backplane relays {', '.join(tied)} are tied to its channels (channel.setbackplane, from an earlier setup), so a change of pads "
+                                       "would close them too. Nothing was switched. Clear it at the mainframe (reset the channels of the card's slot), then connect again.")
+                self.instrument.write("channel.connectrule = channel.BREAK_BEFORE_MAKE")
+                self.instrument.write(f'channel.exclusiveclose("{",".join(wanted)}")')
+                errors = self._errors()
+                closed = self.closed()
+            except RuntimeError:
+                raise
+            except BaseException:
+                self._clear()
+                raise
+        if stale:
+            self.logger(f"{self.owner_scope} {self.label}: entries found in its error queue before the pads were changed: {'; '.join(stale)}")
+        if closed != wanted:
+            raise RuntimeError(f"{self.label}: the pads are not as asked. Asked for {', '.join(wanted) or 'all open'}; the 3706A reports closed: {', '.join(closed) or 'none'}"
+                               + (f"; its errors: {'; '.join(errors)}" if errors else "") + ". Keep every source off until this is cleared.")
+        if errors:
+            self.logger(f"{self.owner_scope} {self.label}: the pads are as asked ({', '.join(closed) or 'all open'}), and the 3706A also reported: {'; '.join(errors)}")
+        return wanted
+RTE_MATRIX_TABS = ()
 RTE_LIVE_WIDE_CHARS = 48
 SWITCH_STATES_MAX = 12
 SWITCH_STATE_COLUMNS = ("Angle \u00b0", "Field G", "Pulse mA", "Pulse \u00b5s")

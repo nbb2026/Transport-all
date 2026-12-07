@@ -1548,8 +1548,8 @@ RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_
 # settings pls."): Settle s 1 and Acquire s 3 in Angle+Field, Angle+W-Field and Angle+Current (were 0.5 and 2, 2, 5).
 RTE_MEASUREMENT_START = {
     "SHHV": dict(angle_field_g="30000, 22300, 17200, 13500, 10800, 8700, 7000", settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),
-    # PHE Angle+Field at 1000 Oe alone (user, 2026-12-07, with a figure: "PHE default use 1000 Oe").
-    "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="1000", acquire_s={"Angle+Field": "2"}),
+    # PHE's Angle+Field field: 10000 Oe since 2026-12-07 (user: "PHE default use 10000 Oe in the PPMS-magnon"; 1000 before).
+    "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="10000", acquire_s={"Angle+Field": "2"}),
     # AHE Field scan from -3 T to +3 T in 1500 Oe (user, 2026-12-07: "default use −3 T to +3 T, step 1500Oe").
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-30000", "30000", "1500")}),
     "SSE": dict(scan="Field", current_ma="1.5", harmonic_a="2"),

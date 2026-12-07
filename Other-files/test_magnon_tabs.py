@@ -115,14 +115,14 @@ class TabsTests(unittest.TestCase):
         self.assertLess(30000, app.PPMS_FIELD_LIMIT_OE)
         self.assertLessEqual(70000, app.RTE_OUTER_FIELD_MAX_G)
         self.choose("PHE")
-        self.assertEqual(self.panel.rte_outer_ranges["Angle+Field"][0].get(), "1000", "PHE keeps its own")
+        self.assertEqual(self.panel.rte_outer_ranges["Angle+Field"][0].get(), "10000", "PHE keeps its own")
         self.choose("SHHV")
         self.assertEqual(self.panel.rte_outer_ranges["Angle+Field"][0].get(), fields)
 
-    def test_phe_angle_field_starts_at_1000_oe_alone(self):
-        # User, 2026-12-07, with a figure: "PHE default use 1000 Oe".
+    def test_phe_angle_field_starts_at_10000_oe_alone(self):
+        # User, 2026-12-07: "PHE default use 10000 Oe in the PPMS-magnon" (1000 Oe before).
         self.choose("PHE")
-        self.assertEqual((self.panel.ppms_simple_mode.get(), self.panel.rte_outer_ranges["Angle+Field"][0].get()), ("Angle+Field", "1000"))
+        self.assertEqual((self.panel.ppms_simple_mode.get(), self.panel.rte_outer_ranges["Angle+Field"][0].get()), ("Angle+Field", "10000"))
 
     def test_every_measurement_can_be_chosen_in_turn(self):
         for title in ORDER + ORDER[::-1]:

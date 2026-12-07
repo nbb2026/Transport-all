@@ -9097,7 +9097,7 @@ class RTEPanel(PPMSPanel):
         def cleanup():
             stage = self.rte_controllers.get('newmark')
             others = [controller for key, controller in self.rte_controllers.items() if key != 'newmark']
-            for controller in ([stage] if stage is not None else []) + [*others, *self.ppms_instrument_controllers.values()]:
+            for controller in ([stage] if stage is not None else []) + [*others, *(controller for key, controller in self.ppms_instrument_controllers.items() if key not in MAGNON_SHARED_INSTRUMENTS)]:
                 try:
                     if isinstance(controller, MagnonPPMSMagnet):
                         controller.disconnect(closing=True)
@@ -9236,6 +9236,10 @@ class MagnonPPMSLink:
             return "The PPMS tab is moving the rotator"
         if state.environment_busy:
             return "The PPMS tab is busy with a PPMS command"
+        for key, status in (getattr(panel, "ppms_device_connection_vars", None) or {}).items():
+            text = str(status.get())
+            if key in MAGNON_SHARED_INSTRUMENTS and (text.startswith("Connecting") or text.startswith("Disconnecting")):
+                return "The PPMS tab is connecting or disconnecting an instrument"
         return ""
 
     def claim(self, wanted: bool) -> bool:
@@ -9654,6 +9658,19 @@ class MagnonPanel(RTEPanel):
         self._rte_submit(magnet.zero, lambda _reading: self.rte_drive_live.set('PPMS field: 0 Oe, Persistent'),
                          failed=lambda error: self.rte_drive_live.set(f'PPMS 0 Oe NOT confirmed: {short_status_error(error, 60)}'))
 
+    def ppms_sources_off(self):
+        # This page's I off also stops a scan of the PPMS tab, which uses the same 6221 (see guard_ppms_tab).
+        super().ppms_sources_off()
+        ppms = getattr(MAGNON_LINK, 'panel', None) if MAGNON_LINK is not None else None
+        if ppms is not None and (MAGNON_LINK.state.scan_running or getattr(getattr(ppms, 'macro_runner', None), 'running', False)):
+            try:
+                stop_macro = getattr(ppms.macro_runner, 'stop', None)
+                if stop_macro is not None:
+                    stop_macro()
+                ppms.ppms_sources_off()
+            except Exception as error:
+                self.thread_log(f'{self.ppms_page_name} I off: the PPMS tab\'s scan was not stopped: {error}')
+
     def safe_close_ppms(self):
         # The timers are cancelled here, where a window that is already gone is not an error, so that the close below
         # always reaches the part that switches the 6221 off.
@@ -9812,7 +9829,7 @@ class MagnonPanel(RTEPanel):
                 references[key] = ('Not connected', False, False)
                 continue
             if held:
-                references[key] = ('In use by the PPMS tab', True, False)
+                references[key] = ('In use by the PPMS tab', False, False)
                 continue
             try:
                 frequency = self._ppms_query_numbers(key, 'FREQ?', 1)[0]
@@ -9954,10 +9971,30 @@ class MagnonTabs:
         self.guard_ppms_tab()
 
     def guard_ppms_tab(self) -> None:
-        """The PPMS tab does not connect or disconnect a shared instrument while these tabs run a scan or a job."""
+        """The PPMS tab does not connect or disconnect a shared instrument while these tabs run a scan or a job, and its
+        I off (and the macro's output-off) also stops a scan of these tabs (independent review, 2026-12-07: a Switch scan
+        here would switch the 6221 on again at its next pulse)."""
         ppms = getattr(self.shell, "ppms_panel", None)
         if ppms is None:
             return
+        sources_off = getattr(ppms, "ppms_sources_off", None)
+        if sources_off is not None:
+            def both_off(sources_off=sources_off):
+                self.request_stop()
+                sources_off()
+            ppms.ppms_sources_off = both_off
+            pending = [getattr(self.shell, "ppms_panel_tab", None)]
+            while pending:
+                widget = pending.pop()
+                children = getattr(widget, "winfo_children", None)
+                if children is None:
+                    continue
+                pending.extend(children())
+                try:
+                    if widget.winfo_class() == "TButton" and str(widget.cget("text")) == "I off":
+                        widget.configure(command=both_off)
+                except Exception:
+                    pass
         for name in ("connect_ppms_device", "disconnect_ppms_device"):
             original = getattr(ppms, name, None)
             if original is None:

@@ -330,6 +330,9 @@ class SharedInstrumentsTests(unittest.TestCase):
         def read_ppms_environment_once(self):
             self.calls.append(("read PPMS",))
 
+        def ppms_sources_off(self):
+            self.calls.append(("I off",))
+
         def connect_ppms_device(self, key):
             self.calls.append(("connect", key))
 
@@ -413,6 +416,36 @@ class SharedInstrumentsTests(unittest.TestCase):
             self.assertIn(getattr(ppms, name), shown, name)
         self.assertEqual([row[name].options["state"] for name in ("host", "port", "on_button", "off_button", "now_button")],
                          ["disabled", "disabled", "disabled", "normal", "normal"], "as enabled as the PPMS tab's own")
+
+    def test_i_off_in_the_ppms_tab_also_stops_a_scan_here(self):
+        # Independent review, 2026-12-07: a Switch scan here would switch the 6221 on again at its next pulse.
+        self.panel.ppms_field_scan_stop_event.clear()
+        self.shell.ppms_panel.ppms_sources_off()
+        self.assertEqual(self.shell.ppms_panel.calls, [("I off",)])
+        self.assertTrue(self.panel.ppms_field_scan_stop_event.is_set())
+        self.assertTrue(self.panel.rte_stage_stop_event.is_set())
+
+    def test_i_off_here_also_stops_a_scan_of_the_ppms_tab(self):
+        with patch.object(app.RTEPanel, "ppms_sources_off") as own:
+            self.panel.ppms_sources_off()
+            self.assertEqual(self.shell.ppms_panel.calls, [], "no PPMS-tab scan: nothing sent there")
+            self.shell.state.scan_running = True
+            self.panel.ppms_sources_off()
+        self.assertEqual(own.call_count, 2)
+        self.assertEqual(self.shell.ppms_panel.calls, [("I off",)])
+
+    def test_nothing_starts_here_while_the_ppms_tab_connects_an_instrument(self):
+        self.shell.ppms_panel.ppms_device_connection_vars["830_b"].set("Connecting and initialising…")
+        self.assertEqual(app.MAGNON_LINK.busy_reason(), "The PPMS tab is connecting or disconnecting an instrument")
+        self.shell.ppms_panel.ppms_device_connection_vars["830_b"].set("Connected")
+        self.assertEqual(app.MAGNON_LINK.busy_reason(), "")
+
+    def test_the_close_here_leaves_the_shared_instruments_to_the_ppms_tab(self):
+        # Independent review, 2026-12-07: disconnecting them here broke a PPMS-tab scan's zero-field end at close.
+        for device in self.devices.values():
+            device.connected = True
+        self.panel.safe_close_ppms()
+        self.assertEqual({key: device.disconnects for key, device in self.devices.items()}, dict.fromkeys(self.devices, 0))
 
     def test_no_instrument_reads_while_the_ppms_tab_scans(self):
         self.devices["830_a"].connected = True

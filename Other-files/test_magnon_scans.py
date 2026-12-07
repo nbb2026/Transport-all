@@ -11,6 +11,7 @@ the final status line, and that the PPMS tab was held busy from Start to the
 finish.  Then Stop during a field ramp and during a rotator move, and what
 Start refuses.  Offline: no window, no PPMS, nothing connected."""
 import threading
+import json
 import unittest
 from unittest.mock import patch
 
@@ -672,6 +673,21 @@ class LeftoverStateTests(Scans):
                 self.start(h)
                 h.showerror.assert_not_called()
                 self.assertEqual(h.rotator.moves, [(0.9, 6, 2.0), (1.8, 6, 2.0), (2.0, 6, 2.0)])
+
+    def test_the_rotator_speed_is_in_the_run_log(self):
+        """User, 2026-12-07: "log the rotator speed setting in the PPMS-Magnon program"."""
+        h = self.make(measurement="SHHV", mode="Angle+Field", outer="100", span=("0", "2", "2"))
+        h.tab.ppms_motor_speed_var.set("6")
+        self.start(h)
+        h.showerror.assert_not_called()
+        events = self.events(h)
+        text = json.dumps(events[0])
+        self.assertIn('"rotator": {"slowdown_code": 6', text, "the first event (the run's settings) has the speed")
+
+    def test_a_scan_that_does_not_turn_the_rotator_logs_no_speed(self):
+        h = self.make(measurement="SSE", mode="Field", span=("-100", "100", "100"))
+        self.start(h)
+        self.assertNotIn('"rotator"', json.dumps(self.events(h)[0]))
 
     def test_the_ppms_tabs_live_readings_follow_the_scan(self):
         """User, 2026-12-07: "the live readings seem not get the right value when do PHE & SHHV scan"."""

@@ -2448,6 +2448,22 @@ class MagnonPanel(RTEPanel):
             return
         super().stop_ppms_field_scan()
 
+    # The rotator speed in the run log (user, 2026-12-07: "log the rotator speed setting in the PPMS-Magnon program"):
+    # the MOVE slow-down code these scans send (taken from the PPMS tab's Speed/Decel box when the scan claims the PPMS).
+    def _rte_run_settings(self, mode, *args, **kwargs):
+        settings = super()._rte_run_settings(mode, *args, **kwargs)
+        if mode in RTE_STAGE_MODES or mode == SWITCH_SCAN_MODE:
+            link = magnon_link()
+            code = getattr(link, 'slowdown_code', None) if link.claimed else None
+            if code is None:
+                try:
+                    code = int(str(link.panel.ppms_motor_speed_var.get()).strip())
+                except Exception:
+                    code = None
+            settings['rotator'] = dict(slowdown_code=code, meaning='PPMS MOVE slow-down code: 0 fastest, 14 slowest', step_deg=MAGNON_ROTATOR_STEP_DEG)
+            self.thread_log(f'{self.ppms_page_name} scan: PPMS rotator speed (slow-down code) {code}')
+        return settings
+
     def _rte_zero_outputs_after_scan(self):
         supply, magnet = self._rte_supply(), self.rte_controllers['lakeshore']
         # The scan's own error (a fault while stopping) is read here; the Stop flag only when the field step is reached,

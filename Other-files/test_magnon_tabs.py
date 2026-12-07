@@ -5,6 +5,7 @@ behind the page.  Offline: a stand-in notebook, no window, no PPMS."""
 import re
 import threading
 import time
+import types
 import unittest
 from unittest.mock import Mock, patch
 
@@ -312,6 +313,22 @@ class SharedInstrumentsTests(unittest.TestCase):
             self.ppms_device_connection_vars = {key: support.Var("Not connected") for key in app.MAGNON_SHARED_INSTRUMENTS}
             self.ppms_resource_vars = {key: support.Var("") for key in app.MAGNON_SHARED_INSTRUMENTS}
             self.calls, self.refreshed = [], 0
+            for name in ("ppms_host_var", "ppms_port_var", "ppms_connection_var", "ppms_temperature_var", "ppms_temperature_status_var",
+                         "ppms_field_var", "ppms_field_status_var", "ppms_angle_live_var", "ppms_pressure_live_var", "ppms_helium_live_var",
+                         "ppms_current_live_var"):
+                setattr(self, name, support.Var(name))
+            for name, state in (("ppms_host_entry", "disabled"), ("ppms_port_entry", "disabled"), ("ppms_connect_button", "disabled"),
+                                ("ppms_disconnect_button", "normal"), ("ppms_read_button", "normal")):
+                setattr(self, name, types.SimpleNamespace(cget=lambda option, state=state: state if option == "state" else ("192.168.137.5", "192.168.137.109")))
+
+        def connect_ppms_environment(self):
+            self.calls.append(("connect PPMS",))
+
+        def disconnect_ppms_environment(self):
+            self.calls.append(("disconnect PPMS",))
+
+        def read_ppms_environment_once(self):
+            self.calls.append(("read PPMS",))
 
         def connect_ppms_device(self, key):
             self.calls.append(("connect", key))
@@ -377,6 +394,25 @@ class SharedInstrumentsTests(unittest.TestCase):
         self.shell.state.scan_running = False
         self.panel.disconnect_ppms_device("6221")
         self.assertEqual(self.devices["6221"].disconnects, 1)
+
+    def test_the_ppms_row_and_live_readings_are_the_ppms_tabs(self):
+        """User, 2026-12-07, with a figure of the PPMS tab's PPMS row, instruments and Live readings: "also show this in
+        other modules pls"; their choice: the PPMS line and the live readings, on the one PPMS connection."""
+        ppms, row = self.shell.ppms_panel, self.panel.magnon_ppms_row
+        self.assertEqual(row["box"].grid_options["row"], 0)
+        self.assertEqual(self.panel.rte_measurement_frame.grid_options["row"], 1, "the instruments under the PPMS row")
+        self.assertIs(row["host"].options["textvariable"], ppms.ppms_host_var)
+        self.assertIs(row["port"].options["textvariable"], ppms.ppms_port_var)
+        self.assertEqual(row["host"].options["values"], ("192.168.137.5", "192.168.137.109"))
+        for name, call in (("on_button", "connect PPMS"), ("off_button", "disconnect PPMS"), ("now_button", "read PPMS")):
+            row[name].options["command"]()
+            self.assertEqual(ppms.calls[-1], (call,))
+        shown = {w.options.get("textvariable") for w in support.Recorder.made if w.options.get("textvariable") is not None}
+        for name in ("ppms_connection_var", "ppms_temperature_var", "ppms_temperature_status_var", "ppms_field_var", "ppms_field_status_var",
+                     "ppms_angle_live_var", "ppms_pressure_live_var", "ppms_helium_live_var", "ppms_current_live_var"):
+            self.assertIn(getattr(ppms, name), shown, name)
+        self.assertEqual([row[name].options["state"] for name in ("host", "port", "on_button", "off_button", "now_button")],
+                         ["disabled", "disabled", "disabled", "normal", "normal"], "as enabled as the PPMS tab's own")
 
     def test_no_instrument_reads_while_the_ppms_tab_scans(self):
         self.devices["830_a"].connected = True

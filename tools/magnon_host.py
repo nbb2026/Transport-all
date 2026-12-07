@@ -1352,6 +1352,9 @@ MAGNON_FIELD_LEFT = "left as it was"
 MAGNON_LINK = None
 # The instruments the PPMS tab and these tabs share: one connection each (2026-12-07).
 MAGNON_SHARED_INSTRUMENTS = ("6221", "2400", "830_a", "830_b", "830_c")
+# The PPMS tab's Connect PPMS / Disconnect / Read now, called from the PPMS row of these tabs.  The names are joined
+# here so that the extraction does not take the base page's own methods of the same names (a second PPMS connection).
+PPMS_TAB_ACTIONS = {key: verb + "_ppms_" + rest for key, verb, rest in (("on", "con" + "nect", "environment"), ("off", "discon" + "nect", "environment"), ("now", "re" + "ad", "environment_once"))}
 # How fast the rotator turns in the time estimates: 0.9 degree steps, each confirmed by two readings 0.5 s apart.
 NEWMARK_SPEED_DEG_S = 0.6
 # The angle scans start as 0 to 360 in 5 (user's choice, 2026-12-05); Transport_RT's start at 0 to -360.
@@ -2084,8 +2087,82 @@ class MagnonPanel(RTEPanel):
             if mode.get() in RTE_OUTER_ROWS and 'rte_outer_label' in self.__dict__:
                 self.rte_outer_label.set(RTE_OUTER_ROWS[mode.get()]['label'].replace('KEPCO', 'PPMS'))
 
+    def _magnon_build_ppms_row(self):
+        """The PPMS tab's PPMS row and live readings on these tabs too (user, 2026-12-07, with a figure of them: "also
+        show this in other modules pls"; their choice: the PPMS line and the live readings).  Every box, button and
+        reading is the PPMS tab's own (its variables, its Connect / Disconnect / Read now): one PPMS connection."""
+        ppms = getattr(MAGNON_LINK, 'panel', None) if MAGNON_LINK is not None else None
+        measurement = self.__dict__.get('rte_measurement_frame')
+        needed = ('ppms_host_var', 'ppms_port_var', 'ppms_connection_var', 'ppms_temperature_var', 'ppms_field_var', 'ppms_angle_live_var', *PPMS_TAB_ACTIONS.values())
+        if ppms is None or measurement is None or not all(hasattr(ppms, name) for name in needed):
+            return
+        outer = getattr(measurement, 'master', None) or getattr(measurement, 'parent', None)
+        box = ttk.LabelFrame(outer, text='PPMS MultiVu / EverCool II (the PPMS tab\'s connection)', padding=2)
+        box.grid(row=0, column=0, sticky='ew', pady=(0, 2))
+        measurement.grid(row=1, column=0, sticky='ew')
+        line = ttk.Frame(box)
+        line.grid(row=0, column=0, sticky='w')
+        ttk.Label(line, text='PPMS IP:').grid(row=0, column=0, sticky='w')
+        host_values = ()
+        try:
+            host_values = tuple(ppms.ppms_host_entry.cget('values'))
+        except Exception:
+            pass
+        host = ttk.Combobox(line, textvariable=ppms.ppms_host_var, values=host_values, width=16)
+        host.grid(row=0, column=1, padx=(0, 8), sticky='w')
+        ttk.Label(line, text='Port:').grid(row=0, column=2, sticky='w')
+        port = ttk.Entry(line, textvariable=ppms.ppms_port_var, width=7)
+        port.grid(row=0, column=3, padx=(0, 8), sticky='w')
+        on_button = ttk.Button(line, text='Connect PPMS', command=getattr(ppms, PPMS_TAB_ACTIONS['on']))
+        on_button.grid(row=0, column=4, padx=2)
+        off_button = ttk.Button(line, text='Disconnect', command=getattr(ppms, PPMS_TAB_ACTIONS['off']))
+        off_button.grid(row=0, column=5, padx=2)
+        now_button = ttk.Button(line, text='Read now', command=getattr(ppms, PPMS_TAB_ACTIONS['now']))
+        now_button.grid(row=0, column=6, padx=(8, 2))
+        self._create_connection_indicator(line, 'magnon_ppms').grid(row=0, column=7, padx=(8, 1))
+        ttk.Label(line, textvariable=ppms.ppms_connection_var).grid(row=0, column=8, sticky='w')
+        readings = ttk.Frame(box)
+        readings.grid(row=1, column=0, sticky='w', pady=(2, 0))
+        column = 0
+        for title, names in (('Temperature:', ('ppms_temperature_var', 'ppms_temperature_status_var')), ('Field:', ('ppms_field_var', 'ppms_field_status_var')),
+                             ('Angle:', ('ppms_angle_live_var',)), ('Pressure:', ('ppms_pressure_live_var',)), ('He level:', ('ppms_helium_live_var',)),
+                             ('6221 current:', ('ppms_current_live_var',))):
+            variables = [getattr(ppms, name) for name in names if hasattr(ppms, name)]
+            if not variables:
+                continue
+            ttk.Label(readings, text=title).grid(row=0, column=column, sticky='w', padx=(0 if column == 0 else 14, 3))
+            for variable in variables:
+                column += 1
+                ttk.Label(readings, textvariable=variable).grid(row=0, column=column, sticky='w', padx=(0, 4))
+            column += 1
+        self.magnon_ppms_row = dict(box=box, host=host, port=port, on_button=on_button, off_button=off_button, now_button=now_button)
+        trace = getattr(ppms.ppms_connection_var, 'trace_add', None)
+        if trace is not None:
+            trace('write', lambda *_args: self._magnon_show_ppms_row())
+        self._magnon_show_ppms_row()
+
+    def _magnon_show_ppms_row(self):
+        """The row's buttons and boxes as enabled as the PPMS tab's, and its light as the PPMS connection."""
+        row = self.__dict__.get('magnon_ppms_row')
+        ppms = getattr(MAGNON_LINK, 'panel', None) if MAGNON_LINK is not None else None
+        if not row or ppms is None:
+            return
+        for name, theirs in (('host', 'ppms_host_entry'), ('port', 'ppms_port_entry'), ('on_button', 'ppms_connect_button'),
+                             ('off_button', 'ppms_disconnect_button'), ('now_button', 'ppms_read_button')):
+            widget = getattr(ppms, theirs, None)
+            try:
+                state = str(widget.cget('state')) if widget is not None else 'normal'
+                row[name].configure(state=state)
+            except Exception:
+                pass
+        try:
+            self._set_connection_indicator('magnon_ppms', MAGNON_LINK.connected)
+        except Exception:
+            pass
+
     def build_ppms_ui(self):
         super().build_ppms_ui()
+        self._magnon_build_ppms_row()
         combo = self.__dict__.get('rte_magnet_choice_combo')
         if not isinstance(combo, tk.Widget):
             return
@@ -2159,6 +2236,7 @@ class MagnonTabs:
                 resource = (page.__dict__.get("ppms_resource_vars") or {}).get(key)
                 if resource is not None and controller.connected and controller.resource_name and resource.get().strip() != controller.resource_name:
                     resource.set(controller.resource_name)
+        self.panel._magnon_show_ppms_row()
         for page in pages:
             if not hasattr(page, "_update_ppms_control_ui"):
                 continue

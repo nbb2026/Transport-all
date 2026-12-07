@@ -101,10 +101,10 @@ class TabsTests(unittest.TestCase):
         self.assertEqual((self.panel.ppms_simple_mode.get(), [v.get() for v in self.panel.ppms_simple_range]), ("Field", ["-200", "200", "5"]),
                          "the other tabs' field sweeps unchanged")
 
-    def test_shhv_angle_field_starts_at_70000_to_10000_oe_and_w_field_is_gone(self):
+    def test_shhv_angle_field_starts_at_70000_to_7000_oe_and_w_field_is_gone(self):
         # User, 2026-12-07: "70000 → 47000 → 35000 → 27000 → 21000 → 17000 → 14000 → 12000 → 10000 Oe use this for
         # PPMS-SHHV scan field default sequence. delete the Wfield scan mode. only use this for Angle+Field scan pls."
-        fields = "70000, 47000, 35000, 27000, 21000, 17000, 14000, 12000, 10000"
+        fields = "70000, 38000, 25000, 17000, 12000, 9000, 7000"  # since later that day (user: "70000 → 38000 → ... → 7000 Oe for PPMS")
         for table in (app.RTE_ANGLE_MODES, app.RTE_ANGLE_FIELD_MODES, app.RTE_ALTERNATING_MODES, app.RTE_STAGE_MODES, app.RTE_FIELD_OUTER_MODES,
                       app.RTE_FIELD_LIST_MODES, app.RTE_SCAN_MODES, app.RTE_OUTER_ROWS, app.RTE_SCAN_NOTES, *app.RTE_MEASUREMENTS.values()):
             self.assertNotIn("Angle+W-Field", table)

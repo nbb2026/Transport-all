@@ -1334,35 +1334,6 @@ class OuterScanTests(RunLogBase):
         (order,) = [e for e in self.events(h) if e["event"] == "angle_sweep_order"]
         self.assertEqual((order["stage_angle_deg"], order["first_sweep_from_deg"]), ("", 0.0))
 
-    def test_angle_w_field_is_angle_field_with_its_own_list(self):
-        """User, 2026-12-04: "add this the a new Angle+W-Field scan mode in SHHV pls" (22 fields, 200 to 6000 G):
-        the scan of Angle+Field, alternating sweeps included, saved under its own name."""
-        h = self.make_field_list("100, 20 100", mode="Angle+W-Field", span=("0", "20", "10"))
-        self.assertEqual(h.panel.rte_outer_ranges["Angle+Field"][0].get(), app.RTE_OUTER_ROWS["Angle+Field"]["defaults"][0],
-                         "Angle+Field's own list is not the one typed")
-        self.start(h)
-        h.showerror.assert_not_called()
-        title, question = h.askyesno.call_args.args[:2]
-        self.assertEqual(title, "SHHV Angle+W-Field scan")
-        self.assertIn("Field, the OUTER loop: 3 fields in the order typed: +100, +20, +100 G, each within ±2 G on "
-                      "the LS475 (Set field's Tol. box).", question)
-        self.assertIn("each next field's sweep runs the other way", question)
-        self.assertIn("9 stage moves, 60° of turning in all.", question)
-        self.assertEqual(self.moves(h), [0.0, 10.0, 20.0, 20.0, 10.0, 0.0, 0.0, 10.0, 20.0])
-        rows = self.rows(h)
-        self.assertEqual({r["scan_mode"] for r in rows}, {"Angle+W-Field"})
-        self.assertEqual([(r["outer_target_field_g"], r["outer_field_index"]) for r in rows[::3]], [("100.0", "1"), ("20.0", "2"), ("100.0", "3")])
-        self.assertEqual(list(rows[0])[-5:], ["field_drift_g", "outer_target_field_g", "outer_field_index", "magnet_supply", "magnet_measured_current_a"])
-        for r in rows:
-            self.assertAlmostEqual(float(r["measured_field_g"]), float(r["outer_target_field_g"]), delta=2.0)
-        events = self.events(h)
-        self.assertEqual(events[0]["mode"], "Angle+W-Field")
-        self.assertEqual(events[0]["kepco"], {"current_a": "found for each outer field", "voltage_limit_v": 5.0})
-        self.assertEqual(len([e for e in events if e["event"] == "field_programmed"]), 3)
-        self.assertEqual(len([e for e in events if e["event"] == "angle_sweep_order"]), 1)
-        self.assertEqual(events[-1]["outputs"], {"6221": "zeroed", "kepco": "zeroed"})
-        self.assertEqual(h.panel.ppms_field_scan_status_var.get(), "Completed; KEPCO and 6221 zeroed; stage at +20.000°")
-
     def test_single_angle_is_one_angle_sweep_at_one_field(self):
         """User, 2026-12-04: "add a single angle scan in SHHV, the field is only 200 Oe default."."""
         h = self.make_field_list("200", mode="Single-Angle", span=("0", "20", "10"))

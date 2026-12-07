@@ -1845,8 +1845,8 @@ RTE_DEFAULT_SCAN_MODE = 'Angle+Field'
 RTE_ANGLE_DEFAULT_RANGE = ('0', '-360', '5')
 FIELD_ANGLE_SCAN_MODE = 'Field+Angle'
 FIELD_CURRENT_SCAN_MODE = 'Field+Current'
-RTE_SCAN_MODES = ('Field', 'Current', 'Angle+Field', 'Angle+W-Field', 'Single-Angle', 'Angle+Current', FIELD_ANGLE_SCAN_MODE, FIELD_CURRENT_SCAN_MODE, 'Switch', 'Switch-loop', 'Switch2')
-RTE_ANGLE_FIELD_MODES = ('Angle+Field', 'Angle+W-Field', 'Single-Angle')
+RTE_SCAN_MODES = ('Field', 'Current', 'Angle+Field', 'Single-Angle', 'Angle+Current', FIELD_ANGLE_SCAN_MODE, FIELD_CURRENT_SCAN_MODE, 'Switch', 'Switch-loop', 'Switch2')
+RTE_ANGLE_FIELD_MODES = ('Angle+Field', 'Single-Angle')
 RTE_ANGLE_MODES = ('Angle', *RTE_ANGLE_FIELD_MODES, 'Angle+Current')
 RTE_ALTERNATING_MODES = (*RTE_ANGLE_FIELD_MODES, 'Angle+Current')
 RTE_STAGE_MODES = (*RTE_ANGLE_MODES, FIELD_ANGLE_SCAN_MODE)
@@ -1866,8 +1866,8 @@ SWITCH_6221_MODES = (SWITCH_SCAN_MODE, SWITCH_LOOP_SCAN_MODE)
 SWITCH_LOOP_DEFAULT_RANGE = ("22", "-22", "2")
 RTE_MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
-    "SHHV": ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current"),
-    "Auto-SHHV": ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current"),
+    "SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
+    "Auto-SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
     "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
     "NLH": ("Current",),
@@ -1875,8 +1875,8 @@ RTE_MEASUREMENTS = {
     "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
 }
 RTE_MEASUREMENT_START = {
-    "SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}),
-    "Auto-SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}),
+    "SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),
+    "Auto-SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),
     "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="1000", acquire_s={"Angle+Field": "2"}),
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-3", "3", "0.1")}),
     "SSE": dict(scan="Field", current_ma="1.5", harmonic_a="2", ranges={"Field": ("-2", "2", "0.05")}),
@@ -1915,8 +1915,8 @@ RTE_DEFAULT_MEASUREMENT = "SHHV"
 RTE_SCAN_BOX_FIRST = True
 RTE_PLOT_TITLE_TAIL = 'X, Y, phase vs measured field / excitation current / sample angle / pulse current'
 RTE_LIVE_BESIDE_PAD_PX = 10
-RTE_FIELD_OUTER_MODES = ('Angle+Field', 'Angle+W-Field', 'Single-Angle', *SWITCH_MODES)
-RTE_FIELD_LIST_MODES = ('Angle+Field', 'Angle+W-Field', 'Single-Angle', *SWITCH_MODES)
+RTE_FIELD_OUTER_MODES = ('Angle+Field', 'Single-Angle', *SWITCH_MODES)
+RTE_FIELD_LIST_MODES = ('Angle+Field', 'Single-Angle', *SWITCH_MODES)
 RTE_SCAN_ROWS_LAST_COLUMN = 14
 RTE_SR830_ADDRESSES = (9, 10, 11)
 SWITCH_DEFAULT_PULSES_MA = '14, 12, 10, 8, 6, 4, 2, 0, -2, -4, -6, -8, -10, -12, -14, -12, -10, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10, 12, 14'
@@ -1938,9 +1938,8 @@ SWITCH_PULSE_DONE_MARGIN_S = 0.2
 SWITCH_READ_SETTLE_TAUS = 5.0
 RTE_OUTER_ROWS = {
     'Angle+Field': dict(label='Outer field G:',
-                         defaults=('1000, 900, 800, 700, 600, 500, 400, 300, 200',),
+                         defaults=('7000, 5900, 5000, 4100, 3400, 2800, 2200, 1700, 1200',),
                          index_column='outer_field_index', listed=True),
-    'Angle+W-Field': dict(label='Outer field G:', defaults=('6500, 5450, 4550, 3750, 3050, 2450, 1850, 1350, 900, 500',), index_column='outer_field_index', listed=True, long=True),
     'Single-Angle': dict(label='Outer field G:', defaults=('200',), index_column='outer_field_index', listed=True),
     'Angle+Current': dict(label='Outer 6221 mA RMS:', defaults=('0.01', '1', '0.01'),
                           index_column='outer_current_index'),
@@ -8819,7 +8818,6 @@ RTE_SCAN_NOTES = {
     'Current': 'Field: KEPCO A; readback: signed LS475 G',
     'Angle': 'Angle: Stage °; field: KEPCO current A',
     'Angle+Field': 'Angle+Field: Stage °; outer: field G',
-    'Angle+W-Field': 'Angle+W-Field: Stage °; outer: field G',
     'Single-Angle': 'Single-Angle: Stage °; field G',
     'Angle+Current': 'Angle+Current: Stage °; outer: 6221 mA',
     'Field+Angle': 'Field+Angle: KEPCO A; outer: stage °',

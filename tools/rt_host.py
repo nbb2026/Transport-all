@@ -987,21 +987,22 @@ SOURCE_REPLACE = (
     # Single-Angle (user, 2026-12-04: "add a single angle scan in SHHV, the field is only 200 Oe default."): the same
     # scan again with its own list box, which starts as the one field 200 G.  Rows say scan_mode "Single-Angle".
     # Rows say scan_mode "Angle+W-Field".  The list box keeps its width (long: not measured for it).
-    # Since 2026-12-06 (user: "6500, 5450, 4550, 3750, 3050, 2450, 1850, 1350, 900, 500 use this for default Angle+WField scan in the SHHV."): the list starts as
-    # these 10 fields, highest first, in SHHV and in Auto-SHHV (which is SHHV in everything but the 3706A rows).
+    # Since 2026-12-06 (user: "6500, 5450, 4550, 3750, 3050, 2450, 1850, 1350, 900, 500 use this for default Angle+WField scan in the SHHV."): the list started as
+    # these 10 fields.  Deleted 2026-12-07 (user: "7000 → 5900 → ... → 1200 Oe use this for RT-SHHV scan field default
+    # sequence. delete the Wfield scan mode. only use this for Angle+Field scan pls."): Angle+W-Field is gone from every
+    # tab; old SHHV files keep scan_mode "Angle+W-Field".
     ("RTE_ANGLE_MODES = ('Angle', 'Angle+Field', 'Angle+Current')\n",
-     "RTE_ANGLE_FIELD_MODES = ('Angle+Field', 'Angle+W-Field', 'Single-Angle')\nRTE_ANGLE_MODES = ('Angle', *RTE_ANGLE_FIELD_MODES, 'Angle+Current')\n"
+     "RTE_ANGLE_FIELD_MODES = ('Angle+Field', 'Single-Angle')\nRTE_ANGLE_MODES = ('Angle', *RTE_ANGLE_FIELD_MODES, 'Angle+Current')\n"
      # Angle+Current sweeps alternate direction per current too (user, 2026-12-07: "also angle + current use this mode in PPMS and RT").
      "RTE_ALTERNATING_MODES = (*RTE_ANGLE_FIELD_MODES, 'Angle+Current')\n"),
-    ("RTE_SCAN_MODES = ('Field', 'Current', 'Angle+Field', 'Angle+Current',", "RTE_SCAN_MODES = ('Field', 'Current', 'Angle+Field', 'Angle+W-Field', 'Single-Angle', 'Angle+Current',"),
+    ("RTE_SCAN_MODES = ('Field', 'Current', 'Angle+Field', 'Angle+Current',", "RTE_SCAN_MODES = ('Field', 'Current', 'Angle+Field', 'Single-Angle', 'Angle+Current',"),
     ("RTE_FIELD_OUTER_MODES = ('Angle+Field', *SWITCH_MODES)\nRTE_FIELD_LIST_MODES = ('Angle+Field', *SWITCH_MODES)\n",
-     "RTE_FIELD_OUTER_MODES = ('Angle+Field', 'Angle+W-Field', 'Single-Angle', *SWITCH_MODES)\nRTE_FIELD_LIST_MODES = ('Angle+Field', 'Angle+W-Field', 'Single-Angle', *SWITCH_MODES)\n"),
+     "RTE_FIELD_OUTER_MODES = ('Angle+Field', 'Single-Angle', *SWITCH_MODES)\nRTE_FIELD_LIST_MODES = ('Angle+Field', 'Single-Angle', *SWITCH_MODES)\n"),
     ("    'Angle+Current': dict(label='Outer 6221 mA RMS:'",
-     "    'Angle+W-Field': dict(label='Outer field G:', defaults=('6500, 5450, 4550, 3750, 3050, 2450, 1850, 1350, 900, 500',), index_column='outer_field_index', listed=True, long=True),\n"
      "    'Single-Angle': dict(label='Outer field G:', defaults=('200',), index_column='outer_field_index', listed=True),\n"
      "    'Angle+Current': dict(label='Outer 6221 mA RMS:'"),
     ("    'Angle+Field': 'Angle+Field: Stage °; outer: field G',\n",
-     "    'Angle+Field': 'Angle+Field: Stage °; outer: field G',\n    'Angle+W-Field': 'Angle+W-Field: Stage °; outer: field G',\n    'Single-Angle': 'Single-Angle: Stage °; field G',\n"),
+     "    'Angle+Field': 'Angle+Field: Stage °; outer: field G',\n    'Single-Angle': 'Single-Angle: Stage °; field G',\n"),
     ("for row in RTE_OUTER_ROWS.values() if row.get('listed'))), key=entry_font.measure)", "for row in RTE_OUTER_ROWS.values() if row.get('listed') and not row.get('long'))), key=entry_font.measure)"),
     ("                                if mode == 'Angle+Field' else\n", "                                if mode in RTE_ANGLE_FIELD_MODES else\n"),
     ("\n        if mode == 'Angle+Field':\n            tolerance", "\n        if mode in RTE_ANGLE_FIELD_MODES:\n            tolerance"),
@@ -1179,9 +1180,11 @@ SOURCE_REPLACE = (
     ("for key, measured in (('830_a', True), ('830_b', False), ('830_c', False), ('zurich', False)):",
      "for key, measured in (('830_a', True), ('830_b', False), ('zurich', False)):"),
     ('            "830_c": SafeVisaIdentityController(\n                self.thread_log, "SR830-3", "SR830"\n            ),\n', ''),
-    # Angle+Field's Outer field G list runs from 1000 G down to 200 G (user, 2026-12-06: "change the Angle+Field from
-    # 1000 to 200G"): the same nine fields, highest first, as Angle+W-Field's.  PHE's own is 1000 alone (below).
-    ("                         defaults=('200, 300, 400, 500, 600, 700, 800, 900, 1000',),\n", "                         defaults=('1000, 900, 800, 700, 600, 500, 400, 300, 200',),\n"),
+    # Angle+Field's Outer field G list: 1000 G down to 200 G from 2026-12-06 (user: "change the Angle+Field from 1000 to
+    # 200G"); since 2026-12-07 the nine fields 7000 → 1200 (user: "7000 → 5900 → 5000 → 4100 → 3400 → 2800 → 2200 →
+    # 1700 → 1200 Oe use this for RT-SHHV scan field default sequence ... only use this for Angle+Field scan pls."), in
+    # SHHV and Auto-SHHV.  PHE's own is 1000 alone (below).
+    ("                         defaults=('200, 300, 400, 500, 600, 700, 800, 900, 1000',),\n", "                         defaults=('7000, 5900, 5000, 4100, 3400, 2800, 2200, 1700, 1200',),\n"),
     # Wide window: Field G / ± / Set field right of the LS475's line, on its row; the supply's line spans both columns
     # (user, 2026-12-06: "put the field G on the right of LS475 not connected row in all module in RT pls.").
     ("                        widget.grid(in_=instruments, row=index, column=1, columnspan=1, sticky='w', padx=(RTE_LIVE_BESIDE_PAD_PX, 0), pady=0)\n",
@@ -1398,8 +1401,8 @@ APPLICATION_ICON_BASENAME = "Transport_RT"
 # are SHHV_... as before and the analysis scripts read them; the rows' measurement column says Auto-SHHV.
 RTE_MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
-    "SHHV": ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current"),
-    "Auto-SHHV": ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current"),
+    "SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
+    "Auto-SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
     "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
     "NLH": ("Current",),
@@ -1505,8 +1508,8 @@ RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_
 # at -90 deg, 50 us: 500 G / 0 mA, -68 G / -6 mA, -68 G / 6 mA, -500 G / 0 mA.  Settle s 10, Acquire s 10, Cycles 1,
 # Pulses 1 were the scan's already; the tab's Switch-loop values stay.
 RTE_MEASUREMENT_START = {
-    "SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}),
-    "Auto-SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current")}),
+    "SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),
+    "Auto-SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),
     "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="1000", acquire_s={"Angle+Field": "2"}),
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-3", "3", "0.1")}),
     "SSE": dict(scan="Field", current_ma="1.5", harmonic_a="2", ranges={"Field": ("-2", "2", "0.05")}),

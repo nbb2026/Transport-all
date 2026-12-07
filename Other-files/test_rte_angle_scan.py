@@ -1944,10 +1944,10 @@ class AnglePageTests(unittest.TestCase):
         # Angle+Field after Angle+Field (user, 2026-11-17); Switch (user,
         # 2026-11-22) and Switch2, the Avtech's (user, 2026-11-23), last.
         self.assertEqual(app.RTE_SCAN_MODES,
-                         ("Field", "Current", "Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current", "Field+Angle", "Field+Current", "Switch", "Switch-loop", "Switch2"))
+                         ("Field", "Current", "Angle+Field", "Single-Angle", "Angle+Current", "Field+Angle", "Field+Current", "Switch", "Switch-loop", "Switch2"))
         # In this program the list holds the chosen measurement's scans; it starts on SHHV (user, 2026-11-27;
         # test_rt_measurements.py).
-        self.assertEqual(combo.options["values"], ("Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current"))
+        self.assertEqual(combo.options["values"], ("Angle+Field", "Single-Angle", "Angle+Current"))
         # The button states are as they were in the rack and settings rows.
         states = lambda: tuple(w.options["state"] for w in (entry, connect, disconnect, target, move, stop, zero, go))
         self.assertEqual(states(), ("normal", "normal", "disabled", "normal", "normal", "disabled", "normal", "normal"),
@@ -3082,7 +3082,7 @@ class OuterListTests(unittest.TestCase):
         self.assertIn("Angle+Field", app.RTE_ANGLE_MODES)
         # The Switch scan steps the magnet too (user, 2026-11-21); it is the
         # SHHV page's last mode since 2026-11-22 and turns no stage.
-        self.assertEqual(app.RTE_FIELD_OUTER_MODES, ("Angle+Field", "Angle+W-Field", "Single-Angle", "Switch", "Switch-loop", "Switch2"))
+        self.assertEqual(app.RTE_FIELD_OUTER_MODES, ("Angle+Field", "Single-Angle", "Switch", "Switch-loop", "Switch2"))
         self.assertEqual(app.RTE_SCAN_MODES[-3:], ("Switch", "Switch-loop", "Switch2"))
         self.assertNotIn("Switch", app.RTE_ANGLE_MODES)
         # Since 2026-11-22 it has the name of the first Angle+Field (a range
@@ -3095,15 +3095,16 @@ class OuterListTests(unittest.TestCase):
         self.assertNotIn("Angle", app.RTE_SCAN_MODES)
         self.assertIn("Angle", app.RTE_ANGLE_MODES)
         self.assertEqual([mode for mode in app.RTE_SCAN_MODES if mode in app.RTE_ANGLE_MODES],
-                         ["Angle+Field", "Angle+W-Field", "Single-Angle", "Angle+Current"])
+                         ["Angle+Field", "Single-Angle", "Angle+Current"])
         row = app.RTE_OUTER_ROWS["Angle+Field"]
         self.assertEqual((row["label"], row["index_column"], row.get("listed")),
                          ("Outer field G:", "outer_field_index", True))
         # The user's start-up series (their figure, 2026-11-20; to 1100 G
         # from 2026-11-17, 7000, 200, 5000, ... before), within the 7300 Oe.
         # The box is still measured against the earlier, longer series.
+        # Since 2026-12-07 (user: "7000 → 5900 → ... → 1200 Oe use this for RT-SHHV scan field default sequence").
         self.assertEqual(app.rte_outer_list_plan(row["defaults"][0]),
-                         (1000.0, 900.0, 800.0, 700.0, 600.0, 500.0, 400.0, 300.0, 200.0))
+                         (7000.0, 5900.0, 5000.0, 4100.0, 3400.0, 2800.0, 2200.0, 1700.0, 1200.0))
         self.assertEqual(app.rte_outer_list_plan(app.RTE_OUTER_LIST_WIDTH_TEXT),
                          (7000.0, 200.0, 5000.0, 500.0, 2000.0, 300.0, 6000.0, 1000.0, 3500.0, 200.0, 7000.0))
         note = app.RTE_SCAN_NOTES["Angle+Field"]
@@ -3219,7 +3220,7 @@ class OuterRowPageTests(unittest.TestCase):
         self.assertEqual(panel.ppms_simple_mode.get(), "Angle+Field")
         self.assertFalse(any(w.grid_removed for w in listed), "shown at start-up")
         self.assertEqual(panel.rte_outer_ranges["Angle+Field"][0].get(),
-                         "1000, 900, 800, 700, 600, 500, 400, 300, 200")
+                         "7000, 5900, 5000, 4100, 3400, 2800, 2200, 1700, 1200")
         self.mode(panel, "Angle")
         self.assertTrue(all(w.grid_removed for w in listed), "removed on Angle")
         self.mode(panel, "Angle+Field")
@@ -3230,7 +3231,7 @@ class OuterRowPageTests(unittest.TestCase):
         self.assertEqual(panel.rte_outer_label.get(), "Outer field G:")
         self.assertIs(entry.options["textvariable"], panel.rte_outer_ranges["Angle+Field"][0])
         self.assertEqual(panel.rte_outer_ranges["Angle+Field"][0].get(),
-                         "1000, 900, 800, 700, 600, 500, 400, 300, 200")
+                         "7000, 5900, 5000, 4100, 3400, 2800, 2200, 1700, 1200")
         self.assertEqual((entry.grid_options["row"], entry.grid_options["column"], entry.grid_options["columnspan"]),
                          (3, 1, 6))
         self.assertEqual(panel.rte_scan_note.get(), "Angle+Field: Stage °; outer: field G")

@@ -132,7 +132,7 @@ from transport.common.harmonics import parse_harmonic_mode, schedule_harmonic_pa
 
 PPMS_HELIUM_HISTORY_FILENAME = "PPMS_He_history.csv"
 PPMS_SR830_RESOURCE_OPTIONS = tuple(
-    f"GPIB0::{address}::INSTR" for address in (8, 9, 10)
+    f"GPIB0::{address}::INSTR" for address in (9, 10, 11, 8)
 )
 PPMS_SR830_HARMONIC_ATTRS = {
     "830_a": "ppms_transport_harmonic_a_var",
@@ -2917,7 +2917,7 @@ class PPMSPanelView:
                     messagebox.showerror(
                         "PPMS SR830 address",
                         f"GPIB address {address} is already connected by {PPMS_SR830_LABELS[other_key]}; "
-                        "please choose another address among 8, 9 and 10.",
+                        "please choose another address among 8, 9, 10 and 11.",
                         parent=self.root,
                     )
                     return
@@ -4565,7 +4565,7 @@ class PPMSPanelView:
             {
                 match.group(1)
                 for name in sample
-                if (match := re.fullmatch(r"sr830_(8|9|10)_r_v", str(name)))
+                if (match := re.fullmatch(r"sr830_(8|9|10|11)_r_v", str(name)))
             },
             key=int,
         )

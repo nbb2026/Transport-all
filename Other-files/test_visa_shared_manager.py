@@ -418,8 +418,9 @@ class SharedVisaAndSafetyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_ppms_transport_scan_settings(0.001, 13.7, 50.0, 1, 1, ())
         self.assertEqual(ppms_sr830_address("GPIB0::10::INSTR"), 10)
+        self.assertEqual(ppms_sr830_address("GPIB0::11::INSTR"), 11)  # 11 allowed since 2026-12-07 (SR830-3's default)
         with self.assertRaises(ValueError):
-            ppms_sr830_address("GPIB0::11::INSTR")
+            ppms_sr830_address("GPIB0::12::INSTR")
 
         state = PPMSAppState.__new__(PPMSAppState)
         source = SafeVisaIdentityController(

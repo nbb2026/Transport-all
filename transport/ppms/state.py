@@ -29,9 +29,11 @@ from transport.ppms.protocol import (
 
 PPMS_DEFAULT_RESOURCES = {
     "6221": "GPIB0::30::INSTR",
-    "830_a": "GPIB0::8::INSTR",
-    "830_b": "GPIB0::9::INSTR",
-    "830_c": "GPIB0::10::INSTR",
+    # SR830-1/2/3 at GPIB 9, 10, 11 since 2026-12-07 (user: "change the default SR830 address to 9,10,11 in the PPMS
+    # module pls."), as in the measurement tabs; GPIB 8 is the Avtech's there.
+    "830_a": "GPIB0::9::INSTR",
+    "830_b": "GPIB0::10::INSTR",
+    "830_c": "GPIB0::11::INSTR",
     "2400": "GPIB0::24::INSTR",
 }
 

@@ -223,10 +223,10 @@ def ppms_field_is_ready(
 
 def ppms_sr830_address(resource_name: str) -> int:
     match = re.fullmatch(
-        r"GPIB\d*::(8|9|10)::INSTR", str(resource_name).strip(), flags=re.IGNORECASE
+        r"GPIB\d*::(8|9|10|11)::INSTR", str(resource_name).strip(), flags=re.IGNORECASE
     )
     if match is None:
-        raise ValueError("PPMS SR830 address must be GPIB 8, 9 or 10")
+        raise ValueError("PPMS SR830 address must be GPIB 8, 9, 10 or 11")
     return int(match.group(1))
 
 

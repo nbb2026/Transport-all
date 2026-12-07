@@ -483,7 +483,8 @@ class TwoPanelTests(unittest.TestCase):
         self.assertEqual(panel.ppms_host_var.get(), PPMS_DEFAULT_HOST)
         self.assertEqual(other_panel.ppms_host_var.get(), PPMS_DEFAULT_HOST)
         self.assertEqual(panel.zurich_resource.get(), 'DEV4414 (Super)')
-        self.assertEqual(panel.ppms_resource_vars['830_b'].get(), 'GPIB0::9::INSTR')
+        # SR830-1/2/3 at GPIB 9, 10, 11 since 2026-12-07 (user: "change the default SR830 address to 9,10,11 in the PPMS module").
+        self.assertEqual([panel.ppms_resource_vars[key].get() for key in ('830_a', '830_b', '830_c')], ['GPIB0::9::INSTR', 'GPIB0::10::INSTR', 'GPIB0::11::INSTR'])
         self.assertEqual(panel.zurich_reference.get(), 'Trigger In 1')
         self.assertIsNot(panel.state.ppms_environment_controller, other_panel.state.ppms_environment_controller)
         for key in panel.state.ppms_instrument_controllers:

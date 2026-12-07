@@ -62,7 +62,7 @@ class SingleOwnershipContractTests(unittest.TestCase):
         self.assertNotIn("SR830Controller", inspect.getsource(runner_mod))
         self.assertFalse(hasattr(ZurichMFLIController, "_close_manager_if_unused"))
         # The PPMS package is hand-written: no host file generates it.  tools/extract_app.py and its glue
-        # file are back in Transport_PPMS_Magnon for the measurement tabs only (tools/magnon_host.py writes
+        # file are back in Transport_PPMS2_Magnon for the measurement tabs only (tools/magnon_host.py writes
         # transport/magnon/app.py), and nothing in transport/ppms but the shell names that package.
         self.assertFalse((REPO_ROOT / "tools/ppms_host.py").exists(), "tools/ppms_host.py")
         self.assertTrue((REPO_ROOT / "tools/magnon_host.py").exists())

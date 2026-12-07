@@ -1,5 +1,5 @@
 """Shared support of the test_magnon_* modules: the Magnon tabs of
-Transport_PPMS_Magnon (transport/magnon/app.py) without a window, a PPMS or
+Transport_PPMS2_Magnon (transport/magnon/app.py) without a window, a PPMS or
 any instrument.
 
 The real MagnonPanel is built on stand-in widgets and runs whole scans

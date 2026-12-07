@@ -23,12 +23,12 @@ PPMS_QDINSTRUMENT_DLL_ENV = "MOKE_QDINSTRUMENT_DLL"
 PPMS_FIELD_TOLERANCE_OE = 2.0
 PPMS_FIELD_RELATIVE_TOLERANCE = 0.0
 
-_PROGRAM_FILE = str(Path(__file__).resolve().parents[3] / "Transport_PPMS_Magnon.py")
+_PROGRAM_FILE = str(Path(__file__).resolve().parents[3] / "Transport_PPMS2_Magnon.py")
 if not getattr(sys, "frozen", False) and {
     "site-packages",
     "dist-packages",
 } & set(Path(_PROGRAM_FILE).parts):
-    _PROGRAM_FILE = str(Path.cwd() / "Transport_PPMS_Magnon.py")
+    _PROGRAM_FILE = str(Path.cwd() / "Transport_PPMS2_Magnon.py")
 
 
 class QDCommandUncertain(RuntimeError):

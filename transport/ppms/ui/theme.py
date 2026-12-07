@@ -18,14 +18,14 @@ except ImportError:
     ImageGrab = None
 
 APP_VERSION = "1.0"
-MAIN_WINDOW_TITLE = "Transport_PPMS_Magnon_NH"
-APPLICATION_ICON_BASENAME = "Transport_PPMS_Magnon"
+MAIN_WINDOW_TITLE = "Transport_PPMS2_Magnon_NH"
+APPLICATION_ICON_BASENAME = "Transport_PPMS2_Magnon"
 
-_PROGRAM_FILE = str(Path(__file__).resolve().parents[3] / "Transport_PPMS_Magnon.py")
+_PROGRAM_FILE = str(Path(__file__).resolve().parents[3] / "Transport_PPMS2_Magnon.py")
 if not getattr(sys, "frozen", False) and {"site-packages", "dist-packages"} & set(
     Path(_PROGRAM_FILE).parts
 ):
-    _PROGRAM_FILE = str(Path.cwd() / "Transport_PPMS_Magnon.py")
+    _PROGRAM_FILE = str(Path.cwd() / "Transport_PPMS2_Magnon.py")
 
 
 def program_directory() -> Path:

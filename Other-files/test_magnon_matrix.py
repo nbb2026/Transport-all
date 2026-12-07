@@ -1,4 +1,4 @@
-"""The Keithley 3706A with a Model 3730 6x16 matrix card in Transport_PPMS_Magnon, as in Transport_RT (user, 2026-12-07:
+"""The Keithley 3706A with a Model 3730 6x16 matrix card in Transport_PPMS2_Magnon, as in Transport_RT (user, 2026-12-07:
 "also add 3706A in it like the RT program"); the controller's tests are Transport_RT's.  Originally (user, 2026-12-06: "I'm planning to switch
 with it, the current and voltage pins of a cross from Transport_RT"; "Four pad boxes"; "use GPIB pls"; wiring agreed:
 row 1 = I+, row 2 = I-, row 3 = V+, row 4 = V-, column N = pad N).

@@ -1,14 +1,14 @@
-# Transport-PPMS-Magnon project rules
+# Transport-PPMS2-Magnon project rules
 
 ## Scope
-This branch (`Transport-PPMS-Magnon`, named `PPMS-Magnon` until 2026-12-07) is the program Transport_PPMS_Magnon: the PPMS program of the branch `Transport-PPMS` (tab "PPMS", leftmost) with the measurement tabs of Transport_RT (PHE, SHHV, SSE, Switch-IP, NLH, AHE, Switch-OOP) between "PPMS" and "Log". In those tabs the field is the PPMS magnet (Oe) and the angle is the PPMS rotator, both through the PPMS tab's one connection. Preserve measurement behavior, instrument safety, resource ownership and data formats. Do not edit other Transport branches as part of a task here.
+This branch (`Transport-PPMS2-Magnon`; named `PPMS-Magnon` until 2026-12-07, then `Transport-PPMS-Magnon` until the same night) is the program Transport_PPMS2_Magnon (was Transport_PPMS_Magnon): the PPMS program of the branch `Transport-PPMS` (tab "PPMS", leftmost) with the measurement tabs of Transport_RT (PHE, SHHV, SSE, Switch-IP, NLH, AHE, Switch-OOP) between "PPMS" and "Log". In those tabs the field is the PPMS magnet (Oe) and the angle is the PPMS rotator, both through the PPMS tab's one connection. Preserve measurement behavior, instrument safety, resource ownership and data formats. Do not edit other Transport branches as part of a task here.
 
 - `transport/magnon/app.py` is generated: change `tools/magnon_host.py` (or main's `Transport_all.py`) and run `tools/extract_app.py tools/magnon_host.py ../Transport_all.py`. Never edit it by hand.
 - `transport/ppms/` is the PPMS program as on `Transport-PPMS`; only `app_shell.py` knows about the measurement tabs (`attach`, and the close sequence).
 
 ## Tests and release (owner's rule for this program, 2026-12-05: "Like RT: test, then publish")
-- Window-free tests may run on the owner's Mac, only through `AI-Skills/transport-release/scripts/local_tests.sh PPMS-Magnon [modules]` (it checks the window guard and sets the local-test permission). Never open a Tk window or take a screen grab on the Mac; tests that build the real window run on GitHub Actions only.
-- When the tests are green the commit is shipped with `AI-Skills/transport-release/scripts/ship.sh PPMS-Magnon` (ci/ branch first, then the release branch, whose workflow builds the exe into the release `ppms-magnon-v<version>`). A new version's tag is pushed by the repository owner.
+- Window-free tests may run on the owner's Mac, only through `AI-Skills/transport-release/scripts/local_tests.sh PPMS2-Magnon [modules]` (it checks the window guard and sets the local-test permission). Never open a Tk window or take a screen grab on the Mac; tests that build the real window run on GitHub Actions only.
+- When the tests are green the commit is shipped with `AI-Skills/transport-release/scripts/ship.sh PPMS2-Magnon` (ci/ branch first, then the release branch, whose workflow builds the exe into the release `ppms2-magnon-v<version>`). A new version's tag is pushed by the repository owner.
 - A change to what an instrument is told (field, rotator, 6221, pulses, zeroing, interlocks) gets an independent review first, and the report says what was and was not verified. Do not launch the application against instruments or use real experimental data to validate a change without permission.
 - Do not weaken regression coverage to obtain a green result.
 

@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PROGRAMS = ("Transport_PPMS_Magnon.py", *sorted(
+PROGRAMS = ("Transport_PPMS2_Magnon.py", *sorted(
     path.relative_to(ROOT).as_posix() for path in (ROOT / "transport").rglob("*.py")))
 
 

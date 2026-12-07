@@ -9,7 +9,7 @@ it is not imported by the application).
 """
 # What is extracted, and where to.
 PAGE_CLASS = "RTEPanel"
-APP_NAME = "the Magnon pages of Transport_PPMS_Magnon"
+APP_NAME = "the Magnon pages of Transport_PPMS2_Magnon"
 # This program's own version (user, 2026-11-27: "name PPMS, RT, MOKE, FMR exe all as v1.0"), not the
 # main program's.  It is in the .exe's properties and in every results file, and it names the release
 # ("Transport_RT v1.0"): raise it here, and in pyproject.toml, and push the tag rt-v<version>, to start a new release.
@@ -69,17 +69,17 @@ PACKAGE_IMPORTS = {
 # repository root, or the unpacked folder of the .exe), where the assets,
 # DLLs kept beside the program and the helium history are looked for.
 EXTRA_IMPORTS = (
-    '_PROGRAM_FILE = str(Path(__MODULE_FILE__).resolve().parents[2] / "Transport_PPMS_Magnon.py")',
+    '_PROGRAM_FILE = str(Path(__MODULE_FILE__).resolve().parents[2] / "Transport_PPMS2_Magnon.py")',
     '# Installed with pip, the package is in site-packages: the folder the program is started in stands in.',
     'if not getattr(sys, "frozen", False) and {"site-packages", "dist-packages"} & set(Path(_PROGRAM_FILE).parts):',
-    '    _PROGRAM_FILE = str(Path.cwd() / "Transport_PPMS_Magnon.py")',
+    '    _PROGRAM_FILE = str(Path.cwd() / "Transport_PPMS2_Magnon.py")',
 )
 # Literal text of the generated module to replace.  Its own taskbar identity,
 # so it does not group under the main program's button when both are open.
 REPLACE = {
     "'NH.ProfChen.MagnetoElectroOpticalMicrowaveTransport'": "'NH.ProfChen.TransportPPMSMagnon'",
     # Files are named after the program or the measurement that made them (see "How a run is saved" below).
-    '"Transport_log_%Y%m%d_%H%M%S.txt"': '"Transport_PPMS_Magnon_log_%Y%m%d_%H%M%S.txt"',
+    '"Transport_log_%Y%m%d_%H%M%S.txt"': '"Transport_PPMS2_Magnon_log_%Y%m%d_%H%M%S.txt"',
     "f'{self.ppms_page_name} run folder'": "f'{self._rte_run_name()}: run folder'",
     "f'{self.ppms_page_name} run log'": "f'{self._rte_run_name()}: run log'",
     # Words of the room-temperature rack that would mislead here: the field is the PPMS magnet (Oe), the angle its rotator.
@@ -1064,8 +1064,8 @@ SOURCE_REPLACE = (
     ("                                if mode == 'Angle+Field' else\n", "                                if mode in RTE_ANGLE_FIELD_MODES else\n"),
     ("\n        if mode == 'Angle+Field':\n            tolerance", "\n        if mode in RTE_ANGLE_FIELD_MODES:\n            tolerance"),
     ("                    if mode == 'Angle+Field' and new_step:\n", "                    if mode in RTE_ANGLE_FIELD_MODES and new_step:\n"),
-    # Transport_PPMS_Magnon: the PPMS magnet, field readback and rotator where the page had the Lake Shore supply,
-    # the LS475 and the Newmark stage (see "Transport_PPMS_Magnon" at the end of this file).  The KEPCO object stays:
+    # Transport_PPMS2_Magnon: the PPMS magnet, field readback and rotator where the page had the Lake Shore supply,
+    # the LS475 and the Newmark stage (see "Transport_PPMS2_Magnon" at the end of this file).  The KEPCO object stays:
     # the page names it, and it is never connected (its row is not shown).
     ("            'gauss': STFMRGauss475Controller(self.thread_log),\n            'newmark': NewmarkNSCA1Controller(self.thread_log),\n"
      "            'lakeshore': LakeShoreMagnetSupplyController(self.thread_log, '643', owner_scope=self.ppms_page_name),\n",
@@ -1435,9 +1435,9 @@ class Keithley3706Matrix(SafeVisaIdentityController):
 RTE_MATRIX_TABS = ()
 
 
-MAIN_WINDOW_TITLE = "Transport_PPMS_Magnon_NH"
+MAIN_WINDOW_TITLE = "Transport_PPMS2_Magnon_NH"
 # Its own icon (Other-files/assets): the main program's picture in another colour, with the name on it.
-APPLICATION_ICON_BASENAME = "Transport_PPMS_Magnon"
+APPLICATION_ICON_BASENAME = "Transport_PPMS2_Magnon"
 # The measurements of this program, in tab order, each with the scans it offers (user, 2026-11-27: "split SHHV
 # and Switch to two modes. also add modes named NLH, AHE, PHE. In the order: PHE, AHE, NLH, SHHV, Switch";
 # then "rename the switch to switch-OOP": the Switch tab, whose scans keep their names).

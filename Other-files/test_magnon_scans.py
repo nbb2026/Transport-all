@@ -1,4 +1,4 @@
-"""The scans of the Magnon tabs (Transport_PPMS_Magnon), end to end on a
+"""The scans of the Magnon tabs (Transport_PPMS2_Magnon), end to end on a
 simulated PPMS: the real MagnonPanel on stand-in widgets runs each scan
 through its own Start, its worker thread and its finish (see
 magnon_test_support).  What is checked for every scan: the PPMS field

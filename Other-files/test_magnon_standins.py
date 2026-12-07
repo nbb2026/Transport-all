@@ -1,4 +1,4 @@
-"""The stand-ins of the Magnon tabs (Transport_PPMS_Magnon), one by one, on a
+"""The stand-ins of the Magnon tabs (Transport_PPMS2_Magnon), one by one, on a
 simulated PPMS: MagnonPPMSLink (the PPMS tab's one connection and its busy
 state), MagnonPPMSMagnet (where the page had its Lake Shore supply),
 MagnonPPMSField (where it had the LS475) and MagnonPPMSRotator (where it had

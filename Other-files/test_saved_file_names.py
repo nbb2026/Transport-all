@@ -19,7 +19,7 @@ class SavedFileNames(unittest.TestCase):
         shell.root = None
         with patch.object(app_shell.filedialog, "asksaveasfilename", return_value="") as ask:
             shell.save_communication_log()
-        self.assertRegex(ask.call_args.kwargs["initialfile"], r"^Transport_PPMS_Magnon_log_\d{8}_\d{6}\.txt$")
+        self.assertRegex(ask.call_args.kwargs["initialfile"], r"^Transport_PPMS2_Magnon_log_\d{8}_\d{6}\.txt$")
 
     def test_a_runs_csv_requires_and_uses_the_recorder(self):
         runner = PPMSScanRunner.__new__(PPMSScanRunner)

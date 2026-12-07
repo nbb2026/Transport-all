@@ -1,4 +1,4 @@
-# Transport-PPMS-Magnon
+# Transport-PPMS2-Magnon
 
 The PPMS program ([Transport-PPMS](https://github.com/nbb2026/Transport-all/tree/Transport-PPMS))
 with the measurement tabs of [Transport-RT](https://github.com/nbb2026/Transport-all/tree/Transport-RT):
@@ -10,30 +10,30 @@ program also. Replace the angle control with PPMS its own pls. The most left
 part is PPMS.").
 
 It runs without `Transport_all.py`. Everything it needs is in this branch:
-the entry script [`Transport_PPMS_Magnon.py`](Transport_PPMS_Magnon.py) and the
+the entry script [`Transport_PPMS2_Magnon.py`](Transport_PPMS2_Magnon.py) and the
 [`transport`](transport) package beside it.
 
-This is the `Transport-PPMS-Magnon` branch (named `PPMS-Magnon` until 2026-12-07), cut from `Transport-PPMS` on 2026-12-05.
+This is the `Transport-PPMS2-Magnon` branch (named `PPMS-Magnon` until 2026-12-07, then `Transport-PPMS-Magnon`; program and exe Transport_PPMS2_Magnon since the night of 2026-12-07, user: "rename the branch and program name as Transport-PPMS2-Magnon pls."), cut from `Transport-PPMS` on 2026-12-05.
 
 ## Running it
 
 **Windows .exe (no Python needed).** Download from the release
-[Transport_PPMS_Magnon v1.0](https://github.com/nbb2026/Transport-all/releases/tag/ppms-magnon-v1.0):
+[Transport_PPMS2_Magnon v1.0](https://github.com/nbb2026/Transport-all/releases/tag/ppms2-magnon-v1.0):
 
-- `Transport_PPMS_Magnon.exe`: one file. Put it in a folder you keep and
+- `Transport_PPMS2_Magnon.exe`: one file. Put it in a folder you keep and
   double-click it.
-- `Transport_PPMS_Magnon-folder.zip`: the same program as one folder, which starts
-  faster. Unzip it and double-click `Transport_PPMS_Magnon\Transport_PPMS_Magnon.exe`; keep
+- `Transport_PPMS2_Magnon-folder.zip`: the same program as one folder, which starts
+  faster. Unzip it and double-click `Transport_PPMS2_Magnon\Transport_PPMS2_Magnon.exe`; keep
   the `_internal` folder beside it.
 
 Both are rebuilt on eligible pushes in the upstream repository and its forks.
-Only successful builds of the official `nbb2026/Transport-all` `Transport-PPMS-Magnon`
+Only successful builds of the official `nbb2026/Transport-all` `Transport-PPMS2-Magnon`
 branch are published to GitHub Releases. Fork builds remain downloadable from
-Actions as the `Transport_PPMS_Magnon-windows-x64` artifact. The official release
+Actions as the `Transport_PPMS2_Magnon-windows-x64` artifact. The official release
 notes give the commit and the SHA-256 of each file. The version is this
 program's own (`APP_VERSION` in [`transport/ppms/ui/theme.py`](transport/ppms/ui/theme.py), matched by `version` in `pyproject.toml`), not the main
 program's. Raising it starts a new release, once the owner has pushed the tag
-`ppms-magnon-v<version>` (only the owner can make tags in this repository).
+`ppms2-magnon-v<version>` (only the owner can make tags in this repository).
 
 **From the source (64-bit Python 3.11):**
 
@@ -42,11 +42,11 @@ python -m pip install -r requirements.txt
 ```
 
 ```bash
-python Transport_PPMS_Magnon.py
+python Transport_PPMS2_Magnon.py
 ```
 
 **As a package:** `pip install` the wheel built from `pyproject.toml`, then
-start it with the `transport-ppms-magnon` command.
+start it with the `transport-ppms2-magnon` command.
 
 Still needed on the measuring PC, outside the program: NI-VISA and the GPIB
 driver, LabOne for the Zurich MFLI, and MultiVu / QDInstrument for the PPMS.
@@ -56,20 +56,20 @@ on LabOne 18.12 needs the Python 3.7 bridge from
 
 ## Keeping the lab computer's exe up to date
 
-[`Update_Transport_PPMS_Magnon.bat`](Update_Transport_PPMS_Magnon.bat) puts the newest
-`Transport_PPMS_Magnon.exe` into the folder the `.bat` is in (user, 2026-11-27). Copy
+[`Update_Transport_PPMS2_Magnon.bat`](Update_Transport_PPMS2_Magnon.bat) puts the newest
+`Transport_PPMS2_Magnon.exe` into the folder the `.bat` is in (user, 2026-11-27). Copy
 it once into the folder the program is kept in and double-click it:
 
 - It reads this branch's version and the SHA-256 of that version's exe from
   GitHub. If the exe in the folder already has that SHA-256, nothing happens.
-- If `Transport_PPMS_Magnon.exe` is running, nothing is changed (a measurement may be
+- If `Transport_PPMS2_Magnon.exe` is running, nothing is changed (a measurement may be
   running): close the program and run it again.
 - Otherwise it downloads the exe, checks its SHA-256, puts it in place and
   deletes the old one (user, 2026-11-27). A download that fails or does not
   match changes nothing: the old exe stays.
 
 It uses only `curl`, `certutil` and `tasklist`, which are parts of Windows 10
-and 11; nothing is installed. `Update_Transport_PPMS_Magnon.bat start` also starts the
+and 11; nothing is installed. `Update_Transport_PPMS2_Magnon.bat start` also starts the
 program afterwards (or set `START_AFTER=1` in the file and use it as the
 shortcut); `quiet` does not wait for a key. It is also a file of the release,
 beside the exe. Tests: `test_update_bat.py`.
@@ -120,7 +120,7 @@ per instrument address; it goes when the holder disconnects, closes or dies).
 
 | Part | What it holds |
 |---|---|
-| [`Transport_PPMS_Magnon.py`](Transport_PPMS_Magnon.py) | The entry script: starts `transport.ppms.app.main`. |
+| [`Transport_PPMS2_Magnon.py`](Transport_PPMS2_Magnon.py) | The entry script: starts `transport.ppms.app.main`. |
 | [`transport/ppms/app_shell.py`](transport/ppms/app_shell.py), [`state.py`](transport/ppms/state.py), [`ui/`](transport/ppms/ui) | The application shell, the single-owner application state, and the UI panel/theme/dialogs (`app.py` is a thin facade). |
 | [`transport/ppms/protocol.py`](transport/ppms/protocol.py) | PPMS limits and the checks of field and temperature commands. |
 | [`transport/ppms/controllers`](transport/ppms/controllers) | Instrument controllers (VISA/lease, SR830, Zurich MFLI, QDInstrument, MultiPyVu, remote environment). |
@@ -130,7 +130,7 @@ per instrument address; it goes when the holder disconnects, closes or dies).
 
 ### Standalone package authority
 
-The `Transport-PPMS-Magnon` branch (`transport/ppms`, `transport/common`, `transport/core`)
+The `Transport-PPMS2-Magnon` branch (`transport/ppms`, `transport/common`, `transport/core`)
 is the sole authoritative source for this application. Edit the package modules
 directly; the former `tools/extract_app.py` generator has been retired.
 
@@ -144,7 +144,7 @@ One rule since 2026-11-28 (the same on the four programs):
   recorder is the only writer of the CSV and the log (the main program's
   second writer, used when no run is open, is not in this program).
 - Save CSV as suggests `<name>_copy.csv` in the run folder.
-- The program log is suggested as `Transport_PPMS_Magnon_log_<date>_<time>.txt`.
+- The program log is suggested as `Transport_PPMS2_Magnon_log_<date>_<time>.txt`.
 - `PPMS_He_history.csv`, beside the program, and a macro's `.seq` file are not
   a run's files and are as they were.
 - The names of the CSV's columns and of the log's fields are unchanged.

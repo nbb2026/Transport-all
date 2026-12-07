@@ -2,7 +2,7 @@
 UI queue slicing, and PPMS safety/Zurich setup (T1.1 / A1-1).
 
 Restored from main:Other-files/test/test_instrument_safety_logic.py for the
-standalone PPMS-Magnon application. No VISA, hardware, or Tk windows.
+standalone PPMS2-Magnon application. No VISA, hardware, or Tk windows.
 """
 
 import math

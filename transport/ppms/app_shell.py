@@ -37,7 +37,7 @@ from transport.ppms.ui.theme import (
 
 
 class AppShell:
-    """Tk shell and composition root for Transport_PPMS_Magnon."""
+    """Tk shell and composition root for Transport_PPMS2_Magnon."""
 
     def __init__(self, root: tk.Tk, *, preview_config=None) -> None:
         self.root = root
@@ -572,7 +572,7 @@ class AppShell:
         path = filedialog.asksaveasfilename(
             parent=self.root,
             title="Save the full program log (including lines buffered while paused)",
-            initialfile=time.strftime("Transport_PPMS_Magnon_log_%Y%m%d_%H%M%S.txt"),
+            initialfile=time.strftime("Transport_PPMS2_Magnon_log_%Y%m%d_%H%M%S.txt"),
             defaultextension=".txt",
             filetypes=(("Text", "*.txt"),),
         )
@@ -804,7 +804,7 @@ def main() -> None:
 
 
 def run() -> None:
-    """The installed command (pyproject.toml: transport-ppms-magnon)."""
+    """The installed command (pyproject.toml: transport-ppms2-magnon)."""
     main()
 
 

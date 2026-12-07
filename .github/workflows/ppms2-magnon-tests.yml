@@ -2,13 +2,13 @@
 # GitHub's machines, so none of it opens windows on a desk computer.  Linux
 # draws on a virtual display; Windows is closest to the lab PC (native theme
 # and fonts at 96 DPI).  Screenshots of the pages are attached to the run.
-name: PPMS-Magnon tests
+name: PPMS2-Magnon tests
 
 on:
   push:
-    branches: [Transport-PPMS-Magnon, "ci/**"]
+    branches: [Transport-PPMS2-Magnon, "ci/**"]
   pull_request:
-    branches: [Transport-PPMS-Magnon]
+    branches: [Transport-PPMS2-Magnon]
     types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
 
@@ -33,7 +33,7 @@ jobs:
       - name: Undefined and unbound variables
         run: |
           python -m pip install ruff==0.11.13
-          python -m ruff check --isolated --target-version py311 --select F821,F823 transport Transport_PPMS_Magnon.py Other-files
+          python -m ruff check --isolated --target-version py311 --select F821,F823 transport Transport_PPMS2_Magnon.py Other-files
 
   linux:
     runs-on: ubuntu-latest
@@ -70,8 +70,8 @@ jobs:
           python -m venv "$RUNNER_TEMP/pkg"
           "$RUNNER_TEMP/pkg/bin/python" -m pip install dist/*.whl
           cd "$RUNNER_TEMP"
-          xvfb-run -a "$RUNNER_TEMP/pkg/bin/python" -c "import Transport_PPMS_Magnon, transport.ppms.app as a, transport.core.scan_recording as r; print(a.APP_VERSION, a.run, r.__file__)"
-          test -x "$RUNNER_TEMP/pkg/bin/transport-ppms-magnon"
+          xvfb-run -a "$RUNNER_TEMP/pkg/bin/python" -c "import Transport_PPMS2_Magnon, transport.ppms.app as a, transport.core.scan_recording as r; print(a.APP_VERSION, a.run, r.__file__)"
+          test -x "$RUNNER_TEMP/pkg/bin/transport-ppms2-magnon"
       - uses: actions/upload-artifact@v4
         if: success() || failure()
         with:

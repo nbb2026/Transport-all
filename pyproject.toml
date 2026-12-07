@@ -1,13 +1,13 @@
-# The standalone PPMS application as an installable package: Transport_PPMS_Magnon.py
-# plus the transport package beside it.  `pip install transport_ppms_magnon-<version>-py3-none-any.whl`
-# adds the `transport-ppms-magnon` command; `python Transport_PPMS_Magnon.py` in a copied
+# The standalone PPMS application as an installable package: Transport_PPMS2_Magnon.py
+# plus the transport package beside it.  `pip install transport_ppms2_magnon-<version>-py3-none-any.whl`
+# adds the `transport-ppms2-magnon` command; `python Transport_PPMS2_Magnon.py` in a copied
 # folder works too.  The version is APP_VERSION of transport/ppms/app.py.
 [build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "transport-ppms-magnon"
+name = "transport-ppms2-magnon"
 version = "1.0"
 description = "PPMS transport measurement control program (Tk GUI): the PPMS page of Transport-all with the PHE, SHHV, SSE, Switch, NLH and AHE tabs on the PPMS field and rotator"
 readme = "README.md"
@@ -26,13 +26,13 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/nbb2026/Transport-all/tree/Transport-PPMS-Magnon"
+Homepage = "https://github.com/nbb2026/Transport-all/tree/Transport-PPMS2-Magnon"
 
 [project.scripts]
-transport-ppms-magnon = "transport.ppms.app:run"
+transport-ppms2-magnon = "transport.ppms.app:run"
 
 [tool.setuptools]
-py-modules = ["Transport_PPMS_Magnon"]
+py-modules = ["Transport_PPMS2_Magnon"]
 packages = [
     "transport",
     "transport.common",

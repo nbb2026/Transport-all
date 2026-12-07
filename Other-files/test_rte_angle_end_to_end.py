@@ -1382,11 +1382,32 @@ class OuterScanTests(RunLogBase):
         self.assertEqual(len([e for e in events if e["event"] == "field_programmed"]), 1)
         self.assertEqual(events[-1]["outputs"], {"6221": "zeroed", "kepco": "zeroed"})
 
-    def test_angle_current_still_goes_back_to_the_start_angle(self):
-        h = self.make_outer("Angle+Current", ("0.01", "0.02", "0.01"), span=("0", "20", "10"))
+    def test_angle_current_sweeps_alternate_too(self):
+        """User, 2026-12-07: "also angle + current use this mode in PPMS and RT"."""
+        h = self.make_outer("Angle+Current", ("0.01", "0.03", "0.01"), span=("0", "20", "10"))
         self.start(h)
         h.showerror.assert_not_called()
-        self.assertEqual(self.moves(h), [0.0, 10.0, 20.0] * 2)
+        question = h.askyesno.call_args.args[1]
+        self.assertIn("The first current's sweep starts at whichever of 0° and 20° is nearer to where the stage is, and "
+                      "each next current's sweep runs the other way, so the stage is not turned back between currents.", question)
+        self.assertNotIn("of them back to", question)
+        self.assertEqual(self.moves(h), [0.0, 10.0, 20.0, 20.0, 10.0, 0.0, 0.0, 10.0, 20.0])
+        (order,) = [e for e in self.events(h) if e["event"] == "angle_sweep_order"]
+        self.assertEqual((order["first_sweep_from_deg"], order["first_sweep_to_deg"]), (0.0, 20.0))
+
+    def test_angle_current_near_the_end_angle_starts_there(self):
+        h = self.make_outer("Angle+Current", ("0.01", "0.02", "0.01"), span=("0", "20", "10"))
+        h.sim.px = 150000
+        self.start(h)
+        h.showerror.assert_not_called()
+        self.assertEqual(self.moves(h), [20.0, 10.0, 0.0, 0.0, 10.0, 20.0])
+
+    def test_angle_current_round_trip_is_not_reversed(self):
+        h = self.make_outer("Angle+Current", ("0.01", "0.02", "0.01"), span=("0", "20", "10"))
+        h.panel.rte_round_trip.set(True)
+        self.start(h)
+        h.showerror.assert_not_called()
+        self.assertEqual(self.moves(h), [0.0, 10.0, 20.0, 10.0, 0.0] * 2)
         self.assertEqual([e for e in self.events(h) if e["event"] == "angle_sweep_order"], [])
 
     def test_angle_field_refuses_a_bad_list_before_anything_moves(self):
@@ -1465,8 +1486,9 @@ class OuterScanTests(RunLogBase):
         # agreeing windows) and the sweep from the first angle.
         expected = [("6221", "on", 0.5), ("kepco", "set_output", "CURR")] + settle
         expected += self.point(0.0, first=True) + self.point(10.0)
-        for value in (1.0, 1.5):
-            expected += [("6221", "current", value)] + self.point(0.0, first=True) + self.point(10.0)
+        # Since 2026-12-07 ("also angle + current use this mode in PPMS and RT") each next current's sweep runs the other way.
+        expected += [("6221", "current", 1.0)] + self.point(10.0, first=True) + self.point(0.0)
+        expected += [("6221", "current", 1.5)] + self.point(0.0, first=True) + self.point(10.0)
         self.assertEqual(self.sequence(h), expected + ZEROED)
         self.assertEqual([e[2:5] for e in h.log if e[:2] == ("kepco", "set_output")], [("CURR", 1.5, 5.0)])
         # The 6221's range is fixed for the largest current, as a Current scan's.
@@ -1477,7 +1499,7 @@ class OuterScanTests(RunLogBase):
         rows = self.rows(h)
         self.assertEqual([(float(r["6221_current_rms_ma"]), float(r["stage_angle_deg"]), r["outer_current_index"],
                            r["first_point_windows"]) for r in rows],
-                         [(.5, 0., "1", "2"), (.5, 10., "1", "1"), (1., 0., "2", "2"), (1., 10., "2", "1"),
+                         [(.5, 0., "1", "2"), (.5, 10., "1", "1"), (1., 10., "2", "2"), (1., 0., "2", "1"),
                           (1.5, 0., "3", "2"), (1.5, 10., "3", "1")])
         # The magnet supply's two columns after them since 2026-10-21 (user).
         self.assertEqual(list(rows[0])[-4:], ["field_drift_g", "outer_current_index", "magnet_supply",
@@ -1485,7 +1507,7 @@ class OuterScanTests(RunLogBase):
         self.assertEqual({r["kepco_programmed_current_a"] for r in rows}, {"1.5"})
         self.assertEqual(panel.ppms_field_scan_status_var.get(), "Completed; KEPCO and 6221 zeroed; stage at +10.000°")
         events = self.events(h)
-        expected_events = ["run_prepared", "scan_started", "harmonic_pass", "matrix_read", "current_programmed", "field_programmed",
+        expected_events = ["run_prepared", "scan_started", "harmonic_pass", "matrix_read", "stage_read", "angle_sweep_order", "current_programmed", "field_programmed",
                            "field_settled", "stage_move", "point_saved", "stage_move", "point_saved"]
         for _current in range(2):
             expected_events += ["current_programmed", "stage_move", "point_saved", "stage_move", "point_saved"]

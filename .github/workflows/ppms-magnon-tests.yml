@@ -6,9 +6,9 @@ name: PPMS-Magnon tests
 
 on:
   push:
-    branches: [PPMS-Magnon, "ci/**"]
+    branches: [Transport-PPMS-Magnon, "ci/**"]
   pull_request:
-    branches: [PPMS-Magnon]
+    branches: [Transport-PPMS-Magnon]
     types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
 

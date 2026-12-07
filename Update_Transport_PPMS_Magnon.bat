@@ -7,7 +7,7 @@ rem  Double-click it.  It needs the internet and nothing else: it uses
 rem  curl, certutil and tasklist, which are parts of Windows 10 and 11.
 rem
 rem  What it does:
-rem    1. reads the program's version from GitHub (branch PPMS-Magnon of
+rem    1. reads the program's version from GitHub (branch Transport-PPMS-Magnon of
 rem       nbb2026/Transport-all) and the SHA-256 of that version's exe;
 rem    2. if the Transport_PPMS_Magnon.exe here already has that SHA-256: nothing;
 rem    3. if Transport_PPMS_Magnon.exe is running: nothing (a measurement may be
@@ -30,7 +30,7 @@ rem 1 = always start the program afterwards (use this file as the shortcut)
 set "START_AFTER=0"
 
 set "NAME=Transport_PPMS_Magnon"
-set "VERSION_URL=https://raw.githubusercontent.com/nbb2026/Transport-all/PPMS-Magnon/pyproject.toml"
+set "VERSION_URL=https://raw.githubusercontent.com/nbb2026/Transport-all/Transport-PPMS-Magnon/pyproject.toml"
 set "RELEASE_URL=https://github.com/nbb2026/Transport-all/releases/download"
 set "TAG_PREFIX=ppms-magnon-v"
 

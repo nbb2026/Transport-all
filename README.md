@@ -13,7 +13,7 @@ It runs without `Transport_all.py`. Everything it needs is in this branch:
 the entry script [`Transport_PPMS_Magnon.py`](Transport_PPMS_Magnon.py) and the
 [`transport`](transport) package beside it.
 
-This is the `PPMS-Magnon` branch, cut from `Transport-PPMS` on 2026-12-05.
+This is the `Transport-PPMS-Magnon` branch (named `PPMS-Magnon` until 2026-12-07), cut from `Transport-PPMS` on 2026-12-05.
 
 ## Running it
 
@@ -27,7 +27,7 @@ This is the `PPMS-Magnon` branch, cut from `Transport-PPMS` on 2026-12-05.
   the `_internal` folder beside it.
 
 Both are rebuilt on eligible pushes in the upstream repository and its forks.
-Only successful builds of the official `nbb2026/Transport-all` `PPMS-Magnon`
+Only successful builds of the official `nbb2026/Transport-all` `Transport-PPMS-Magnon`
 branch are published to GitHub Releases. Fork builds remain downloadable from
 Actions as the `Transport_PPMS_Magnon-windows-x64` artifact. The official release
 notes give the commit and the SHA-256 of each file. The version is this
@@ -127,7 +127,7 @@ per instrument address; it goes when the holder disconnects, closes or dies).
 
 ### Standalone package authority
 
-The `PPMS-Magnon` branch (`transport/ppms`, `transport/common`, `transport/core`)
+The `Transport-PPMS-Magnon` branch (`transport/ppms`, `transport/common`, `transport/core`)
 is the sole authoritative source for this application. Edit the package modules
 directly; the former `tools/extract_app.py` generator has been retired.
 

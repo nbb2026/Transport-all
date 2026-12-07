@@ -4,7 +4,7 @@
 # without Python.  It is the main program's recipe (Transport_all.spec, branch
 # main) without the camera, serial and OpenCV parts the PPMS page never uses.
 #
-# GitHub Actions builds it on every push to the branch PPMS-Magnon
+# GitHub Actions builds it on every push to the branch Transport-PPMS-Magnon
 # (.github/workflows/ppms-magnon-windows-exe.yml).  To build it by hand on a Windows PC,
 # from the repository root:
 #     py -3.11 -m pip install -r requirements.txt pyinstaller==6.22.3

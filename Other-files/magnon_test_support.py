@@ -92,9 +92,14 @@ def remove_guards():
 
 
 class Var:
-    def __init__(self, value=None, **kwargs): self.value = value
+    def __init__(self, value=None, **kwargs): self.value, self.traces = value, []
     def get(self): return self.value
-    def set(self, value): self.value = value
+    def set(self, value):
+        self.value = value
+        for callback in list(self.traces): callback()
+    def trace_add(self, mode, callback):
+        self.traces.append(callback)
+        return f"trace{len(self.traces)}"
 
 
 class ImmediateExecutor:

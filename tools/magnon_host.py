@@ -61,7 +61,7 @@ PACKAGE_IMPORTS = {
     "transport.ppms.engine.runner": ("ppms_field_is_ready",),
     "transport.ppms.engine.field_lifecycle": ("finalize_ppms_field_persistent", "is_ppms_field_fault", "is_ppms_field_persistent"),
     # The connection panel's cell name width, so that the 3706A and Avtech cells line up with the PPMS tab's.
-    "transport.ppms.ui.panel": ("PPMS_CELL_LABEL_CHARS",),
+    "transport.ppms.ui.panel": ("PPMS_CELL_LABEL_CHARS", "PPMS_CELL_ENTRY_CHARS", "PPMS_CELL_STATUS_CHARS", "ppms_short_status"),
     # (the protocol constants and ppms_scan_axis are named in ppms_package_glue.py, whose table is read after this one)
 }
 # Lines after the imports.  _PROGRAM_FILE stands for the main program's
@@ -2506,7 +2506,7 @@ class MagnonPanel(RTEPanel):
         cell = ttk.Frame(ppms.ppms_instruments_frame)
         cell.grid(row=row, column=0, sticky='ew', padx=2)
         ttk.Label(cell, text=text, width=PPMS_CELL_LABEL_CHARS[0], anchor='e').grid(row=0, column=0, sticky='e', pady=2)
-        entry = ttk.Entry(cell, textvariable=self.rte_resources[key], width=18)
+        entry = ttk.Entry(cell, textvariable=self.rte_resources[key], width=PPMS_CELL_ENTRY_CHARS[0])
         entry.grid(row=0, column=1, sticky='w', padx=(0, 3), pady=2)
         return cell, entry
 
@@ -2524,8 +2524,8 @@ class MagnonPanel(RTEPanel):
         on.grid(row=0, column=3, padx=2, pady=2)
         off = ttk.Button(cell, text='Disconnect', width=10, command=self._rte_matrix_disconnect)
         off.grid(row=0, column=4, padx=2, pady=2)
-        self._create_connection_indicator(cell, 'rte_matrix').grid(row=0, column=5, padx=(8, 1), pady=2)
-        ttk.Label(cell, textvariable=self.rte_connections['matrix'], width=13).grid(row=0, column=6, sticky='w', padx=(1, 8), pady=2)
+        self._create_connection_indicator(cell, 'rte_matrix').grid(row=0, column=5, padx=(3, 1), pady=2)
+        ttk.Label(cell, textvariable=ppms_short_status(self.rte_connections['matrix']), width=PPMS_CELL_STATUS_CHARS).grid(row=0, column=6, sticky='w', padx=(1, 3), pady=2)
         ttk.Button(cell, text='Set pad', width=8, command=self._magnon_show_pads).grid(row=0, column=7, padx=2, pady=2)
         self.rte_connection_widgets['matrix'] = (entry, on, off)
         window = self.magnon_pads_window = tk.Toplevel(self.root)
@@ -2616,8 +2616,8 @@ class MagnonPanel(RTEPanel):
         on.grid(row=0, column=3, padx=2, pady=2)
         off = ttk.Button(group, text='Disconnect', width=10, command=lambda: self._rte_disconnect('avtech'))
         off.grid(row=0, column=4, padx=2, pady=2)
-        self._create_connection_indicator(group, 'rte_avtech').grid(row=0, column=5, padx=(8, 1), pady=2)
-        ttk.Label(group, textvariable=self.rte_connections['avtech'], width=13).grid(row=0, column=6, sticky='w', padx=(1, 8), pady=2)
+        self._create_connection_indicator(group, 'rte_avtech').grid(row=0, column=5, padx=(3, 1), pady=2)
+        ttk.Label(group, textvariable=ppms_short_status(self.rte_connections['avtech']), width=PPMS_CELL_STATUS_CHARS).grid(row=0, column=6, sticky='w', padx=(1, 3), pady=2)
         self.rte_connection_widgets['avtech'] = (entry, on, off)
         group.grid_remove()
         self.rte_avtech_row, self.rte_avtech_row_shown = group, False

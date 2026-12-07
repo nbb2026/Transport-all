@@ -363,6 +363,14 @@ class PageTests(NoWindows):
         self.assertIs(panel.zurich_reference_combo.master, cell, "Reference in the Zurich's row")
         self.assertIs(panel.ppms_zurich_reference_label.master, cell)
         self.assertEqual(panel.ppms_zurich_reference_label.options["text"], "Reference:")
+        # Compact cells (user, 2026-12-07: "make the instruments connection module more compact to leave live reading
+        # module more room"): short status words, narrow gaps.
+        self.assertEqual(panel_mod.PPMS_STATUS_WORDS["Not connected"], "Offline")
+        for key in ("6221", "2400", "830_a", "830_b", "830_c"):
+            status = panel.ppms_instrument_cells[key][4]
+            self.assertEqual(status.options["width"], panel_mod.PPMS_CELL_STATUS_CHARS, key)
+            self.assertIs(status.options["textvariable"], panel.ppms_short_status_vars[key], key)
+            self.assertEqual(panel.ppms_short_status_vars[key].get(), "Offline" if key in ("6221", "2400") else "Not read", key)
         cells = {(w.grid_options["row"], w.grid_options["column"]) for w in panel.ppms_instruments_frame.children if w.grid_options}
         self.assertNotIn((3, 0), cells, "nothing left under the 3706A")
 

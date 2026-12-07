@@ -133,6 +133,60 @@ PPMS_HELIUM_HISTORY_FILENAME = "PPMS_He_history.csv"
 # The instrument cells' names, in characters, right-aligned so that the boxes of a column line up (user, 2026-12-07:
 # "put zurich under 830 and align them"): left column Keithleys, 3706A, Reference; right column SR830s and Zurich.
 PPMS_CELL_LABEL_CHARS = (14, 12)
+# Address boxes (Keithley / 3706A / Avtech entry, SR830 list) and the status words of every instrument cell, kept short
+# so the live readings get the room (user, 2026-12-07: "make the instruments connection module more compact").
+PPMS_CELL_ENTRY_CHARS = (16, 16)
+PPMS_CELL_STATUS_CHARS = 8
+PPMS_STATUS_WORDS = {"Not connected": "Offline", "Connected": "Online", "Pass complete": "Done"}
+
+
+def ppms_compact_status(source: tk.StringVar) -> tk.StringVar:
+    display = tk.StringVar(value="Not connected")
+
+    def refresh(*_):
+        text = str(source.get()).lower()
+        if any(
+            word in text
+            for word in (
+                "warning",
+                "failed",
+                "error",
+                "overload",
+                "unlocked",
+                "mismatch",
+            )
+        ):
+            value = "Warning"
+        elif "pass complete" in text:
+            value = "Pass complete"
+        elif "not connected" in text:
+            value = "Not connected"
+        elif "not read" in text:
+            value = "Not read"
+        elif "lock" in text:
+            value = "Locked"
+        elif any(word in text for word in ("connecting", "updating", "waiting")):
+            value = "Updating"
+        else:
+            value = "Connected"
+        display.set(value)
+
+    source.trace_add("write", refresh)
+    refresh()
+    return display
+
+
+def ppms_short_status(source: tk.StringVar, compact: bool = False) -> tk.StringVar:
+    compact_var = source if compact else ppms_compact_status(source)
+    short = tk.StringVar()
+
+    def refresh(*_args):
+        short.set(PPMS_STATUS_WORDS.get(compact_var.get(), compact_var.get()))
+
+    compact_var.trace_add("write", refresh)
+    refresh()
+    return short
+
 PPMS_SR830_RESOURCE_OPTIONS = tuple(
     f"GPIB0::{address}::INSTR" for address in (9, 10, 11, 8)
 )
@@ -618,6 +672,7 @@ class PPMSPanelView:
             **PPMS_SR830_LABELS,
         }
         self.ppms_instrument_cells = {}
+        self.ppms_short_status_vars = {}
         for key, cell_row, cell_column in (
             ("6221", 0, 0),
             ("830_a", 0, 1),
@@ -640,11 +695,11 @@ class PPMSPanelView:
                     textvariable=self.ppms_resource_vars[key],
                     values=PPMS_SR830_RESOURCE_OPTIONS,
                     state="readonly",
-                    width=16,
+                    width=PPMS_CELL_ENTRY_CHARS[1],
                 )
             else:
                 entry = ttk.Entry(
-                    cell, textvariable=self.ppms_resource_vars[key], width=18
+                    cell, textvariable=self.ppms_resource_vars[key], width=PPMS_CELL_ENTRY_CHARS[0]
                 )
             entry.grid(row=0, column=1, sticky="w", padx=(0, 3), pady=2)
             self.ppms_device_resource_widgets[key] = entry
@@ -666,14 +721,19 @@ class PPMSPanelView:
             self.ppms_device_connect_buttons[key] = connect_button
             self.ppms_device_disconnect_buttons[key] = disconnect_button
             lamp = self.shell._create_connection_indicator(cell, f"ppms_{key}")
-            lamp.grid(row=0, column=5, padx=(8, 1), pady=2)
+            lamp.grid(row=0, column=5, padx=(3, 1), pady=2)
             shown_var = (
                 self._ppms_compact_status(self.ppms_xy_vars[key])
                 if key in PPMS_SR830_KEYS
                 else self.ppms_device_connection_vars[key]
             )
-            status_lbl = ttk.Label(cell, textvariable=shown_var, width=13)
-            status_lbl.grid(row=0, column=6, sticky="w", padx=(1, 8), pady=2)
+            # Short status words (Online / Offline ...) so the instruments leave the live readings room (user,
+            # 2026-12-07: "make the instruments connection module more compact to leave live reading module more room").
+            short_var = self.ppms_short_status_vars[key] = self._ppms_short_status(
+                shown_var, compact=key in PPMS_SR830_KEYS
+            )
+            status_lbl = ttk.Label(cell, textvariable=short_var, width=PPMS_CELL_STATUS_CHARS)
+            status_lbl.grid(row=0, column=6, sticky="w", padx=(1, 3), pady=2)
             self.ppms_instrument_cells[key] = (
                 name,
                 f"{labels[key]}:",
@@ -1149,10 +1209,10 @@ class PPMSPanelView:
         self.zurich_disconnect_button.grid(row=0, column=4, padx=2, pady=2)
         self.shell._create_connection_indicator(
             row, "zurich_connection"
-        ).grid(row=0, column=5, padx=(8, 1), pady=2)
-        status_label = ttk.Label(row, width=13, wraplength=0)
-        status_label.grid(row=0, column=6, sticky="w", padx=(1, 8), pady=2)
-        show_trimmed(status_label, self.zurich_status)
+        ).grid(row=0, column=5, padx=(3, 1), pady=2)
+        status_label = ttk.Label(row, width=PPMS_CELL_STATUS_CHARS, wraplength=0)
+        status_label.grid(row=0, column=6, sticky="w", padx=(1, 3), pady=2)
+        show_trimmed(status_label, self._ppms_short_status(self.zurich_status))
 
         self.zurich_canvases = {}
         self.zurich_plot_frames = {}
@@ -1312,13 +1372,6 @@ class PPMSPanelView:
         self.ppms_read_button.grid_configure(padx=(3, 2) if tight else (8, 2))
         self.ppms_environment_lamp.grid_configure(padx=(3, 1) if tight else (8, 1))
         self.ppms_connection_shown()
-        short = getattr(self, "ppms_short_status_vars", {})
-        self.ppms_short_status_vars = short
-        words = {
-            "Not connected": "Offline",
-            "Connected": "Online",
-            "Pass complete": "Done",
-        }
         for key, (
             name,
             text,
@@ -1328,16 +1381,6 @@ class PPMSPanelView:
             shown,
         ) in self.ppms_instrument_cells.items():
             sr830 = key in PPMS_SR830_KEYS
-            if tight and key not in short:
-                compact = shown if sr830 else self._ppms_compact_status(shown)
-                short[key] = tk.StringVar()
-                refresh = (
-                    lambda *_args, c=compact, s=short[key]: s.set(
-                        words.get(c.get(), c.get())
-                    )
-                )
-                compact.trace_add("write", refresh)
-                refresh()
             name.configure(
                 text=f"{key}:" if tight and not sr830 else text,
                 width=0 if tight else PPMS_CELL_LABEL_CHARS[1 if sr830 else 0],
@@ -1345,55 +1388,18 @@ class PPMSPanelView:
             entry.configure(
                 width=(12 if sr830 else 13)
                 if tight
-                else (16 if sr830 else 18)
+                else PPMS_CELL_ENTRY_CHARS[1 if sr830 else 0]
             )
-            lamp.grid_configure(padx=(3, 1) if tight else (8, 1))
-            status.configure(
-                width=8 if tight else 13, textvariable=short[key] if tight else shown
-            )
-            status.grid_configure(padx=(1, 3) if tight else (1, 8))
         label = getattr(self, "ppms_zurich_reference_label", None)
         button = getattr(self, "zurich_connect_button", None)
         if label is not None and button is not None:
-            label.configure(
-                text="Ref.:" if tight else "Reference:",
-                width=0 if tight else PPMS_CELL_LABEL_CHARS[0],
-            )
+            label.configure(text="Ref.:" if tight else "Reference:")
+
+    def _ppms_short_status(self, source: tk.StringVar, compact: bool = False) -> tk.StringVar:
+        return ppms_short_status(source, compact)
 
     def _ppms_compact_status(self, source: tk.StringVar) -> tk.StringVar:
-        display = tk.StringVar(value="Not connected")
-
-        def refresh(*_):
-            text = str(source.get()).lower()
-            if any(
-                word in text
-                for word in (
-                    "warning",
-                    "failed",
-                    "error",
-                    "overload",
-                    "unlocked",
-                    "mismatch",
-                )
-            ):
-                value = "Warning"
-            elif "pass complete" in text:
-                value = "Pass complete"
-            elif "not connected" in text:
-                value = "Not connected"
-            elif "not read" in text:
-                value = "Not read"
-            elif "lock" in text:
-                value = "Locked"
-            elif any(word in text for word in ("connecting", "updating", "waiting")):
-                value = "Updating"
-            else:
-                value = "Connected"
-            display.set(value)
-
-        source.trace_add("write", refresh)
-        refresh()
-        return display
+        return ppms_compact_status(source)
 
     def _ppms_scan_mode_defaults(self) -> dict:
         defaults = {

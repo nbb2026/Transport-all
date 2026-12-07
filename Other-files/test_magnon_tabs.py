@@ -526,6 +526,14 @@ class SharedPanelTests(unittest.TestCase):
         self.assertEqual(parts["3706A matrix:"].options["width"], app.PPMS_CELL_LABEL_CHARS[0], "lined up with the Keithleys")
         self.assertEqual([w.options["textvariable"] for w in self.made if w.parent is cell and "textvariable" in w.options][0],
                          self.panel.rte_resources["matrix"])
+        # Short status words, as the PPMS tab's cells (user, 2026-12-07: "make the instruments connection module more
+        # compact to leave live reading module more room").
+        (status,) = [w for w in self.made if w.parent is cell and w.options.get("width") == app.PPMS_CELL_STATUS_CHARS and "command" not in w.options]
+        self.assertEqual(status.options["textvariable"].get(), "Offline")
+        self.panel.rte_connections["matrix"].set("Connected: GPIB0::16::INSTR")
+        self.assertEqual(status.options["textvariable"].get(), "Online")
+        self.panel.rte_connections["matrix"].set("Connection failed: timeout")
+        self.assertEqual(status.options["textvariable"].get(), "Warning")
         window = self.panel.magnon_pads_window
         self.assertIs(window.options["shown"], False, "the pads wait for Set pad")
         self.assertEqual(window.options["title"], "3706A pads")

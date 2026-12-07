@@ -738,7 +738,7 @@ RTE_MEASUREMENTS = {
     "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
 }
 RTE_MEASUREMENT_START = {
-    "SHHV": dict(angle_field_g="70000, 38000, 25000, 17000, 12000, 9000, 7000", settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),
+    "SHHV": dict(angle_field_g="30000, 22300, 17200, 13500, 10800, 8700, 7000", settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),
     # PHE Angle+Field at 1000 Oe alone (user, 2026-12-07, with a figure: "PHE default use 1000 Oe").
     "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="1000", acquire_s={"Angle+Field": "2"}),
     # AHE Field scan from -3 T to +3 T in 1500 Oe (user, 2026-12-07: "default use −3 T to +3 T, step 1500Oe").

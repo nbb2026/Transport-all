@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import magnon_test_support as support
-from magnon_test_support import app, DRIVEN, LINEAR, ZERO_COMMAND
+from magnon_test_support import app, DRIVEN, LINEAR, PERSISTENT, ZERO_COMMAND
 
 ORDER = ["PHE", "SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP"]
 
@@ -230,7 +230,7 @@ class CloseDuringAScanTests(support.MagnonEndToEnd):
         closer.join(timeout=60)
         self.assertFalse(closer.is_alive())
         self.assertEqual([entry[2] for entry in h.log if entry[0] == "rotator"], [0.9, 1.8, 2.7, 3.6, 4.5], "no step after the one under way")
-        self.assertEqual(self.field_commands(h), [(1000.0, 50.0, LINEAR, DRIVEN), ZERO_COMMAND])
+        self.assertEqual(self.field_commands(h), [(1000.0, 50.0, LINEAR, DRIVEN), (1000.0, 50.0, LINEAR, PERSISTENT), ZERO_COMMAND])
         self.assertIs(h.link.claimed, False)
         self.assertEqual(self.events(h)[-1]["outcome"], "stopped")
 

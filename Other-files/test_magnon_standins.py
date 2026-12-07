@@ -209,7 +209,8 @@ class MagnetTests(Base):
         self.assertIs(magnet.driven, False)
         self.assertIs(magnet.output_on, False)
         self.assertEqual(magnet.describe(), dict(model="PPMS magnet", backend=app.PPMS_QDINSTRUMENT_BACKEND, unit="Oe", field_limit_oe=89900.0,
-                                                 approach="Linear", mode_during_scan="Driven", end_of_scan="0 Oe, Persistent"))
+                                                 approach="Linear", mode_during_scan="Driven to each field, then Persistent there",
+                                                 end_of_scan="0 Oe, Persistent"))
 
     def test_the_field_limit(self):
         magnet = self.magnet
@@ -233,23 +234,74 @@ class MagnetTests(Base):
         with self.assertRaises(ValueError):
             magnet.check_rate("nan")
 
-    def test_a_ramp_sends_one_driven_linear_command_and_waits_for_holding(self):
+    def test_a_ramp_goes_driven_linear_to_holding_then_persistent_at_the_same_field(self):
+        # User, 2026-12-07: "when use the PPMS magnet, after it reach the setting field, pls change from driven to
+        # persistent": the field reached Driven is set Persistent at the same field, and the ramp returns (the page
+        # measures) only once the PPMS reports Persistent there.
         magnet, remote = self.magnet, self.remote
         seen = []
         reading = magnet.ramp_to(200, 50, threading.Event(), seen.append)
-        self.assertEqual(remote.commands, [(200.0, 50.0, LINEAR, DRIVEN)])
-        self.assertEqual([r["field_status"] for r in seen], ["Charging", "Charging", "Holding (driven)"])
-        self.assertEqual([r["at_setpoint"] for r in seen], [False, False, True])
-        self.assertEqual([r["ramping"] for r in seen], [True, True, False])
+        self.assertEqual(remote.commands, [(200.0, 50.0, LINEAR, DRIVEN), (200.0, 50.0, LINEAR, PERSISTENT)])
+        # The Driven ramp to Holding, the reading that finds it there, the switch closing (this fake's two
+        # readings), Persistent.
+        self.assertEqual([r["field_status"] for r in seen], ["Charging", "Charging", "Holding (driven)", "Holding (driven)",
+                                                             "Charging", "Charging", "Persistent"])
+        self.assertEqual([r["at_setpoint"] for r in seen[:3]], [False, False, True])
         self.assertEqual(reading["current_a"], 200.5, "the PPMS readback, not the target")
+        self.assertEqual((reading["field_status"], reading["at_setpoint"], reading["ramping"]), ("Persistent", True, False))
         self.assertEqual((reading["setpoint_a"], reading["output_on"], reading["fault"]), (200.0, True, False))
-        self.assertEqual((magnet.setpoint_a, magnet.current_a, magnet.driven, magnet.output_on), (200.0, 200.5, True, True))
+        self.assertEqual((magnet.setpoint_a, magnet.current_a, magnet.driven, magnet.output_on, magnet.held_persistent),
+                         (200.0, 200.5, True, True, True), "still marked set by these tabs: the scan's end zeroes it")
         self.assertEqual({k: magnet.last_ramp[k] for k in ("start_oe", "target_oe", "rate_oe_s")}, dict(start_oe=0.0, target_oe=200.0, rate_oe_s=50.0))
-        self.assertEqual(self.logged, ["Magnon: PPMS field to +200 Oe at 50 Oe/s (Linear, Driven)"])
+        self.assertEqual(self.logged[:2], ["Magnon: PPMS field to +200 Oe at 50 Oe/s (Linear, Driven)",
+                                           "Magnon: PPMS field +200 Oe reached; setting it Persistent"])
+        self.assertEqual(self.logged[-1], "Magnon: PPMS field +200 Oe Persistent")
+
+    def test_the_next_field_starts_from_persistent_with_a_driven_command(self):
+        magnet, remote = self.magnet, self.remote
+        magnet.ramp_to(200, 50, threading.Event())
+        seen = []
+        magnet.ramp_to(-100, 50, threading.Event(), seen.append)
+        self.assertEqual(remote.commands, [(200.0, 50.0, LINEAR, DRIVEN), (200.0, 50.0, LINEAR, PERSISTENT),
+                                           (-100.0, 50.0, LINEAR, DRIVEN), (-100.0, 50.0, LINEAR, PERSISTENT)])
+        self.assertEqual(seen[0]["field_status"], "Charging", "the old Persistent reading is not taken for the new field")
+        self.assertEqual(magnet.read_state()["at_setpoint"], True)
+
+    def test_persistent_never_confirmed_fails_the_ramp(self):
+        magnet, remote = self.magnet, self.remote
+        remote.never_persistent = True
+        clock = [1000.0]
+
+        def monotonic():
+            clock[0] += 700.0
+            return clock[0]
+        with patch.object(support.field_lifecycle.time, "monotonic", monotonic):
+            with self.assertRaises(app.LakeShoreRampError) as caught:
+                magnet.ramp_to(200, 50, threading.Event())
+        self.assertNotIsInstance(caught.exception, app.LakeShoreRampStopped)
+        self.assertIn("+200 Oe was not confirmed Persistent (timed_out)", str(caught.exception))
+        self.assertIn("check MultiVu", str(caught.exception))
+        self.assertEqual(remote.commands, [(200.0, 50.0, LINEAR, DRIVEN), (200.0, 50.0, LINEAR, PERSISTENT)])
+        self.assertEqual((magnet.driven, magnet.held_persistent), (True, False), "the scan's end zeroes it")
+
+    def test_stop_while_it_goes_persistent(self):
+        for stopper in ("scan Stop", "request_stop", "closing"):
+            with self.subTest(stopper=stopper):
+                remote = self.shell.state.ppms_environment_controller = support.FakeRemote(self.shell.log)
+                remote.ramp_reads, self.shell.closing = 50, False
+                magnet, stop = app.MagnonPPMSMagnet(self.logged.append), threading.Event()
+                stoppers = {"scan Stop": stop.set, "request_stop": magnet.request_stop, "closing": lambda: setattr(self.shell, "closing", True)}
+                remote.set_hooks[300.0] = lambda: remote.set_hooks.update({300.0: stoppers[stopper]}) or setattr(remote, "pending", 0)
+                with self.assertRaises(app.LakeShoreRampStopped) as caught:
+                    magnet.ramp_to(300, 50, stop)
+                self.assertIn("Stop was pressed while the PPMS field went Persistent at +300 Oe", str(caught.exception))
+                self.assertEqual(remote.commands, [(300.0, 50.0, LINEAR, DRIVEN), (300.0, 50.0, LINEAR, PERSISTENT)])
+                self.assertEqual((magnet.driven, magnet.held_persistent), (True, False), "the scan's end zeroes it")
+                self.shell.closing = False
 
     def test_a_ramp_without_a_stop_event_or_a_progress_callback(self):
         self.assertEqual(self.magnet.ramp_to(-30, 10)["current_a"], -29.5)
-        self.assertEqual(self.remote.commands, [(-30.0, 10.0, LINEAR, DRIVEN)])
+        self.assertEqual(self.remote.commands, [(-30.0, 10.0, LINEAR, DRIVEN), (-30.0, 10.0, LINEAR, PERSISTENT)])
 
     def test_persistent_at_the_target_is_not_arrival_for_a_driven_ramp(self):
         # The magnet is Persistent at 0 Oe and a scan asks for 0 Oe Driven: the old status must not be taken for arrival.
@@ -257,13 +309,15 @@ class MagnetTests(Base):
         remote.offset = 0.0
         seen = []
         self.magnet.ramp_to(0, 50, threading.Event(), seen.append)
-        self.assertEqual(remote.commands, [(0.0, 50.0, LINEAR, DRIVEN)])
-        self.assertEqual(seen[-1]["field_status"], "Holding (driven)")
-        self.assertNotIn("Persistent", [r["field_status"] for r in seen])
+        self.assertEqual(remote.commands, [(0.0, 50.0, LINEAR, DRIVEN), (0.0, 50.0, LINEAR, PERSISTENT)])
+        driven = [r["field_status"] for r in seen][:[r["field_status"] for r in seen].index("Holding (driven)") + 1]
+        self.assertNotIn("Persistent", driven, "Persistent asked only after Holding (driven) was read")
+        self.assertEqual(seen[-1]["field_status"], "Persistent")
 
     def test_the_field_must_hold_for_the_hold_time(self):
         support.fast_timing(self, hold_s=0.05)
-        remote, seen = self.remote, []
+        remote, seen, marks = self.remote, [], []
+        self.magnet = app.MagnonPPMSMagnet(lambda text: marks.append(len(seen)) if "setting it Persistent" in text else None)
         flicker = iter(["Holding (driven)", "Charging"])
 
         def hook(sim):
@@ -274,7 +328,7 @@ class MagnetTests(Base):
         remote.read_hooks.append(hook)
         started = time.monotonic()
         self.magnet.ramp_to(100, 50, threading.Event(), seen.append)
-        statuses = [r["field_status"] for r in seen]
+        statuses = [r["field_status"] for r in seen][:marks[0]]      # the Driven part, before Persistent is asked
         self.assertIn("Charging", statuses[statuses.index("Holding (driven)"):], "the status left Holding once")
         last_break = len(statuses) - 1 - statuses[::-1].index("Charging")
         self.assertGreaterEqual(len(statuses) - last_break - 1, 2, "held over more than one reading after the break")
@@ -296,7 +350,7 @@ class MagnetTests(Base):
                     self.assertGreater(len(seen), 2, "read on while it waits")
                 else:
                     self.assertLess(took, 0.07)
-                self.assertEqual(remote.commands[-1], (here + step, 50.0, LINEAR, DRIVEN))
+                self.assertEqual(remote.commands[-2:], [(here + step, 50.0, LINEAR, DRIVEN), (here + step, 50.0, LINEAR, PERSISTENT)])
 
     def test_stop_during_the_wait_of_a_small_step(self):
         magnet, remote, stop = self.magnet, self.remote, threading.Event()
@@ -323,7 +377,7 @@ class MagnetTests(Base):
         self.assertEqual(self.remote.commands, [])
         magnet.clear_stop_request()
         magnet.ramp_to(500, 50, threading.Event())
-        self.assertEqual(self.remote.commands, [(500.0, 50.0, LINEAR, DRIVEN)])
+        self.assertEqual(self.remote.commands, [(500.0, 50.0, LINEAR, DRIVEN), (500.0, 50.0, LINEAR, PERSISTENT)])
 
     def test_the_program_closing_stops_a_ramp_before_it_is_sent(self):
         self.shell.closing = True
@@ -395,7 +449,8 @@ class MagnetTests(Base):
         magnet.ramp_to(800, 50, threading.Event())
         self.logged.clear()
         reading = magnet.zero(50)
-        self.assertEqual(remote.commands, [(800.0, 50.0, LINEAR, DRIVEN), ZERO_COMMAND], "one command: 0 Oe, 100 Oe/s, Linear, Persistent")
+        self.assertEqual(remote.commands, [(800.0, 50.0, LINEAR, DRIVEN), (800.0, 50.0, LINEAR, PERSISTENT), ZERO_COMMAND],
+                         "one command: 0 Oe, 100 Oe/s, Linear, Persistent")
         self.assertEqual(ZERO_RATE, 100.0)
         self.assertIs(magnet.driven, False)
         self.assertEqual((magnet.setpoint_a, reading["field_status"], reading["at_setpoint"], reading["output_on"]), (0.0, "Persistent", True, False))

@@ -59,7 +59,7 @@ PACKAGE_IMPORTS = {
     "transport.ppms.engine.errors": ("PPMSScanCancelled",),
     "transport.ppms.engine.motor": ("PPMSMotorDebug",),
     "transport.ppms.engine.runner": ("ppms_field_is_ready",),
-    "transport.ppms.engine.field_lifecycle": ("finalize_ppms_field_persistent", "is_ppms_field_fault"),
+    "transport.ppms.engine.field_lifecycle": ("finalize_ppms_field_persistent", "is_ppms_field_fault", "is_ppms_field_persistent"),
     # (the protocol constants and ppms_scan_axis are named in ppms_package_glue.py, whose table is read after this one)
 }
 # Lines after the imports.  _PROGRAM_FILE stands for the main program's
@@ -1662,7 +1662,9 @@ class SHHVScanRecorder(ScanRunRecorder):
 # page is Transport_RT's page (RTEPanel) with three stand-ins in place of its magnet supply, gaussmeter and stage:
 #
 #   MagnonPPMSMagnet   where the page had the Lake Shore supply: a "current" of x is a field of x Oe on the PPMS
-#                      magnet, ramped at the Rate Oe/s box, Driven while a scan holds it;
+#                      magnet, ramped at the Rate Oe/s box (Driven), then set Persistent at that field and confirmed
+#                      before the page measures (user, 2026-12-07: "when use the PPMS magnet, after it reach the
+#                      setting field, pls change from driven to persistent"; every field point of every scan);
 #   MagnonPPMSField    where it had the LS475: the PPMS field readback (Oe, written in the columns named ..._g);
 #   MagnonPPMSRotator  where it had the Newmark stage: the PPMS horizontal rotator, moved as the PPMS tab's own
 #                      angle scans move it (steps of at most 0.9 degrees, each read back twice).
@@ -1819,6 +1821,20 @@ def lakeshore_scan_ramp_seconds(currents, rate_a_s) -> float:
     return lakeshore_ramp_seconds(values, rate_a_s) + max(len(values) - 1, 0) * (MAGNON_FIELD_HOLD_S + MAGNON_FIELD_POLL_S)
 
 
+class MagnonPersistStop:
+    """What ends the wait for Persistent: the scan's Stop, the stand-in's own stop request or the program closing."""
+
+    def __init__(self, magnet, stop_event) -> None:
+        self.magnet, self.stop_event = magnet, stop_event
+
+    def is_set(self) -> bool:
+        return self.magnet._stopped(self.stop_event)
+
+    def wait(self, seconds) -> bool:
+        (self.magnet._stop if self.stop_event is None else self.stop_event).wait(seconds)
+        return self.is_set()
+
+
 class MagnonPPMSMagnet:
     label = "PPMS magnet"
     short_label = "PPMS"
@@ -1831,7 +1847,9 @@ class MagnonPPMSMagnet:
         self.setpoint_a = math.nan
         self.current_a = math.nan
         self.last_ramp = {}
-        self.driven = False
+        # driven: these tabs set the field (their scan's end takes it to 0 Oe); held_persistent: the PPMS reported
+        # Persistent at the setpoint after the field was reached.
+        self.driven, self.held_persistent = False, False
         self._stop = threading.Event()
         self.resource_name = "the PPMS tab's connection"
         self.identity = "PPMS magnet"
@@ -1887,12 +1905,15 @@ class MagnonPPMSMagnet:
         return link
 
     def read_state(self) -> dict:
-        data = self._require().read()
+        return self._as_reading(self._require().read())
+
+    def _as_reading(self, data) -> dict:
         field, status = float(data["field_oe"]), str(data.get("field_status", "") or "")
         target = self.setpoint_a if math.isfinite(self.setpoint_a) else field
+        at_setpoint = (is_ppms_field_persistent(status) and ppms_field_is_ready(data, target) if self.driven and self.held_persistent
+                       else ppms_field_is_ready(data, target, driven=self.driven))
         reading = dict(current_a=field, setpoint_a=target, voltage_v=math.nan, output_on=self.driven, field_status=status,
-                       at_setpoint=bool(ppms_field_is_ready(data, target, driven=self.driven)), fault=bool(is_ppms_field_fault(status)),
-                       temperature_k=data.get("temperature_k"))
+                       at_setpoint=bool(at_setpoint), fault=bool(is_ppms_field_fault(status)), temperature_k=data.get("temperature_k"))
         reading["ramping"] = not reading["at_setpoint"]
         self.current_a, self.reading = field, reading
         return reading
@@ -1903,7 +1924,8 @@ class MagnonPPMSMagnet:
     def describe(self) -> dict:
         link = MAGNON_LINK
         return dict(model="PPMS magnet", backend=str(getattr(getattr(link, "remote", None), "backend", "") or ""), unit="Oe",
-                    field_limit_oe=PPMS_FIELD_LIMIT_OE, approach="Linear", mode_during_scan="Driven", end_of_scan="0 Oe, Persistent")
+                    field_limit_oe=PPMS_FIELD_LIMIT_OE, approach="Linear", mode_during_scan="Driven to each field, then Persistent there",
+                    end_of_scan="0 Oe, Persistent")
 
     def _stopped(self, stop_event) -> bool:
         return self._stop.is_set() or (stop_event is not None and stop_event.is_set()) or magnon_link().closing
@@ -1915,7 +1937,7 @@ class MagnonPPMSMagnet:
         if self._stopped(stop_event):
             raise LakeShoreRampStopped(f"Stop was pressed before the PPMS field was set to {target:+g} Oe; nothing was sent", self.current_a)
         here = float(self.read_state()["current_a"])
-        self.driven, self.setpoint_a = True, target
+        self.driven, self.held_persistent, self.setpoint_a = True, False, target
         link.remote.set_field(target, rate, PPMS_FIELD_APPROACH_LINEAR, PPMS_FIELD_END_MODE_DRIVEN)
         self.logger(f"Magnon: PPMS field to {target:+g} Oe at {rate:g} Oe/s (Linear, Driven)")
         deadline, held_since = started + max(3600.0, abs(target - here) / rate + MAGNON_FIELD_EXTRA_TIMEOUT_S), None
@@ -1937,8 +1959,26 @@ class MagnonPPMSMagnet:
                 raise LakeShoreRampError(f"The PPMS field did not reach {target:+g} Oe in time: it reads {reading['current_a']:+.1f} Oe ({reading['field_status']}); check MultiVu")
             if (stop_event.wait(MAGNON_FIELD_POLL_S) if stop_event is not None else self._stop.wait(MAGNON_FIELD_POLL_S)) or self._stopped(stop_event):
                 raise LakeShoreRampStopped(f"Stop was pressed while the PPMS field went to {target:+g} Oe (it read {reading['current_a']:+.1f} Oe); the PPMS goes on to its setpoint unless it is zeroed", reading["current_a"])
+        reading = self._persist(link, target, rate, stop_event, on_progress)
         self.last_ramp = dict(seconds=time.monotonic() - started, start_oe=here, target_oe=target, rate_oe_s=rate)
         return reading
+
+    def _persist(self, link, target, rate, stop_event, on_progress) -> dict:
+        """The field reached Driven is set Persistent at the same field, and the page measures only once the PPMS
+        reports Persistent there (the PPMS tab's own wait, up to 1800 s).  Stop, or the program closing, ends the
+        wait as a stopped ramp: the scan's own end then takes the field to 0 Oe, Persistent."""
+        self.logger(f"Magnon: PPMS field {target:+g} Oe reached; setting it Persistent")
+        stop = MagnonPersistStop(self, stop_event)
+        shown = (lambda data: on_progress(dict(self._as_reading(data)))) if on_progress is not None else None
+        result = finalize_ppms_field_persistent(link.remote, intended_target_oe=target, rate_oe_s=rate, approach_code=PPMS_FIELD_APPROACH_LINEAR,
+                                                abort_event=stop, on_readback=shown, logger=self.logger, wait_for_stable=False)
+        if not result.confirmed:
+            if self._stopped(stop_event):
+                raise LakeShoreRampStopped(f"Stop was pressed while the PPMS field went Persistent at {target:+g} Oe; the scan's end takes it to 0 Oe", self.current_a)
+            raise LakeShoreRampError(f"The PPMS field {target:+g} Oe was not confirmed Persistent ({result.outcome}): {result.message or result.error or 'check MultiVu'}")
+        self.held_persistent = True
+        self.logger(f"Magnon: PPMS field {target:+g} Oe Persistent")
+        return self.read_state()
 
     def zero(self, rate_a_s=None, minimum_rate_a_s=None) -> dict:
         link = self._require()
@@ -1949,7 +1989,7 @@ class MagnonPPMSMagnet:
                                                 logger=self.logger, already_commanded=True, wait_for_stable=False)
         if not result.confirmed:
             raise RuntimeError(f"0 Oe Persistent was not confirmed ({result.outcome}): {result.message or result.error or 'check MultiVu'}")
-        self.driven = False
+        self.driven, self.held_persistent = False, False
         return self.read_state()
 
 
@@ -2195,7 +2235,8 @@ class MagnonPanel(RTEPanel):
                     now = ''
             rate = str(self.rte_magnet_rate.get()).strip()
             note = (f"This scan sets the PPMS field" + (f", up to {largest:g} Oe ({largest / 1e4:g} T)," if largest is not None else '')
-                    + f" at {rate} Oe/s (Driven), and ends at 0 Oe, Persistent: the ramps are not all in the time below.{now}")
+                    + f" at {rate} Oe/s (Driven), sets each field Persistent before it is measured, and ends at 0 Oe, Persistent: the ramps and the"
+                    + f" Persistent switches are not all in the time below.{now}")
             if mode in RTE_STAGE_MODES or mode == SWITCH_SCAN_MODE:
                 note += ' It turns the PPMS rotator.'
             warning = f'{warning}\n\n{note}' if warning else note

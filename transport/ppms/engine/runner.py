@@ -41,6 +41,7 @@ from transport.ppms.engine.field_lifecycle import (
     PPMS_PERSIST_CLOSE_TIMEOUT_S,
     PPMS_PERSIST_RELEASE_TIMEOUT_S,
     finalize_ppms_field_persistent,
+    is_ppms_field_persistent,
     run_zero_field_and_300k_workflow,
 )
 from transport.ppms.engine.motor import PPMSMotorDebug
@@ -1313,6 +1314,49 @@ class PPMSScanRunner:
         error.ppms_field_zero_tried = True
         return error
 
+    def _persist_field_point(
+        self,
+        target: float,
+        rate_oe_s: float,
+        approach_code: int,
+        sink: ScanEventSink | None = None,
+    ) -> bool:
+        """Each field point of a scan is reached Driven, then set Persistent at the same field and confirmed
+        before it is measured (user, 2026-12-07); the next Driven command charges the magnet again.  False when
+        Stop came during the wait; an unconfirmed Persistent is a field error (the scan ends, field to 0 Oe)."""
+        stop = self.state.scan_stop_event
+        if stop.is_set() or self.state.closed:
+            return False
+        if sink is not None:
+            self.post_ui(
+                lambda: sink.on_status(f"Field {target:+g} Oe reached; setting it Persistent…")
+            )
+
+        def publish(data: dict[str, object]) -> None:
+            if sink is not None and not self.state.closed:
+                snap = dict(data)
+                self.post_ui(lambda d=snap: sink.on_environment_readback(d))
+
+        result = finalize_ppms_field_persistent(
+            self.state.ppms_environment_controller,
+            intended_target_oe=float(target),
+            rate_oe_s=rate_oe_s,
+            approach_code=approach_code,
+            timeout_s=PPMS_PERSIST_RELEASE_TIMEOUT_S,
+            poll_interval_s=PPMS_SCAN_POLL_S,
+            abort_event=stop,
+            on_readback=publish,
+            logger=lambda msg: self._log(sink, msg),
+            wait_for_stable=False,
+        )
+        if result.confirmed:
+            return True
+        if stop.is_set() or self.state.closed:
+            return False
+        raise PPMSFieldScanError(
+            f"Field {target:+g} Oe not confirmed Persistent: {result.message}"
+        )
+
     def _set_up_frequency(
         self,
         settings: dict[str, object],
@@ -1416,6 +1460,12 @@ class PPMSScanRunner:
         check_field = (
             transport_settings.get("scan_mode", "Field") in PPMS_FIELD_COMMANDING_MODES
         )
+
+        def persistent_at(data, field_oe) -> bool:
+            return is_ppms_field_persistent(
+                data.get("field_status", "")
+            ) and ppms_field_is_ready(data, field_oe)
+
         if self.state.last_readback is not None:
             try:
                 last_field = float(self.state.last_readback["field_oe"])
@@ -1448,8 +1498,10 @@ class PPMSScanRunner:
                 )
                 timeout_s = distance / rate_oe_s + 180.0
                 deadline = time.monotonic() + timeout_s
-                while check_field and not ppms_field_is_ready(
-                    result, target, driven=True
+                while check_field and not (
+                    ppms_field_is_ready(result, target, driven=True)
+                    if command_field
+                    else persistent_at(result, target)
                 ):
                     if self.state.scan_stop_event.wait(PPMS_SCAN_POLL_S):
                         break
@@ -1464,6 +1516,10 @@ class PPMSScanRunner:
                             lambda d=snapshot: sink.on_environment_readback(d)
                         )
                 if self.state.scan_stop_event.is_set():
+                    break
+                if command_field and not self._persist_field_point(
+                    target, rate_oe_s, approach_code, sink
+                ):
                     break
                 settle_s, slowest_tc_s = self._point_settle(
                     stable_s, tuple(transport_settings["active_lockins"]), sink
@@ -1486,11 +1542,9 @@ class PPMSScanRunner:
                 if settle_s > 0 and self.state.scan_stop_event.wait(settle_s):
                     break
                 result = self.read_live()
-                if check_field and not ppms_field_is_ready(
-                    result, target, driven=True
-                ):
+                if check_field and not persistent_at(result, target):
                     raise PPMSFieldScanError(
-                        "Field drifted from the stable target before measurement; acquisition stopped"
+                        "Field drifted from the stable target (or left Persistent) before measurement; acquisition stopped"
                     )
                 expected_t = self.state.scan_context.get("target_temperature_k", "")
                 if expected_t != "" and abs(float(result["temperature_k"]) - expected_t) > 0.1:
@@ -1535,11 +1589,9 @@ class PPMSScanRunner:
                         sink=sink,
                     )
                 result = self.read_live()
-                if check_field and not ppms_field_is_ready(
-                    result, target, driven=True
-                ):
+                if check_field and not persistent_at(result, target):
                     raise PPMSFieldScanError(
-                        "Field drifted from the target at the end of acquisition; current point not saved"
+                        "Field drifted from the target (or left Persistent) at the end of acquisition; current point not saved"
                     )
                 if expected_t != "" and abs(float(result["temperature_k"]) - expected_t) > 0.1:
                     raise RuntimeError(
@@ -1882,7 +1934,7 @@ class PPMSScanRunner:
                 target_field_oe=field,
                 rate_oe_s=rate,
                 approach_code=approach,
-                mode="Driven",
+                mode="Driven, then Persistent",
             )
             self._rec_check()
             if sink is not None:
@@ -1908,6 +1960,8 @@ class PPMSScanRunner:
                 "measured field",
                 cancelled="Scan stopped while the field settled",
             )
+            if not self._persist_field_point(field, rate, approach, sink):
+                raise PPMSScanCancelled("Scan stopped while the field went Persistent")
             last_field[0] = float(data["field_oe"])
             self.state.source_fresh = True
 
@@ -2252,6 +2306,14 @@ class PPMSScanRunner:
                         )
                     else:
                         self.state.scan_field_note = release_result.message
+                elif (
+                    release_result.outcome == "already_persistent"
+                    and release_target is not None
+                    and not self.state.scan_field_zero_accepted
+                    and release_result.measured_oe is not None
+                ):
+                    # Every field point is already Persistent (since 2026-12-07): the end says so as before.
+                    self.state.scan_field_note = f"Field {release_target:+g} Oe confirmed Persistent ({release_result.measured_oe:+.7g} Oe)"
                 elif release_result.outcome not in (
                     "already_persistent",
                     "skipped_disconnected",

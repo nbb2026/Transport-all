@@ -53,6 +53,7 @@ from transport.ppms.engine.planning import (
 )
 from transport.ppms.engine.macro import MacroRunner
 from transport.ppms.engine.runner import PPMSScanRunner, ppms_field_is_ready
+from transport.ppms.protocol import PPMS_FIELD_END_MODE_PERSISTENT
 from transport.ppms.state import PPMSAppState
 from transport.ppms.ui.panel import PPMS_SR830_HARMONIC_ATTRS, PPMSPanelView
 from test_ppms_two_panels import Var
@@ -195,15 +196,16 @@ class PPMSWorkerTests(NoWindows):
             for key, address in (("830_a", 8), ("830_b", 9), ("830_c", 10))}
         for key, choice in (harmonics or {}).items():
             setattr(obj, PPMS_SR830_HARMONIC_ATTRS[key], Var(choice))
-        state = self.state = dict(angle=26., field=0., temp=300.)
+        state = self.state = dict(angle=26., field=0., temp=300., persistent=False)
         log = self.log
 
         def read_live():
-            return dict(field_oe=state["field"], field_status="StableDriven",
+            return dict(field_oe=state["field"], field_status="Persistent" if state["persistent"] else "StableDriven",
                         temperature_k=state["temp"], temperature_status="Stable")
 
-        def set_field(target, *_args):
-            state["field"] = target
+        def set_field(target, _rate, _approach, mode):
+            # Every field point is reached Driven, then set Persistent (user, 2026-12-07): this PPMS is there at once.
+            state["field"], state["persistent"] = target, mode == PPMS_FIELD_END_MODE_PERSISTENT
             log.append(("field", target))
             return read_live()
 
@@ -212,7 +214,7 @@ class PPMSWorkerTests(NoWindows):
             log.append(("temperature", target))
         obj.state.ppms_environment_controller = types.SimpleNamespace(
             backend=PPMS_QDINSTRUMENT_BACKEND, active=state, set_field=set_field,
-            set_temperature=set_temperature)
+            set_temperature=set_temperature, connected=True, read_environment=read_live)
         obj.shell = types.SimpleNamespace(closing=False, post_ui=lambda cb: None, thread_log=mock.Mock())
         obj.thread_log = obj.shell.thread_log
         obj.runner = PPMSScanRunner(obj.state, post_ui=lambda cb: None, read_live_fn=read_live)

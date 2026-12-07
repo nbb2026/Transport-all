@@ -3660,7 +3660,7 @@ class PPMSPanelView:
                 approach_code=approach,
                 target_field_oe=(None if scan_field else fixed_field),
                 note=(
-                    "the scan sets each field, Driven"
+                    "the scan sets each field Driven, then Persistent before it is measured"
                     if scan_field
                     else "not commanded; target_field_oe is the field read at Start"
                 ),
@@ -4216,7 +4216,7 @@ class PPMSPanelView:
                 f"At each field: set Driven at {rate_oe_s:g} Oe/s ({ramp_step}about "
                 f"{format_scan_duration(abs(sequence[0][3] - initial_field) / rate_oe_s)} to the first field "
                 f"from {initial_field:g} Oe; {format_scan_duration(field_ramp_s)} of ramps in all), its "
-                "stable reading awaited, then the angles; the first angle after each field change takes "
+                "stable reading awaited, then set Persistent and confirmed, then the angles; the first angle after each field change takes "
                 "agreeing windows\n"
                 f"Angles per field: {len(angles)}, {angles[0]:g} to {angles[-1]:g}°{step_text(angles, '°')}; "
                 f"rotator: {sweep_moves} moves of at most 0.9° per sweep and {return_moves} back to "

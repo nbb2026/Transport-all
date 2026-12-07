@@ -92,9 +92,12 @@ then **Log**.
   - The PPMS tab and these tabs take turns: while one runs a scan, a macro, a
     command or a rotator move, the other refuses to start, and says why.
   - A scan that sets the field needs the PPMS tab's safety tick as well as its
-    own. During the scan the magnet is Driven at the "Rate Oe/s" of the page
-    (100 at start, below 150); at the end of the scan the field goes to 0 Oe
-    and Persistent. A scan that does not set the field leaves it as it was.
+    own. Each field is reached Driven at the "Rate Oe/s" of the page (100 at
+    start, below 150), then set Persistent at that field and measured only once
+    the PPMS reports Persistent (since 2026-12-07; the PPMS tab's own field
+    scans do the same at every field point); at the end of the scan the field
+    goes to 0 Oe and Persistent. A scan that does not set the field leaves it
+    as it was.
   - The rotator turns in steps of at most 0.9°, with the PPMS tab's slow-down
     code. It has no stop command: Stop takes effect after the step under way.
   - The saved columns keep the names of Transport-RT (the analysis scripts read

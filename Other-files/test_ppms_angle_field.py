@@ -337,7 +337,7 @@ class StartTests(unittest.TestCase):
         self.assertIn("Scan mode: Angle+Field\nOuter fields: 3 steps, 0 to 2000 Oe (Step 1000 Oe), "
                       "the whole angle sweep at each\n", question)
         self.assertIn("At each field: set Driven at 100 Oe/s (about 10 s per step; about 13 s to the first field "
-                      "from 1234 Oe; 33 s of ramps in all), its stable reading awaited, then the angles; the first "
+                      "from 1234 Oe; 33 s of ramps in all), its stable reading awaited, then set Persistent and confirmed, then the angles; the first "
                       "angle after each field change takes agreeing windows\n", question)
         self.assertIn("Angles per field: 3, 0 to 10° (Step 5°); rotator: 12 moves of at most 0.9° per sweep and "
                       "12 back to 0° before each later field, 89 moves in all (planned at 1 s each)\n", question)
@@ -397,8 +397,11 @@ class SequenceTests(unittest.TestCase):
         log = page.rig.log
         self.assertEqual(page.dialogs, [])
         self.assertEqual(page.panel.ppms_field_scan_status_var.get(), "Completed; 6221 zeroed; Field +200 Oe confirmed Persistent (+200 Oe)")
-        # Only the outer fields are commanded, Driven, and never 0 Oe.
-        self.assertEqual(page.field_commands(), [(100.0, 1), (200.0, 1), (200.0, 0)])
+        # Only the outer fields are commanded, Driven, each then Persistent at the same field before its angles
+        # (user, 2026-12-07), and never 0 Oe.
+        self.assertEqual(page.field_commands(), [(100.0, 1), (100.0, 0), (200.0, 1), (200.0, 0)])
+        self.assertEqual({row["field_status"] for row in page.rows()}, {"StablePersistent"}, "every angle read Persistent")
+        persistent_1 = log.index(("ppms", "set_field", 100.0, 0))
         reads = [i for i, entry in enumerate(log) if entry == ("sr830_8?", "SNAP? 1,2,3,4,9")]
         first, second = (log.index(("ppms", "set_field", f, 1)) for f in (100.0, 200.0))
         configure = log.index(("6221", "SOUR:WAVE:INIT"))
@@ -409,6 +412,7 @@ class SequenceTests(unittest.TestCase):
         self.assertGreaterEqual(len(settle_waits), 2, "the stable reading awaited for 1 s")
         moves_1 = [entry for entry in log[first:second] if entry[0] == "motor"]
         self.assertEqual(moves_1, [("motor", 26.9), ("motor", 27.0)])
+        self.assertLess(persistent_1, reads[0], "Persistent asked before the first angle is read")
         self.assertTrue(any(first < i < log.index(("motor", 26.9)) for i in reads),
                         "26° read before the move to 27°")
         # Field 2 only after field 1's whole sweep; then back to 26° first.
@@ -463,7 +467,7 @@ class SequenceTests(unittest.TestCase):
         events = page.events()
         steps = [e for e in events if e["event"] == "field_step"]
         self.assertEqual([(e["index"], e["count"], e["target_field_oe"], e["rate_oe_s"], e["mode"]) for e in steps],
-                         [(1, 2, 100.0, 100.0, "Driven"), (2, 2, 200.0, 100.0, "Driven")])
+                         [(1, 2, 100.0, 100.0, "Driven, then Persistent"), (2, 2, 200.0, 100.0, "Driven, then Persistent")])
         saved = [e for e in events if e["event"] == "point_saved"]
         self.assertEqual([(e["x_column"], e["x"], e["target_field_oe"]) for e in saved],
                          [("measured_angle_deg", 26.0, 100.0), ("measured_angle_deg", 27.0, 100.0),
@@ -483,7 +487,7 @@ class SequenceTests(unittest.TestCase):
         page = AngleFieldPage(self)
         page.panel.ppms_transport_harmonic_a_var.set("1+2")
         page.start()
-        self.assertEqual(page.field_commands(), [(100.0, 1), (200.0, 1), (100.0, 1), (200.0, 1), (200.0, 0)])
+        self.assertEqual(page.field_commands(), [(100.0, 1), (100.0, 0), (200.0, 1), (200.0, 0)] * 2)
         self.assertEqual([r["harmonic_pass"] for r in page.rows()], ["1"] * 4 + ["2"] * 4)
         self.assertEqual(page.names().count("field_step"), 4)
 
@@ -514,7 +518,7 @@ class EndingTests(unittest.TestCase):
         page.start()
         panel = page.panel
         self.assertEqual(len(page.rows()), 2, "field 1's sweep")
-        self.assertEqual(page.field_commands(), [(100.0, 1), (200.0, 1), (200.0, 0)], "the field keeps its setpoint and confirms Persistent")
+        self.assertEqual(page.field_commands(), [(100.0, 1), (100.0, 0), (200.0, 1), (200.0, 0)], "the field keeps its setpoint and confirms Persistent")
         self.assertFalse(any(entry[0] == "motor" for entry in page.rig.log[page.rig.log.index(
             ("ppms", "set_field", 200.0, 1)):]), "no angle sweep at the field that was stopped")
         self.assertEqual(page.sent_6221()[-3:], ZERO)
@@ -553,7 +557,7 @@ class EndingTests(unittest.TestCase):
         page.magnet.refuse = 200.0
         page.start()
         panel = page.panel
-        self.assertEqual(page.field_commands(), [(100.0, 1), (200.0, 1), (0.0, 0)])
+        self.assertEqual(page.field_commands(), [(100.0, 1), (100.0, 0), (200.0, 1), (0.0, 0)])
         self.assertEqual(len(page.rows()), 2)
         self.assertEqual(page.sent_6221()[-3:], ZERO)
         status = panel.ppms_field_scan_status_var.get()
@@ -575,7 +579,7 @@ class EndingTests(unittest.TestCase):
             page.magnet.refuse = target if target in (200.0, 0.0) else None
         page.magnet.on_set = refuse
         page.start()
-        self.assertEqual(page.field_commands(), [(100.0, 1), (200.0, 1), (0.0, 0)], "0 Oe tried once")
+        self.assertEqual(page.field_commands(), [(100.0, 1), (100.0, 0), (200.0, 1), (0.0, 0)], "0 Oe tried once")
         status = page.panel.ppms_field_scan_status_var.get()
         self.assertTrue(status.endswith("; field NOT zeroed: check MultiVu"), status)
 
@@ -592,7 +596,7 @@ class EndingTests(unittest.TestCase):
         page.panel._read_ppms_live = drifting
         page.start()
         self.assertEqual(len(page.rows()), 1)
-        self.assertEqual(page.field_commands(), [(100.0, 1), (0.0, 0)], "zeroed once")
+        self.assertEqual(page.field_commands(), [(100.0, 1), (100.0, 0), (0.0, 0)], "zeroed once")
         self.assertTrue(page.panel.ppms_field_scan_status_var.get().startswith("Failed: PPMS timed out waiting for +100 Oe"))
         self.assertEqual(page.sent_6221()[-3:], ZERO)
 
@@ -622,7 +626,7 @@ class EndingTests(unittest.TestCase):
                 page.panel._queue_ppms_zero_persist()
         page.rig.stop.on_wait = on_wait
         page.start()
-        self.assertEqual(page.field_commands(), [(100.0, 1), (200.0, 1), (0.0, 0)])
+        self.assertEqual(page.field_commands(), [(100.0, 1), (100.0, 0), (200.0, 1), (200.0, 0), (0.0, 0)])
         log = page.rig.log
         self.assertLess(log.index(("6221?", "OUTP?"), log.index(("ppms", "set_field", 200.0, 1))),
                         log.index(("ppms", "set_field", 0.0, 0)), "the 6221 zeroed first")

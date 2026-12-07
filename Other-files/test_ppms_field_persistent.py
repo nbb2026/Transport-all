@@ -412,22 +412,28 @@ class FakeEvent:
 class FakePPMS:
     """Persistent at ``field``.  After the first Driven command it still
     reports StablePersistent for ``latency`` s, then WarmingSwitch for
-    ``warm`` s, then StableDriven."""
+    ``warm`` s, then StableDriven.  A Persistent command then reports
+    CoolingSwitch for ``cool`` s, then StablePersistent."""
     backend = "fake"
+    connected = True
 
-    def __init__(self, clock, field, latency, warm):
-        self.clock, self.field, self.latency, self.warm = clock, field, latency, warm
-        self.driven_at, self.calls = None, []
+    def __init__(self, clock, field, latency, warm, cool=10.0):
+        self.clock, self.field, self.latency, self.warm, self.cool = clock, field, latency, warm, cool
+        self.driven_at, self.persistent_at, self.calls = None, None, []
 
     def set_field(self, target, rate, approach, mode):
         self.calls.append((target, mode))
         if self.driven_at is None and mode == 1:
             self.driven_at = self.clock.now
+        if self.driven_at is not None and mode == 0:
+            self.persistent_at = self.clock.now
         return self.read_environment()
 
     def read_environment(self):
         status = "StablePersistent"
-        if self.driven_at is not None:
+        if self.persistent_at is not None:
+            status = "StablePersistent" if self.clock.now - self.persistent_at >= self.cool else "CoolingSwitch"
+        elif self.driven_at is not None:
             elapsed = self.clock.now - self.driven_at
             if elapsed >= self.latency + self.warm:
                 status = "StableDriven"
@@ -479,8 +485,9 @@ class FieldScanFromPersistentTests(unittest.TestCase):
             with self.subTest(latency=latency, warm=warm):
                 panel, remote = self.run_scan(-15000., latency, warm)
                 self.assertEqual(len(panel.state.scan_rows), 1)
-                self.assertEqual(remote.calls, [(-15000., 1), (-15000., 1)], "no zeroing")
-                self.assertEqual(panel.state.scan_rows[0]["field_status"], "StableDriven")
+                # Reached Driven, then Persistent at the same field before the point is measured (user, 2026-12-07).
+                self.assertEqual(remote.calls, [(-15000., 1), (-15000., 1), (-15000., 0)], "no zeroing")
+                self.assertEqual(panel.state.scan_rows[0]["field_status"], "StablePersistent")
                 # What the Tk thread runs before the first field command ends
                 # a Set H follow-up still running.
                 first = next(i for i, (kind, _) in enumerate(self.events) if kind == "field")
@@ -499,6 +506,129 @@ class FieldScanFromPersistentTests(unittest.TestCase):
             with self.subTest(status=status, driven=driven):
                 self.assertEqual(ready(reading(100, status), 100, driven=driven), expected)
         self.assertFalse(ready(reading(103, "StableDriven"), 100, driven=True), "outside 2 Oe")
+
+
+
+class StopEvent(FakeEvent):
+    """A stop event the test can set; ``on_wait`` sees each wait first."""
+    def __init__(self, clock, on_wait=None):
+        super().__init__(clock)
+        self.flag, self.on_wait = False, on_wait
+
+    def is_set(self): return self.flag
+    def set(self): self.flag = True
+
+    def wait(self, seconds):
+        if self.on_wait is not None:
+            self.on_wait(seconds)
+        if not self.flag:
+            self.clock.now += seconds
+        return self.flag
+
+
+class SteppingPPMS:
+    """A magnet that follows each command: Driven reads Charging for ``ramp`` s, then StableDriven; Persistent
+    reads CoolingSwitch for ``cool`` s, then StablePersistent.  Every command and point reading goes in ``log``."""
+    backend = "fake"
+    connected = True
+
+    def __init__(self, clock, log, ramp=5.0, cool=10.0):
+        self.clock, self.log, self.ramp, self.cool = clock, log, ramp, cool
+        self.field, self.mode, self.sent_at, self.calls = 0.0, 0, -1e9, []
+
+    def set_field(self, target, rate, approach, mode):
+        self.calls.append((float(target), int(mode)))
+        self.log.append(("set", float(target), int(mode), self.clock.now))
+        self.field, self.mode, self.sent_at = float(target), int(mode), self.clock.now
+        return self.read_environment()
+
+    def read_environment(self):
+        waited = self.clock.now - self.sent_at
+        if self.mode == 1:
+            status = "StableDriven" if waited >= self.ramp else "Charging"
+        else:
+            status = "StablePersistent" if waited >= self.cool else "CoolingSwitch"
+        return reading(self.field, status)
+
+
+class EveryFieldPointPersistentTests(unittest.TestCase):
+    """User, 2026-12-07: "when use the PPMS magnet, after it reach the setting field, pls change from driven to
+    persistent", at every field point of every scan: each point is reached Driven, set Persistent at the same field,
+    and measured only once the PPMS reports Persistent there."""
+
+    def run_scan(self, fields, cool=10.0, on_wait=None):
+        clock = Clock()
+        patcher = patch.object(runner_mod.time, "monotonic", clock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.log = log = []
+        remote = SteppingPPMS(clock, log, cool=cool)
+        panel = PPMSPanelView.__new__(PPMSPanelView)
+        panel.state = PPMSAppState()
+        panel.state.ppms_environment_controller = remote
+        panel.state.scan_stop_event = StopEvent(clock, on_wait and (lambda seconds: on_wait(panel, remote, seconds)))
+        panel.state.scan_preserve_on_stop = False
+        panel.shell = types.SimpleNamespace(closing=False, post_ui=lambda callback: None, thread_log=lambda *args: None)
+        panel.post_ui = panel.shell.post_ui
+        panel.runner = PPMSScanRunner(panel.state, post_ui=panel.post_ui, read_live_fn=remote.read_environment)
+        panel.runner.configure_transport_scan = lambda settings, sink=None: None
+        panel.runner._stop_transport_source = Mock()
+        panel.runner._rec_append_row = lambda row: None
+
+        def measure():
+            log.append(("measure", remote.field, remote.read_environment()["field_status"], clock.now))
+            clock.now += 1.
+            return {}
+        panel.runner._acquire_first_point = lambda *args, **kwargs: (measure(), 1)
+        panel.runner.average_transport_sample = lambda *args, **kwargs: measure()
+        settings = dict(scan_mode="Field", acquisition_s=1.0, frequency_hz=317.3, active_lockins=(),
+                        current_rms_ma=1.0, compliance_v=50.0)
+        sequence = tuple((1, index, len(fields), field) for index, field in enumerate(fields, 1))
+        panel.state.scan_total = len(fields)
+        self.error = None
+        try:
+            panel.runner.field_scan_worker(sequence, 100.0, 0.5, 1, settings, sink=None)
+        except Exception as error:
+            self.error = error
+        return panel, remote
+
+    def test_each_point_is_driven_then_persistent_at_the_same_field_before_it_is_measured(self):
+        panel, remote = self.run_scan((100., -200., 300.))
+        self.assertIsNone(self.error)
+        self.assertEqual(remote.calls, [(100., 1), (100., 0), (-200., 1), (-200., 0), (300., 1), (300., 0)])
+        for field in (100., -200., 300.):
+            persistent = next(entry for entry in self.log if entry[:3] == ("set", field, 0))
+            measured = next(entry for entry in self.log if entry[0] == "measure" and entry[1] == field)
+            self.assertLess(self.log.index(persistent), self.log.index(measured))
+            self.assertEqual(measured[2], "StablePersistent", "measured only once Persistent is confirmed")
+            self.assertGreaterEqual(measured[3] - persistent[3], 10., "the switch's 10 s waited for")
+            driven = next(entry for entry in self.log if entry[:3] == ("set", field, 1))
+            self.assertGreaterEqual(persistent[3] - driven[3], 5., "Persistent asked only once the field is reached")
+        self.assertEqual([row["field_status"] for row in panel.state.scan_rows], ["StablePersistent"] * 3)
+        self.assertFalse(panel.state.scan_field_zero_accepted, "a completed scan is not zeroed here")
+        panel.runner._stop_transport_source.assert_not_called()
+
+    def test_stop_during_the_persistent_wait_ends_the_scan_and_zeroes_the_field(self):
+        def on_wait(panel, remote, _seconds):
+            if remote.calls[-1] == (-200., 0):
+                panel.state.scan_stop_event.set()
+        panel, remote = self.run_scan((100., -200., 300.), on_wait=on_wait)
+        self.assertIsNone(self.error)
+        self.assertEqual(remote.calls, [(100., 1), (100., 0), (-200., 1), (-200., 0), (0., 0)],
+                         "the field goes to 0 Oe, Persistent, as after any stopped field scan")
+        self.assertEqual(len(panel.state.scan_rows), 1, "the stopped point is not measured")
+        self.assertEqual([entry[1] for entry in self.log if entry[0] == "measure"], [100.])
+        self.assertTrue(panel.state.scan_field_zero_accepted)
+        panel.runner._stop_transport_source.assert_called_once()
+
+    def test_persistent_never_confirmed_is_a_field_failure(self):
+        panel, remote = self.run_scan((100., -200.), cool=float("inf"))
+        self.assertIsInstance(self.error, runner_mod.PPMSFieldScanError)
+        self.assertIn("+100 Oe not confirmed Persistent", str(self.error))
+        self.assertIn("Timed out confirming Persistent", str(self.error))
+        self.assertEqual(remote.calls, [(100., 1), (100., 0), (0., 0)], "zeroed once, nothing measured")
+        self.assertEqual(panel.state.scan_rows, [])
+        panel.runner._stop_transport_source.assert_called_once()
 
 
 if __name__ == "__main__":

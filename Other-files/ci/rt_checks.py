@@ -226,13 +226,16 @@ def main():
                         failed.append(f"{name}: page {tab is app.rte_panel_tab}, measurement {panel.rte_measurement}, scans {offered}, "
                                       f"scan {panel.ppms_simple_mode.get()}, tabs {now}")
                 clipped, cut, pairs = inspect(tab)
+                # The Measurement instruments box is above the tabs (one connection panel for every tab).
+                more = inspect(app.rte_connection_area)
+                clipped, cut, pairs = sorted(set(clipped + more[0])), sorted(set(cut + more[1])), more[2] + pairs
                 marker = "note" if clipped or cut else "ok  "
                 print(f"  {marker} {name:10s} layouts {pairs} | clipped {clipped or 'none'} | text cut {cut or 'none'}")
                 if args.shots and screen_w == 2560:
                     args.shots.mkdir(parents=True, exist_ok=True)
                     if name not in MEASUREMENTS:
                         shot = args.shots / f"{name}_{root.winfo_width()}px.png"
-                        print(f"       screenshot: {screenshot(root, notebook, shot)}")
+                        print(f"       screenshot: {screenshot(root, root, shot)}")
                         continue
                     # Every scan of the measurement builds its rows; each is shot, with the tabs above the page.
                     was = panel.ppms_simple_mode.get()
@@ -243,7 +246,7 @@ def main():
                             root.update()
                         shot = args.shots / f"{name}_{scan.replace('+', '-')}_{root.winfo_width()}px.png"
                         if not shot.exists():
-                            print(f"       screenshot: {screenshot(root, notebook, shot)}")
+                            print(f"       screenshot: {screenshot(root, root, shot)}")
             shown = app.log_text.get("1.0", "end")
             if "SHHV & Switch checks: the log page shows this line" not in shown:
                 failed.append("the log page did not take a line")

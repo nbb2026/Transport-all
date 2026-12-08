@@ -77,6 +77,10 @@ REPLACE = {
 # (RTE_MEASUREMENTS, RTE_DEFAULT_MEASUREMENT, RTE_SCAN_BOX_FIRST; the values further down replace them),
 # rte_set_measurement, the Scan box before the Settings box, and the measurement in the saved rows and settings.
 SOURCE_REPLACE = (
+    # The Measurement instruments box sits above the tabs, in the window's connection area (see build_ui below).
+    ("        measurement = ttk.LabelFrame(outer, text='Measurement instruments', padding=4)\n",
+     "        area = getattr(self.__dict__.get('parent_app'), 'rte_connection_area', None)\n"
+     "        measurement = ttk.LabelFrame(outer if area is None else area, text='Measurement instruments', padding=4)\n"),
     # Every scan sets each SR830's X and Y expand to x1, offsets kept, read back (user, 2026-12-07: "the lock-in 830, pls
     # set the expand to 1* not 10* and 100* in X and Y in RT program also!").
     ("            self._ppms_read_sr830_time_constant_for_scan(key, address)\n",
@@ -1647,12 +1651,17 @@ class SHHVScanRecorder(ScanRunRecorder):
 
 class CombinedControlApp:
     def build_ui(self) -> None:
-        self.root.rowconfigure(0, weight=1)
+        self.root.rowconfigure(1, weight=1)
         self.root.columnconfigure(0, weight=1)
         self._configure_ui_styles()
         notebook_pad = self._ui_px(3, 2)
+        # One connection panel above every tab, as in Transport_PPMS2_Magnon (user, 2026-12-08: "update the RT program to
+        # share a single connection module like PPMS2-magnon"): the page builds its Measurement instruments box here.
+        self.rte_connection_area = ttk.Frame(self.root, padding=(notebook_pad + 6, notebook_pad + 4, notebook_pad + 6, 0))
+        self.rte_connection_area.grid(row=0, column=0, sticky="ew")
+        self.rte_connection_area.columnconfigure(0, weight=1)
         self.notebook = ttk.Notebook(self.root, padding=(notebook_pad, notebook_pad, notebook_pad, 0))
-        self.notebook.grid(row=0, column=0, sticky="nsew")
+        self.notebook.grid(row=1, column=0, sticky="nsew")
         # One page for every measurement: its tab is the chosen measurement's, the other measurements' tabs are
         # empty frames, and choosing one of them moves the page there (_rte_measurement_tab_changed).
         self.rte_panel_tab = ttk.Frame(self.notebook)

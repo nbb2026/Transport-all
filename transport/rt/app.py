@@ -5989,12 +5989,17 @@ class CombinedControlApp:
             pending.extend(child.winfo_children())
         return section.winfo_reqwidth() + max(0, extra)
     def build_ui(self) -> None:
-        self.root.rowconfigure(0, weight=1)
+        self.root.rowconfigure(1, weight=1)
         self.root.columnconfigure(0, weight=1)
         self._configure_ui_styles()
         notebook_pad = self._ui_px(3, 2)
+        # One connection panel above every tab, as in Transport_PPMS2_Magnon (user, 2026-12-08: "update the RT program to
+        # share a single connection module like PPMS2-magnon"): the page builds its Measurement instruments box here.
+        self.rte_connection_area = ttk.Frame(self.root, padding=(notebook_pad + 6, notebook_pad + 4, notebook_pad + 6, 0))
+        self.rte_connection_area.grid(row=0, column=0, sticky="ew")
+        self.rte_connection_area.columnconfigure(0, weight=1)
         self.notebook = ttk.Notebook(self.root, padding=(notebook_pad, notebook_pad, notebook_pad, 0))
-        self.notebook.grid(row=0, column=0, sticky="nsew")
+        self.notebook.grid(row=1, column=0, sticky="nsew")
         # One page for every measurement: its tab is the chosen measurement's, the other measurements' tabs are
         # empty frames, and choosing one of them moves the page there (_rte_measurement_tab_changed).
         self.rte_panel_tab = ttk.Frame(self.notebook)
@@ -9058,7 +9063,8 @@ class RTEPanel(PPMSPanel):
         outer.columnconfigure(0, weight=1)
         outer.rowconfigure(4, weight=1)
         laid_out = isinstance(outer, tk.Widget)
-        measurement = ttk.LabelFrame(outer, text='Measurement instruments', padding=4)
+        area = getattr(self.__dict__.get('parent_app'), 'rte_connection_area', None)
+        measurement = ttk.LabelFrame(outer if area is None else area, text='Measurement instruments', padding=4)
         measurement.grid(row=0, column=0, sticky='ew')
         measurement.columnconfigure(1, weight=1)
         rack = ttk.Frame(measurement)

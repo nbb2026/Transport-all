@@ -467,6 +467,8 @@ class RTE(unittest.TestCase):
                 self.assertIs(panel.ppms_device_connect_buttons[key].parent, rack)
                 self.assertIs(panel.ppms_device_disconnect_buttons[key].parent, rack)
             self.assertEqual(measurement.options['text'], 'Measurement instruments')
+            # Built in the window's connection area above the tabs (user, 2026-12-08: "share a single connection module like PPMS2-magnon").
+            self.assertIs(measurement.parent, parent.rte_connection_area)
             for key in ('kepco', 'gauss'):
                 entry = panel.rte_connection_widgets[key][0]
                 self.assertIs(entry.parent.parent, measurement)

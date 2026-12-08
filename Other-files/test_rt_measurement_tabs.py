@@ -149,7 +149,7 @@ class TheTabs(unittest.TestCase):
             settings = block.master.master
             self.assertLessEqual(block.winfo_rootx() + block.winfo_width(), settings.winfo_rootx() + settings.winfo_width())
             # The supply's live line holds the field-setting text on one line.
-            lines = [w for w in panel.ppms_plot_frame.master.winfo_children()[0].winfo_children()
+            lines = [w for w in panel.rte_measurement_frame.winfo_children()
                      if isinstance(w, tk.ttk.Label) and str(w.cget("textvariable")) in (str(panel.rte_drive_live), str(panel.rte_field_live))]
             self.assertEqual(len(lines), 2)
             font = tk.font.nametofont("TkDefaultFont")

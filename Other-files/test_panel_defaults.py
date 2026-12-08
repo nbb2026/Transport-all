@@ -390,10 +390,13 @@ class SHHVConnectionColumnsTests(unittest.TestCase):
             with self.subTest(history=history):
                 for widget in (motor, source, first, third, zurich, set_field):
                     self.assertTrue(widget.winfo_ismapped())
-                right = tab.winfo_rootx() + tab.winfo_width()
-                over = [w for w in self.descendants(tab)
-                        if w.winfo_ismapped() and w.winfo_rootx() + w.winfo_width() > right + 1]
-                self.assertEqual(over, [], "widgets past the right edge")
+                # The Measurement instruments box is above the tabs since 2026-12-08 (one connection panel for every tab).
+                area = panel.rte_measurement_frame.master
+                for holder in (tab, area):
+                    right = holder.winfo_rootx() + holder.winfo_width()
+                    over = [w for w in self.descendants(holder)
+                            if w.winfo_ismapped() and w.winfo_rootx() + w.winfo_width() > right + 1]
+                    self.assertEqual(over, [], "widgets past the right edge")
                 middle = lambda widget: widget.winfo_rooty() + widget.winfo_height() / 2
                 if wide:
                     # SR830-1 beside the rack's first row, right of its rows.
@@ -401,7 +404,7 @@ class SHHVConnectionColumnsTests(unittest.TestCase):
                     self.assertLess(first.winfo_rooty(), source.winfo_rooty())
                     # The field setting right of the LS475's line, in SR830-2's row (user, 2026-12-06: "put the field
                     # G on the right of LS475 not connected row in all module in RT pls.").
-                    field_line = next(w for w in self.descendants(tab) if isinstance(w, tk.ttk.Label) and str(w.cget("textvariable")) == str(panel.rte_field_live))
+                    field_line = next(w for w in self.descendants(area) if isinstance(w, tk.ttk.Label) and str(w.cget("textvariable")) == str(panel.rte_field_live))
                     self.assertLessEqual(abs(middle(set_field) - middle(field_line)), 8)
                     self.assertLessEqual(abs(middle(field_line) - middle(third)), 8)
                     self.assertGreater(set_field.master.winfo_rootx(), field_line.winfo_rootx() + field_line.winfo_reqwidth() - 2)

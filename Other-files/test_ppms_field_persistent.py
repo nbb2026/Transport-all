@@ -485,9 +485,9 @@ class FieldScanFromPersistentTests(unittest.TestCase):
             with self.subTest(latency=latency, warm=warm):
                 panel, remote = self.run_scan(-15000., latency, warm)
                 self.assertEqual(len(panel.state.scan_rows), 1)
-                # Reached Driven, then Persistent at the same field before the point is measured (user, 2026-12-07).
-                self.assertEqual(remote.calls, [(-15000., 1), (-15000., 1), (-15000., 0)], "no zeroing")
-                self.assertEqual(panel.state.scan_rows[0]["field_status"], "StablePersistent")
+                # A field sweep is measured Driven (user, 2026-12-08); no zeroing.
+                self.assertEqual(remote.calls, [(-15000., 1), (-15000., 1)], "no zeroing, no Persistent during the scan")
+                self.assertNotIn("Persistent", panel.state.scan_rows[0]["field_status"])
                 # What the Tk thread runs before the first field command ends
                 # a Set H follow-up still running.
                 first = next(i for i, (kind, _) in enumerate(self.events) if kind == "field")
@@ -593,50 +593,50 @@ class EveryFieldPointPersistentTests(unittest.TestCase):
             self.error = error
         return panel, remote
 
-    def test_each_point_is_driven_then_persistent_at_the_same_field_before_it_is_measured(self):
+    def test_a_field_sweep_measures_each_point_driven_and_sends_no_persistent_during_the_scan(self):
+        # User, 2026-12-08: "the field no need to change to persistent during the scan. after the scan finished change
+        # it into persistent is okay." (all field sweeps): Field / Field+Temperature points are measured Driven; the
+        # scan's end (run_field_scan's release, not this worker) sets the last field Persistent.
         panel, remote = self.run_scan((100., -200., 300.))
         self.assertIsNone(self.error)
-        self.assertEqual(remote.calls, [(100., 1), (100., 0), (-200., 1), (-200., 0), (300., 1), (300., 0)])
+        self.assertEqual(remote.calls, [(100., 1), (-200., 1), (300., 1)])
         for field in (100., -200., 300.):
-            persistent = next(entry for entry in self.log if entry[:3] == ("set", field, 0))
-            measured = next(entry for entry in self.log if entry[0] == "measure" and entry[1] == field)
-            self.assertLess(self.log.index(persistent), self.log.index(measured))
-            self.assertEqual(measured[2], "StablePersistent", "measured only once Persistent is confirmed")
-            self.assertGreaterEqual(measured[3] - persistent[3], 10., "the switch's 10 s waited for")
             driven = next(entry for entry in self.log if entry[:3] == ("set", field, 1))
-            self.assertGreaterEqual(persistent[3] - driven[3], 5., "Persistent asked only once the field is reached")
-        self.assertEqual([row["field_status"] for row in panel.state.scan_rows], ["StablePersistent"] * 3)
+            measured = next(entry for entry in self.log if entry[0] == "measure" and entry[1] == field)
+            self.assertEqual(measured[2], "StableDriven", "measured Driven, once the field is reached")
+            self.assertGreaterEqual(measured[3] - driven[3], 5., "measured only once the field is reached")
+        self.assertEqual([row["field_status"] for row in panel.state.scan_rows], ["StableDriven"] * 3)
         self.assertFalse(panel.state.scan_field_zero_accepted, "a completed scan is not zeroed here")
         panel.runner._stop_transport_source.assert_not_called()
 
-    def test_the_persistent_command_is_linear_whatever_the_scans_approach(self):
-        # Independent review, 2026-12-07: a new No-overshoot or Oscillate command to the field already held could
-        # move the field around the point.  The scan here uses No overshoot (1); the Persistent commands are Linear.
-        _panel, remote = self.run_scan((100., -200.))
-        self.assertIsNone(self.error)
-        self.assertEqual(remote.approaches, [(1, 1), (0, 0), (1, 1), (0, 0)])
-
-    def test_stop_during_the_persistent_wait_ends_the_scan_and_zeroes_the_field(self):
+    def test_stop_during_a_field_sweep_ends_the_scan_and_zeroes_the_field(self):
         def on_wait(panel, remote, _seconds):
-            if remote.calls[-1] == (-200., 0):
+            if remote.calls[-1] == (-200., 1):
                 panel.state.scan_stop_event.set()
         panel, remote = self.run_scan((100., -200., 300.), on_wait=on_wait)
         self.assertIsNone(self.error)
-        self.assertEqual(remote.calls, [(100., 1), (100., 0), (-200., 1), (-200., 0), (0., 0)],
-                         "the field goes to 0 Oe, Persistent, as after any stopped field scan")
-        self.assertEqual(len(panel.state.scan_rows), 1, "the stopped point is not measured")
+        self.assertEqual(remote.calls, [(100., 1), (-200., 1), (0., 0)], "the field goes to 0 Oe, Persistent, as after any stopped field scan")
         self.assertEqual([entry[1] for entry in self.log if entry[0] == "measure"], [100.])
         self.assertTrue(panel.state.scan_field_zero_accepted)
         panel.runner._stop_transport_source.assert_called_once()
 
+    # _persist_field_point is still what Angle+Field's outer fields use (test_ppms_angle_field.py): its own rules here.
+    def test_the_persistent_command_is_linear_whatever_the_scans_approach(self):
+        # Independent review, 2026-12-07: a new No-overshoot or Oscillate command to the field already held could
+        # move the field around the point.  The scan here uses No overshoot (1); the Persistent command is Linear.
+        panel, remote = self.run_scan((100.,))
+        self.assertIsNone(self.error)
+        self.assertTrue(panel.runner._persist_field_point(100., 100., 1, None))
+        self.assertEqual(remote.approaches, [(1, 1), (0, 0)])
+
     def test_persistent_never_confirmed_is_a_field_failure(self):
-        panel, remote = self.run_scan((100., -200.), cool=float("inf"))
-        self.assertIsInstance(self.error, runner_mod.PPMSFieldScanError)
-        self.assertIn("+100 Oe not confirmed Persistent", str(self.error))
-        self.assertIn("Timed out confirming Persistent", str(self.error))
-        self.assertEqual(remote.calls, [(100., 1), (100., 0), (0., 0)], "zeroed once, nothing measured")
-        self.assertEqual(panel.state.scan_rows, [])
-        panel.runner._stop_transport_source.assert_called_once()
+        panel, remote = self.run_scan((100.,), cool=float("inf"))
+        self.assertIsNone(self.error)
+        with self.assertRaises(runner_mod.PPMSFieldScanError) as caught:
+            panel.runner._persist_field_point(100., 100., 1, None)
+        self.assertIn("+100 Oe not confirmed Persistent", str(caught.exception))
+        self.assertIn("Timed out confirming Persistent", str(caught.exception))
+        self.assertEqual(remote.calls, [(100., 1), (100., 0)])
 
 
 if __name__ == "__main__":

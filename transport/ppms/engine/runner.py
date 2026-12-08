@@ -1541,10 +1541,9 @@ class PPMSScanRunner:
                         )
                 if self.state.scan_stop_event.is_set():
                     break
-                if command_field and not self._persist_field_point(
-                    target, rate_oe_s, approach_code, sink
-                ):
-                    break
+                # A field sweep (Field, Field+Temperature) stays Driven while it measures; the scan's end sets the
+                # last field Persistent (user, 2026-12-08: "the field no need to change to persistent during the
+                # scan. after the scan finished change it into persistent is okay." -- all field sweeps).
                 settle_s, slowest_tc_s = self._point_settle(
                     stable_s, tuple(transport_settings["active_lockins"]), sink
                 )
@@ -1566,7 +1565,7 @@ class PPMSScanRunner:
                 if settle_s > 0 and self.state.scan_stop_event.wait(settle_s):
                     break
                 result = self.read_live()
-                if check_field and not persistent_at(result, target):
+                if check_field and not (ppms_field_is_ready(result, target, driven=True) if command_field else persistent_at(result, target)):
                     raise PPMSFieldScanError(
                         "Field drifted from the stable target (or left Persistent) before measurement; acquisition stopped"
                     )
@@ -1613,7 +1612,7 @@ class PPMSScanRunner:
                         sink=sink,
                     )
                 result = self.read_live()
-                if check_field and not persistent_at(result, target):
+                if check_field and not (ppms_field_is_ready(result, target, driven=True) if command_field else persistent_at(result, target)):
                     raise PPMSFieldScanError(
                         "Field drifted from the target (or left Persistent) at the end of acquisition; current point not saved"
                     )

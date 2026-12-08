@@ -3687,7 +3687,9 @@ class PPMSPanelView:
                 approach_code=approach,
                 target_field_oe=(None if scan_field else fixed_field),
                 note=(
-                    "the scan sets each field Driven, then Persistent before it is measured"
+                    "the scan sets each field Driven and measures it Driven; the last field is set Persistent at the scan's end"
+                    if scan_field and mode in ("Field", "Field+Temperature")
+                    else "the scan sets each field Driven, then Persistent before it is measured"
                     if scan_field
                     else "not commanded; target_field_oe is the field read at Start"
                 ),
@@ -4267,7 +4269,7 @@ class PPMSPanelView:
             "This is an estimate; the actual duration may grow with instrument settling and rotation waits."
             + (
                 " Each field point also waits for the magnet's persistent switch to open and close (not in this time)."
-                if field_commanded
+                if field_commanded and mode not in ("Field", "Field+Temperature")
                 else ""
             )
             + rotation_note

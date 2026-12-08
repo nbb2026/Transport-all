@@ -218,8 +218,8 @@ class CloseDuringAScanTests(support.MagnonEndToEnd):
     def test_safe_close_waits_for_the_scans_own_end_and_releases_the_claim(self):
         h = self.running(measurement="SSE", mode="Field", span=("1000", "2000", "1000"))
         self.close(h)
-        self.assertEqual(self.field_commands(h), [(1000.0, 50.0, LINEAR, DRIVEN)],
-                         "when safe_close returns the scan's end has run: no further field, and no 0 Oe (only PPMS to 0 Oe zeroes it)")
+        self.assertEqual(self.field_commands(h), [(1000.0, 50.0, LINEAR, DRIVEN), (1000.0, 50.0, LINEAR, PERSISTENT)],
+                         "when safe_close returns the scan's end has run: no further field, no 0 Oe (only PPMS to 0 Oe zeroes it); the field sweep's end sets it Persistent where it is")
         self.assertEqual([entry[:2] for entry in h.log if entry[0] == "6221"], [("6221", "on"), ("6221", "off"), ("6221", "OUTP?")])
         self.assertIs(h.link.claimed, False, "the claim is released")
         self.assertIs(h.remote.connected, True, "the PPMS connection is left for the PPMS tab to close")

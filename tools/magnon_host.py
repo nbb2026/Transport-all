@@ -2023,7 +2023,7 @@ class MagnonPPMSMagnet:
         wait as a stopped ramp: the scan's own end then takes the field to 0 Oe, Persistent."""
         self.logger(f"Magnon: PPMS field {target:+g} Oe reached; setting it Persistent")
         stop = MagnonPersistStop(self, stop_event)
-        shown = (lambda data: on_progress(dict(self._as_reading(data)))) if on_progress is not None else None
+        shown = self._readback(link, on_progress)
         result = finalize_ppms_field_persistent(link.remote, intended_target_oe=target, rate_oe_s=rate, approach_code=PPMS_FIELD_APPROACH_LINEAR,
                                                 abort_event=stop, on_readback=shown, logger=self.logger, wait_for_stable=False)
         if not result.confirmed:
@@ -2034,6 +2034,15 @@ class MagnonPPMSMagnet:
         self.logger(f"Magnon: PPMS field {target:+g} Oe Persistent")
         return self.read_state()
 
+    def _readback(self, link, on_progress=None):
+        # What the Persistent / 0 Oe waits read goes to the PPMS tab's Live readings too (user, 2026-12-08: "when set
+        # PPMS to 0 Oe, the live readings should also work!"): screen only.
+        def shown(data):
+            link.show_live(data)
+            if on_progress is not None:
+                on_progress(dict(self._as_reading(data)))
+        return shown
+
     def persist_at_end(self, on_progress=None) -> dict:
         """A scan that left the field Driven (AHE) ends with it Persistent at the field it was last sent to; PPMS to 0 Oe
         or the program closing ends the wait."""
@@ -2042,7 +2051,7 @@ class MagnonPPMSMagnet:
             self.logger(f"Magnon: scan ended; the PPMS field status is {self.reading.get('field_status')!r}: left as it is, not set Persistent")
             return None
         self.logger(f"Magnon: scan ended; setting the PPMS field {target:+g} Oe Persistent")
-        shown = (lambda data: on_progress(dict(self._as_reading(data)))) if on_progress is not None else None
+        shown = self._readback(link, on_progress)
         result = finalize_ppms_field_persistent(link.remote, intended_target_oe=target, rate_oe_s=self.last_rate_oe_s, approach_code=PPMS_FIELD_APPROACH_LINEAR,
                                                 abort_event=MagnonPersistStop(self, None), on_readback=shown, logger=self.logger, wait_for_stable=False)
         if not result.confirmed:
@@ -2057,7 +2066,7 @@ class MagnonPPMSMagnet:
         self.setpoint_a = 0.0
         self.logger(f"Magnon: PPMS field to 0 Oe at {PPMS_FIELD_STOP_ZERO_RATE_OE_S:g} Oe/s, then Persistent")
         result = finalize_ppms_field_persistent(link.remote, intended_target_oe=0.0, rate_oe_s=PPMS_FIELD_STOP_ZERO_RATE_OE_S, approach_code=PPMS_FIELD_APPROACH_LINEAR,
-                                                logger=self.logger, already_commanded=True, wait_for_stable=False)
+                                                on_readback=self._readback(link), logger=self.logger, already_commanded=True, wait_for_stable=False)
         if not result.confirmed:
             raise RuntimeError(f"0 Oe Persistent was not confirmed ({result.outcome}): {result.message or result.error or 'check MultiVu'}")
         self.driven, self.held_persistent = False, False

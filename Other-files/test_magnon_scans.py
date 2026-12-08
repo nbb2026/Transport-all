@@ -1039,6 +1039,22 @@ class ButtonsAndIdleTests(Scans):
         self.assertEqual(h.remote.status(), "Persistent")
         self.assertIn("PPMS", h.panel.rte_drive_live.get())
 
+    def test_ppms_to_0_oe_shows_the_field_in_the_live_readings_on_its_way(self):
+        # User, 2026-12-08, with a figure of Live readings stuck at -30000 Oe: "when set PPMS to 0 Oe, the live readings
+        # should also work!"
+        h = self.make(mode="Angle+Field", outer="100")
+        h.remote.set_field(700.0, 100.0, LINEAR, DRIVEN)
+        h.remote.commands.clear()
+        h.log.clear()
+        tab, shown, real_set = h.tab, [], h.tab.ppms_field_var.set
+        tab.ppms_field_var.set = lambda value: (shown.append(value), real_set(value))
+        h.panel._rte_zero()
+        self.pump(h)
+        self.assertEqual(self.field_commands(h), [ZERO_COMMAND])
+        self.assertGreater(len(shown), 1, "the Live readings follow the 0 Oe ramp, not only its last read")
+        self.assertEqual(tab.ppms_field_status_var.get(), "Status: " + h.remote.read_environment()["field_status"])
+        self.assertEqual(float(tab.ppms_field_var.get().split()[0]), float(h.remote.read_environment()["field_oe"]))
+
     def test_ppms_to_0_oe_during_a_scan_that_did_not_set_the_field(self):
         # User, 2026-12-07: "only the "PPMS to 0 Oe" button will takes field to 0 Oe pls!": the press always ends at 0 Oe.
         h = self.make(measurement="NLH", mode="Current", span=("0.5", "1.5", "0.5"))

@@ -386,7 +386,7 @@ class PageTests(NoWindows):
         # User, 2026-12-07: "add a note to the right blank in this row that is Use same channel for bonding!".
         panel, _ttk = build_ppms_panel()
         note = panel.ppms_bonding_note
-        self.assertEqual(note.options["text"], "Use same channel for bonding!")
+        self.assertEqual(note.options["text"], "Use same channel for bonding! Do not use channel 3.")
         self.assertIs(note.master, panel.ppms_connect_button.master, "in the PPMS MultiVu row")
         self.assertEqual(note.grid_options["column"], 11)
 

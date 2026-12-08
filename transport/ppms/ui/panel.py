@@ -478,9 +478,9 @@ class PPMSPanelView:
         status.grid(row=0, column=10, sticky="ew")
         show_trimmed(status, self.ppms_connection_shown_var)
         # A reminder at the row's right end (user, 2026-12-07: "add a note to the right blank in this row that is Use
-        # same channel for bonding!").
+        # same channel for bonding!"; 2026-12-08: "add do not use channel 3.").
         self.ppms_bonding_note = ttk.Label(
-            environment, text="Use same channel for bonding!", foreground="#c00000"
+            environment, text="Use same channel for bonding! Do not use channel 3.", foreground="#c00000"
         )
         self.ppms_bonding_note.grid(row=0, column=11, sticky="e", padx=(8, 4))
 

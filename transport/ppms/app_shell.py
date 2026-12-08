@@ -727,8 +727,8 @@ class AppShell:
             "Close the PPMS program",
             "Exit the PPMS control program?\n\n"
             "The program will switch off the 6221 output and disconnect the external instruments. If a field scan "
-            "is running (in the PPMS tab or a measurement tab), it requests zero field and Persistent first; otherwise it attempts to confirm Persistent "
-            "at the current field before disconnecting the PPMS client (keeping the temperature setpoint).\n\n"
+            "is running (in the PPMS tab or a measurement tab) it is stopped first. The field is never taken to 0 Oe: it is set Persistent "
+            "at the current field before the PPMS client is disconnected (keeping the temperature setpoint).\n\n"
             "After exiting, still confirm every instrument output and power supply is in a safe state.",
             icon="warning",
             parent=self.root,

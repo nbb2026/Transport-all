@@ -1288,10 +1288,11 @@ class PPMSScanRunner:
         return results
 
     def _preserve_stopped_scan(self) -> bool:
+        # Closing the program keeps the field as Stop does: Persistent where it is, never 0 Oe (user, 2026-12-08:
+        # "also when closed the exe, only persistent current field and not set it to zero.").
         return (
-            self.state.scan_preserve_on_stop
+            (self.state.scan_preserve_on_stop or self.state.closed)
             and self.state.scan_stop_event.is_set()
-            and not self.state.closed
         )
 
     def _zero_field_after_interrupted_scan(
@@ -2163,6 +2164,7 @@ class PPMSScanRunner:
                     (stop.is_set() or self.state.closed)
                     and not failed
                     and settings.get("scan_mode") in PPMS_FIELD_COMMANDING_MODES
+                    and not self._preserve_stopped_scan()
                 ):
                     self._zero_field_after_interrupted_scan(rate, approach, sink)
                 self._stop_transport_source(read_back=True, sink=sink)
@@ -2261,21 +2263,7 @@ class PPMSScanRunner:
             if sink is not None and not self.state.closed:
                 self.post_ui(sink.on_zero_persist_button_reset)
 
-            if self.state.closed:
-                if (
-                    request.mode in PPMS_FIELD_COMMANDING_MODES
-                    and not self.state.scan_field_zero_accepted
-                    and getattr(self.state.ppms_environment_controller, "connected", False)
-                ):
-                    try:
-                        self._zero_field_after_interrupted_scan(
-                            request.rate_oe_s, request.approach_code, sink
-                        )
-                    except Exception as zero_error:
-                        self._log(
-                            sink,
-                            f"PPMS: zeroing the field before close failed: {zero_error}",
-                        )
+            # Closing: no 0 Oe here; the release below sets the field Persistent where the scan last sent it.
 
             ownership = self.state.field_ownership
             macro_keeps_ownership = bool(

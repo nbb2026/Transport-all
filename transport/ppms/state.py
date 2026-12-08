@@ -16,15 +16,8 @@ from transport.ppms.engine.field_lifecycle import (
     finalize_ppms_field_persistent,
 )
 from transport.ppms.engine.planning import (
-    PPMS_FIELD_COMMANDING_MODES,
     PPMS_SR830_KEYS,
     PPMS_SR830_LABELS,
-)
-from transport.ppms.protocol import (
-    PPMS_FIELD_APPROACH_DEFAULT,
-    PPMS_FIELD_END_MODE_PERSISTENT,
-    PPMS_FIELD_SHUTDOWN_FALLBACK_RATE_OE_S,
-    validate_ppms_field_command,
 )
 
 PPMS_DEFAULT_RESOURCES = {
@@ -319,53 +312,9 @@ class PPMSAppState:
         def cleanup(after_worker: bool) -> None:
             errors: list[str] = []
             persistent_confirmed_or_na = True
-            if (
-                scan_was_running
-                and not after_worker
-                and self.active_scan_mode in PPMS_FIELD_COMMANDING_MODES
-                and not self.scan_field_zero_accepted
-                and getattr(self.ppms_environment_controller, "connected", False)
-            ):
-                try:
-                    rate = (
-                        field_rate_fn()
-                        if field_rate_fn is not None
-                        else PPMS_FIELD_SHUTDOWN_FALLBACK_RATE_OE_S
-                    )
-                    _target, rate = validate_ppms_field_command(0.0, rate)
-                    approach = (
-                        field_approach_fn()
-                        if field_approach_fn is not None
-                        else PPMS_FIELD_APPROACH_DEFAULT
-                    )
-                    self.ppms_environment_controller.set_field(
-                        0.0, rate, approach, PPMS_FIELD_END_MODE_PERSISTENT
-                    )
-                    self.field_ownership.mark_zeroing_requested()
-                    self.scan_field_zero_accepted = True
-                    if hasattr(self.ppms_environment_controller, "read_environment"):
-                        result = finalize_ppms_field_persistent(
-                            self.ppms_environment_controller,
-                            intended_target_oe=0.0,
-                            rate_oe_s=rate,
-                            approach_code=approach,
-                            timeout_s=close_persist_timeout_s,
-                            logger=report_warning,
-                            already_commanded=True,
-                        )
-                        if not result.confirmed and result.outcome != "skipped_disconnected":
-                            self.field_ownership.record_release(result)
-                            persistent_confirmed_or_na = False
-                            errors.append(result.message)
-                        elif result.confirmed:
-                            self.field_ownership.record_release(result)
-                except BaseException as error:
-                    self.field_ownership.mark_zero_failed()
-                    persistent_confirmed_or_na = False
-                    errors.append(
-                        f"PPMS: zeroing/persisting the field before close failed: {error}"
-                    )
-            elif getattr(self.ppms_environment_controller, "connected", False):
+            # Closing never takes the field to 0 Oe (user, 2026-12-08: "also when closed the exe, only persistent
+            # current field and not set it to zero."): the branch below confirms Persistent at the present field.
+            if getattr(self.ppms_environment_controller, "connected", False):
                 try:
                     result = finalize_ppms_field_persistent(
                         self.ppms_environment_controller,

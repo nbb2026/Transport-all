@@ -195,9 +195,8 @@ class UnifiedEnvironmentCommandTests(unittest.TestCase):
         close_remote.connected = True
         state.ppms_environment_controller = close_remote
         state.safe_close()
-        close_remote.set_field.assert_called_once_with(
-            0.0, 100.0, PPMS_FIELD_APPROACH_DEFAULT, PPMS_FIELD_END_MODE_PERSISTENT
-        )
+        # Closing never zeroes the field (user, 2026-12-08), even with a Field scan running.
+        self.assertNotIn(0.0, [call.args[0] for call in close_remote.set_field.call_args_list if call.args])
 
     def test_preview_mock_controller_logs_approach_and_rejects_invalid_codes(self):
         logs = []

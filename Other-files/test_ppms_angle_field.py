@@ -186,8 +186,7 @@ class ModeRegistrationTests(unittest.TestCase):
                        PPMSPanelView.on_scan_finished,
                        PPMSScanRunner.nested_scan_worker,
                        PPMSScanRunner.field_scan_worker,
-                       PPMSAppState.safe_close,
-                       plan_ppms_scan_axes):
+                       plan_ppms_scan_axes):   # PPMSAppState.safe_close: no mode rule since 2026-12-08 (close never zeroes)
             with self.subTest(method=method.__name__):
                 if method is PPMSPanelView.on_scan_finished:
                     self.assertIn("outputs_confirmed", inspect.getsource(method))
@@ -602,7 +601,8 @@ class EndingTests(unittest.TestCase):
         self.assertTrue(page.panel.ppms_field_scan_status_var.get().startswith("Failed: PPMS timed out waiting for +100 Oe"))
         self.assertEqual(page.sent_6221()[-3:], ZERO)
 
-    def test_closing_zeroes_the_field_once(self):
+    def test_closing_keeps_the_field_and_never_zeroes_it(self):
+        # User, 2026-12-08: "also when closed the exe, only persistent current field and not set it to zero."
         page = AngleFieldPage(self)
         panel = page.panel
 
@@ -613,7 +613,8 @@ class EndingTests(unittest.TestCase):
         page.rig.stop.on_wait = on_wait
         panel.state.closed = False
         page.start()
-        self.assertEqual(page.field_commands().count((0.0, 0)), 1)
+        self.assertNotIn(0.0, [command[0] for command in page.field_commands()], "no 0 Oe when the program closes")
+        self.assertEqual(page.field_commands()[-1][1], 0, "the last command is Persistent")
         self.assertEqual(page.rig.source.output, 0)
         events = page.events(next(Path(page.folder.name).iterdir()) / "run1.log")
         self.assertEqual(events[-1]["stop_reason"], "the program closing")

@@ -620,6 +620,17 @@ class EveryFieldPointPersistentTests(unittest.TestCase):
         self.assertTrue(panel.state.scan_field_zero_accepted)
         panel.runner._stop_transport_source.assert_called_once()
 
+    def test_closing_during_a_field_sweep_does_not_zero_the_field(self):
+        # User, 2026-12-08: "also when closed the exe, only persistent current field and not set it to zero."
+        def on_wait(panel, remote, _seconds):
+            if remote.calls[-1] == (-200., 1):
+                panel.state.closed = True
+                panel.state.scan_stop_event.set()
+        panel, remote = self.run_scan((100., -200., 300.), on_wait=on_wait)
+        self.assertIsNone(self.error)
+        self.assertEqual(remote.calls, [(100., 1), (-200., 1)], "no 0 Oe; the close's release sets the field Persistent")
+        self.assertFalse(panel.state.scan_field_zero_accepted)
+
     # _persist_field_point is still what Angle+Field's outer fields use (test_ppms_angle_field.py): its own rules here.
     def test_the_persistent_command_is_linear_whatever_the_scans_approach(self):
         # Independent review, 2026-12-07: a new No-overshoot or Oscillate command to the field already held could

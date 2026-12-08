@@ -41,7 +41,8 @@ class PPMSExitKeepsFieldOutsideFieldScans(unittest.TestCase):
             panel.state.active_scan_mode = mode
         return panel
 
-    def test_only_field_scans_zero_the_field_on_exit(self):
+    def test_no_scan_zeroes_the_field_on_exit(self):
+        # User, 2026-12-08: "also when closed the exe, only persistent current field and not set it to zero."
         for mode in ('Temperature', 'Angle', 'Current', 'Angle+Temperature',
                      'Current+Temperature', 'Field', 'Field+Temperature'):
             with self.subTest(mode=mode):
@@ -52,10 +53,7 @@ class PPMSExitKeepsFieldOutsideFieldScans(unittest.TestCase):
                     "field_status": "StablePersistent",
                 }
                 panel.safe_close_ppms()
-                if mode in ('Field', 'Field+Temperature'):
-                    remote.set_field.assert_called_once_with(0.0, 100.0, 1, 0)
-                else:
-                    remote.set_field.assert_not_called()
+                remote.set_field.assert_not_called()   # already Persistent here: nothing to send
                 remote.disconnect.assert_called_once()
                 self.assertTrue(panel.state.scan_stop_event.is_set())
 
@@ -69,10 +67,7 @@ class PPMSExitKeepsFieldOutsideFieldScans(unittest.TestCase):
                     "field_status": "StablePersistent",
                 }
                 panel.safe_close_ppms()
-                if mode == 'Field':
-                    remote.set_field.assert_called_once_with(0.0, 100.0, 1, 0)
-                else:
-                    remote.set_field.assert_not_called()
+                remote.set_field.assert_not_called()
                 remote.disconnect.assert_called_once()
 
 

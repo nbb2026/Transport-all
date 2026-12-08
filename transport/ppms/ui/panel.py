@@ -3731,7 +3731,7 @@ class PPMSPanelView:
             ending=(
                 "every end zeroes the 6221 (read back); the temperature and the angle are kept; "
                 + (
-                    "Stop keeps the field, I off / a field failure / closing set it to 0 Oe"
+                    "Stop and closing keep the field (Persistent), I off / a field failure set it to 0 Oe"
                     if scan_field
                     else "the field is not commanded"
                 )
@@ -4257,7 +4257,7 @@ class PPMSPanelView:
                 f"Held as in an Angle scan: {fixed_temp:g} K (T K)\n"
             )
         if field_commanded:
-            field_end = "the field stays at its setpoint after Stop, and is set to 0 Oe after I off, a field failure or closing the program"
+            field_end = "the field stays at its setpoint (then Persistent) after Stop or closing the program, and is set to 0 Oe after I off or a field failure"
         else:
             field_end = f"the field is not commanded (the CSV's target_field_oe is the field read now, {fixed_field:g} Oe)"
         end_line = f"\n\nAt every end (completed, stopped or failed) the 6221 is switched off and read back as off. The temperature and the angle stay where the scan left them; {field_end}."

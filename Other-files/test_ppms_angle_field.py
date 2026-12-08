@@ -343,8 +343,8 @@ class StartTests(unittest.TestCase):
                       "the first field and back at the next, alternately; 65 moves in all (planned at 1 s each)\n", question)
         self.assertIn("Held as in an Angle scan: 300 K (T K)\n", question)
         self.assertIn("Measurement points: 9\n", question)
-        self.assertIn("the field stays at its setpoint after Stop, and is set to 0 Oe after I off, a field failure "
-                      "or closing the program", question)
+        self.assertIn("the field stays at its setpoint (then Persistent) after Stop or closing the program, and is set to 0 Oe "
+                      "after I off or a field failure", question)
         self.assertIn("At every end (completed, stopped or failed) the 6221 is switched off and read back as off.",
                       question)
         # The run log's settings: the field is commanded, the outer fields listed.

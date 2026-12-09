@@ -108,7 +108,9 @@ SOURCE_REPLACE = (
     # The number of readings it expects, in place of frequencies x currents.
     ("        self.stfmr_fmr_save_button.configure(state='normal' if self.stfmr_fmr_rows else 'disabled')\n        total = len(self.stfmr_fmr_frequencies) * len(self.stfmr_fmr_currents)\n",
      "        self.stfmr_fmr_save_button.configure(state='normal' if self.stfmr_fmr_rows else 'disabled')\n        total = self.__dict__.get('stfmr_fmr_planned_points') or len(self.stfmr_fmr_frequencies) * len(self.stfmr_fmr_currents)\n"),
-    # The PNA left sweeping by itself, read without a trigger, and put on hold again.
+    # The PNA left sweeping by itself, read without a trigger, and put on hold again.  A reading is one query since
+    # 2026-12-09 ("make it suitable for fast FMR"): Re, Im (CALC1:DATA? SDATA), and the dB value worked out from them,
+    # 20 log10 |S|, which is what CALC1:DATA? FDATA answers for the same point of a log-magnitude trace.
     ('    def trigger_and_read(self, selected) -> dict[str, float]:\n',
      '    def start_continuous(self, selected) -> dict[str, float]:\n'
      '        selected = self.normalize_selected(selected)\n'
@@ -132,12 +134,11 @@ SOURCE_REPLACE = (
      '            values = {}\n'
      '            for parameter in selected:\n'
      '                self._write(f"CALC1:PAR:SEL \'{self.measurements[parameter]}\'")\n'
-     '                level = self._first_float(self._query("CALC1:DATA? FDATA"))\n'
      '                reply = self._query("CALC1:DATA? SDATA")\n'
      '                parts = [float(part) for part in self._NUMBER_RE.findall(reply)]\n'
      '                if len(parts) != 2 or not all(math.isfinite(part) for part in parts):\n'
      '                    raise RuntimeError(f"PNA complex data cannot be parsed: {reply!r}")\n'
-     '                values[parameter] = (level, parts[0], parts[1])\n'
+     '                values[parameter] = (20.0 * math.log10(max(math.hypot(parts[0], parts[1]), 1e-300)), parts[0], parts[1])\n'
      '            return values\n'
      '    def hold(self) -> None:\n'
      '        with self.lock:\n'
@@ -190,6 +191,187 @@ SOURCE_REPLACE = (
      '    def _show_stfmr_lockin_kepco_state(self) -> None:\n        self._show_stfmr_magnet_temperature(lockin=True)\n        if not hasattr(self, "stfmr_lockin_kepco_mode_var"):\n            return\n'),
     ("    def _stfmr_show_magnet_choice(self) -> None:\n", "    def _stfmr_show_magnet_choice(self) -> None:\n        self._show_stfmr_magnet_temperature()\n"),
     ("    def _stfmr_lockin_show_magnet_choice(self) -> None:\n", "    def _stfmr_lockin_show_magnet_choice(self) -> None:\n        self._show_stfmr_magnet_temperature(lockin=True)\n"),
+    # ---- The STFMR page's continuous field sweep (user, 2026-12-09: "check the FMR raw script. make it suitable for
+    # fast FMR and STFMR measurement. you can search online to write the code and some settings for instruments").
+    # The pairs below put its pieces where the main program's text has none; its own methods are in the class further
+    # down, with what it does and why.
+    # Its numbers and its reading loop (the definitions are below, in this file).
+    ('STFMR_LOCKIN_MFLI_TIME_CONSTANT_S = 1.0\n',
+     'STFMR_LOCKIN_MFLI_TIME_CONSTANT_S = 1.0\n'
+     'STFMR_LOCKIN_CONTINUOUS_SETTLE_TAUS = STFMR_LOCKIN_CONTINUOUS_LAG_TAUS = STFMR_LOCKIN_CONTINUOUS_OVERHEAD_S = STFMR_LOCKIN_CONTINUOUS_RANGE_CHANGES = 0\n'
+     'STFMR_LOCKIN_CONTINUOUS_POINT_S = GAUSS475_FAST_DC_RESOLUTION = GAUSS475_UNIT_CHECK_S = 0\n'
+     'def stfmr_read_every():\n'
+     '    pass\n'
+     'def stfmr_current_at():\n'
+     '    pass\n'),
+    # Its box, "Sweep A/s (0 = stepped)", starts at 0: the page measures as before until a rate is typed.  It is in
+    # the row of the Start button, not in the parameter table: the table's five pairs a row are as wide as the 1101 px
+    # window the program opens with allows (Other-files/test_stfmr_field_output.py).
+    ('        self.stfmr_lockin_loop_var = tk.StringVar(value="1")\n',
+     '        self.stfmr_lockin_loop_var = tk.StringVar(value="1")\n'
+     '        self.stfmr_lockin_sweep_rate_var = tk.StringVar(value="0")\n'),
+    ('        self.stfmr_lockin_save_button.pack(side="left", padx=4)\n',
+     '        self.stfmr_lockin_save_button.pack(side="left", padx=4)\n'
+     '        ttk.Label(button_row, text="Sweep A/s (0 = stepped):").pack(side="left", padx=(14, 2))\n'
+     '        sweep_rate_entry = ttk.Entry(button_row, textvariable=self.stfmr_lockin_sweep_rate_var, width=7)\n'
+     '        sweep_rate_entry.pack(side="left")\n'
+     '        self.stfmr_lockin_parameter_inputs.append((sweep_rate_entry, "normal"))\n'),
+    # Start: the sweep's plan is worked out with the other inputs (None = the stepped scan); it gives the numbers of
+    # the start window, the question in the log, the settings of the run log and the state the scan runs on.
+    ('            angles_deg = angle_plan["angles"]\n',
+     '            angles_deg = angle_plan["angles"]\n'
+     '            continuous = self._stfmr_lockin_continuous_plan(points, frequencies_ghz, powers_dbm, modulation_frequencies_hz, angles_deg, meter, settle_s, sr830_time_constant_code, mfli_timeconstant_s)\n'),
+    ('            estimate += ramp_s\n            name = self._stfmr_lockin_supply_label()\n',
+     '            estimate += ramp_s\n            name = self._stfmr_lockin_supply_label()\n'
+     '            if continuous:\n'
+     '                total_points, estimated_saved, estimate, ramp_s = continuous["planned"], continuous["rows"], continuous["estimate_s"] + move_s, continuous["ramp_s"]\n'),
+    ('            fixed_current = self.stfmr_lockin_points_per_loop == 1\n            if not self._ask_scan_start("STFMR scan", f"Microwave: {frequencies_ghz[0]:g} → {frequencies_ghz[-1]:g} GHz, "\n',
+     '            fixed_current = self.stfmr_lockin_points_per_loop == 1\n            if not self._ask_scan_start("STFMR scan", self._stfmr_lockin_continuous_question(continuous, f"Microwave: {frequencies_ghz[0]:g} → {frequencies_ghz[-1]:g} GHz, {len(frequencies_ghz)} frequencies\\n{modulation_text}\\n{power_text}\\n{angle_line}\\n", estimate, move_s if angle_plan["used"] else None, name) if continuous else f"Microwave: {frequencies_ghz[0]:g} → {frequencies_ghz[-1]:g} GHz, "\n'),
+    ('            def make(parent, name):\n                return STFMRScanRecorder(parent, dict(settings, file_name=name), name=name)\n',
+     '            self._stfmr_lockin_continuous_settings(settings, continuous)\n'
+     '            def make(parent, name):\n                return STFMRScanRecorder(parent, dict(settings, file_name=name), name=name)\n'),
+    ('            self.stfmr_lockin_selected_meter = meter\n',
+     '            self.stfmr_lockin_selected_meter = meter\n'
+     '            self.stfmr_lockin_continuous = self._stfmr_lockin_continuous_state(continuous)\n'),
+    # Step A is not used by a sweep: the stepped scan's refusal of too few current points is for the stepped scan.
+    ('        if not self._stfmr_saved_points_per_frequency(len(forward), loops):\n',
+     '        if not self._stfmr_lockin_sweep_rate() and not self._stfmr_saved_points_per_frequency(len(forward), loops):\n'),
+    # The start window shows the expected time and a warning: the sweep's is the lock-in's lag, when it is large.
+    ('if angle_plan["used"] else f"Start now and enable the {name} and SMB100A outputs?"), f\'at least {self._format_scan_duration(estimate)}\', parent=self.root):\n',
+     'if angle_plan["used"] else f"Start now and enable the {name} and SMB100A outputs?"), f\'at least {self._format_scan_duration(estimate)}\', self._stfmr_lockin_continuous_warning(continuous), parent=self.root):\n'),
+    # A frequency: after the stepped scan's own set-up (zero, SMB100A, lock-in, ramp to Start A, the first reading
+    # thrown away), the sweep's job in place of the point-by-point reading.
+    ('            self.stfmr_lockin_after_id = self.root.after(1, self._read_next_stfmr_lockin_point)\n        future.add_done_callback(lambda _future: self.post_ui(primed))\n',
+     '            self.stfmr_lockin_after_id = self.root.after(1, self._stfmr_lockin_continuous_pass if self.__dict__.get("stfmr_lockin_continuous") else self._read_next_stfmr_lockin_point)\n        future.add_done_callback(lambda _future: self.post_ui(primed))\n'),
+    # The end of a scan stops the window's timer that takes the sweep's readings.
+    ('        self.stfmr_lockin_ending = True\n        self.stfmr_lockin_acquisition = None\n',
+     '        self.stfmr_lockin_ending = True\n        self.stfmr_lockin_acquisition = None\n'
+     '        self._stfmr_lockin_continuous_timer(cancel=True)\n'),
+    # What comes after a frequency (the next frequency, power, modulation frequency or angle, or the end) is one
+    # method, _stfmr_lockin_next_pass below, for the stepped scan and the sweep: the main program's lines, moved.
+    (r'''            if frequency_index + 1 >= len(self.stfmr_lockin_frequencies_ghz):
+                if power_index + 1 < len(powers):
+                    finished_dbm = self.stfmr_lockin_power_dbm
+                    self.stfmr_lockin_power_index = power_index + 1
+                    self.stfmr_lockin_frequency_index = 0
+                    self.stfmr_lockin_index = 0
+                    self.stfmr_lockin_power_dbm = powers[self.stfmr_lockin_power_index]
+                    self.stfmr_lockin_status_var.set(f'{finished_dbm:g} dBm done; zeroing; RF on, to {self.stfmr_lockin_power_dbm:g} dBm at {self.stfmr_lockin_frequencies_ghz[0]:g} GHz')
+                    self._configure_stfmr_lockin_frequency(initial=False, power_change=True)
+                    return
+                modulations = self.stfmr_lockin_modulation_frequencies_hz
+                if self.stfmr_lockin_modulation_index + 1 >= len(modulations):
+                    if angle_index + 1 >= len(angles):
+                        self._finish_stfmr_lockin_scan()
+                        return
+                    finished_deg = angles[angle_index]
+                    finished_hz = self.stfmr_lockin_expected_hz
+                    self.stfmr_lockin_angle_index = angle_index + 1
+                    self.stfmr_lockin_modulation_index = 0
+                    self.stfmr_lockin_frequency_index = 0
+                    self.stfmr_lockin_index = 0
+                    self.stfmr_lockin_expected_hz = modulations[0]
+                    self.stfmr_lockin_power_index = 0
+                    self.stfmr_lockin_power_dbm = powers[0]
+                    self.stfmr_lockin_status_var.set(f'{finished_deg:g}° done; zeroing; stage to {angles[self.stfmr_lockin_angle_index]:g}° at {self.stfmr_lockin_frequencies_ghz[0]:g} GHz')
+                    self._configure_stfmr_lockin_frequency(initial=False, angle_change=True, modulation_change=len(modulations) > 1, power_change=len(powers) > 1, previous_modulation_hz=finished_hz)
+                    return
+                finished_hz = self.stfmr_lockin_expected_hz
+                self.stfmr_lockin_modulation_index += 1
+                self.stfmr_lockin_frequency_index = 0
+                self.stfmr_lockin_index = 0
+                self.stfmr_lockin_expected_hz = modulations[self.stfmr_lockin_modulation_index]
+                self.stfmr_lockin_power_index = 0
+                self.stfmr_lockin_power_dbm = powers[0]
+                self.stfmr_lockin_status_var.set(f'Mod. {finished_hz:g} Hz done; zeroing; LFO to {self.stfmr_lockin_expected_hz:g} Hz at {self.stfmr_lockin_frequencies_ghz[0]:g} GHz')
+                self._configure_stfmr_lockin_frequency(initial=False, modulation_change=True, power_change=len(powers) > 1)
+                return
+            self.stfmr_lockin_frequency_index += 1
+            self.stfmr_lockin_index = 0
+            next_frequency = self.stfmr_lockin_frequencies_ghz[self.stfmr_lockin_frequency_index]
+            self.stfmr_lockin_status_var.set(
+                f"{self._stfmr_lockin_pass_label(frequency_ghz)} done; zeroing; to "
+                f"{next_frequency:g} GHz"
+                if self._stfmr_lockin_several_powers() or self._stfmr_lockin_several_angles() else
+                f"{self._stfmr_lockin_pass_label(frequency_ghz)} done; zeroing and switching to "
+                f"{next_frequency:g} GHz"
+            )
+            self._configure_stfmr_lockin_frequency(initial=False)
+            return
+''',
+     '            self._stfmr_lockin_next_pass()\n            return\n'),
+    # The 475 for a sweep: its filter set to 4 3/4 digits (10 Hz; at 5 3/4 digits it is 1 Hz and the reading runs
+    # behind a moving field), the field alone asked for at each reading, and its settings put back.
+    ('    def read_field(self) -> dict[str, object]:\n        with self.lock:\n            if self.instrument is None:\n                raise RuntimeError("Lake Shore 475 is not connected")\n',
+     '    def read_mode(self) -> tuple[int, ...]:\n'
+     '        with self.lock:\n'
+     '            if self.instrument is None:\n'
+     '                raise RuntimeError("Lake Shore 475 is not connected")\n'
+     '            reply = str(self.instrument.query("RDGMODE?")).strip()\n'
+     '            try:\n'
+     '                values = tuple(int(float(part)) for part in reply.split(","))\n'
+     '            except ValueError:\n'
+     '                values = ()\n'
+     '            if len(values) != 5:\n'
+     '                raise RuntimeError(f"Lake Shore 475 RDGMODE? answered {reply!r}, not its five settings")\n'
+     '            return values\n'
+     '    def _write_mode(self, mode) -> None:\n'
+     '        mode = tuple(int(value) for value in mode)\n'
+     '        self.instrument.write("RDGMODE " + ",".join(str(value) for value in mode))\n'
+     '        now = self.read_mode()\n'
+     '        if now != mode:\n'
+     '            raise RuntimeError(f"Lake Shore 475 RDGMODE? read back {now} after RDGMODE {mode}")\n'
+     '    def begin_fast_reading(self) -> str:\n'
+     '        with self.lock:\n'
+     '            mode = self.read_mode()\n'
+     '            self.fast_unit = None\n'
+     '            if mode[0] != 1:\n'
+     '                return f"RDGMODE {\',\'.join(map(str, mode))}: not in DC mode, left as it is"\n'
+     '            if mode[1] <= GAUSS475_FAST_DC_RESOLUTION:\n'
+     '                return ""\n'
+     '            self._write_mode((mode[0], GAUSS475_FAST_DC_RESOLUTION, *mode[2:]))\n'
+     '            if self.__dict__.get("fast_restore_mode") is None:\n'
+     '                self.fast_restore_mode = mode\n'
+     '            return f"RDGMODE {\',\'.join(map(str, mode))}: DC resolution set to {GAUSS475_FAST_DC_RESOLUTION} (4 3/4 digits, 10 Hz) for the sweep"\n'
+     '    def end_fast_reading(self) -> None:\n'
+     '        with self.lock:\n'
+     '            mode = self.__dict__.get("fast_restore_mode")\n'
+     '            self.fast_unit = None\n'
+     '            if mode is not None and self.instrument is not None:\n'
+     '                self._write_mode(mode)\n'
+     '            self.fast_restore_mode = None\n'
+     '    def read_field_fast(self, check_unit: bool = False) -> dict[str, object]:\n'
+     '        with self.lock:\n'
+     '            if self.instrument is None:\n'
+     '                raise RuntimeError("Lake Shore 475 is not connected")\n'
+     '            known, now = self.__dict__.get("fast_unit"), time.monotonic()\n'
+     '            if known is None or check_unit or now >= known[1]:\n'
+     '                unit_code = int(float(self.instrument.query("UNIT?")))\n'
+     '                if known is not None and unit_code != known[0]:\n'
+     '                    self.fast_unit = None\n'
+     '                    raise RuntimeError(f"The Lake Shore 475\'s unit changed during the sweep (UNIT? {known[0]} -> {unit_code}): the readings of the last {GAUSS475_UNIT_CHECK_S:g} s may be in either unit")\n'
+     '                known = self.fast_unit = (unit_code, now + GAUSS475_UNIT_CHECK_S)\n'
+     '            if str(self.resource_name).upper().startswith("GPIB"):\n'
+     '                self.instrument.write("RDGFIELD?")\n'
+     '                value = float(self.instrument.read())\n'
+     '            else:\n'
+     '                value = float(self.instrument.query("RDGFIELD?"))\n'
+     '            if not math.isfinite(value):\n'
+     '                raise RuntimeError("Lake Shore 475 readback contains non-finite values")\n'
+     '            return {"field": value, "unit_code": known[0], "unit": self.UNIT_LABELS.get(known[0], f"UNIT {known[0]}")}\n'
+     '    def disconnect(self) -> None:\n'
+     '        with self.lock:\n'
+     '            try:\n'
+     '                self.end_fast_reading()\n'
+     '            except BaseException as error:\n'
+     '                self.logger(f"{self.owner_scope} {self.label}: its reading mode was not set back before the disconnect: {error}")\n'
+     '            super().disconnect()\n'
+     '    def read_field(self) -> dict[str, object]:\n        with self.lock:\n            if self.instrument is None:\n                raise RuntimeError("Lake Shore 475 is not connected")\n'),
+    # A sweep has a thousand readings and more a frequency: its plots keep the lines and leave the markers out.
+    ('            markers=True,\n            marker_radius=1.5,\n            show_legend=True,\n            series_labels=labels,\n            series_colors=colors,\n        )\n        self._label_field_at_zero_current(canvas, series)\n',
+     '            markers=not self.__dict__.get("stfmr_lockin_continuous") or max(map(len, series.values()), default=0) <= STFMR_FMR_PLOT_MARKER_POINTS,\n            marker_radius=1.5,\n            show_legend=True,\n            series_labels=labels,\n            series_colors=colors,\n        )\n        self._label_field_at_zero_current(canvas, series)\n'),
+    ('            markers=True,\n            marker_radius=1.5,\n            auto_voltage_unit=auto_voltage_unit,\n',
+     '            markers=not self.__dict__.get("stfmr_lockin_continuous") or max(map(len, series.values()), default=0) <= STFMR_FMR_PLOT_MARKER_POINTS,\n            marker_radius=1.5,\n            auto_voltage_unit=auto_voltage_unit,\n'),
 )
 REPLACE = {
     "'NH.ProfChen.MagnetoElectroOpticalMicrowaveTransport'": "'NH.ProfChen.TransportFMR'",
@@ -211,8 +393,14 @@ REPLACE = {
 # Sweep A/s) are the controller's ramp_to, on the page's one worker as before, with its stop, compliance, error and
 # time-out checks.  The readings are taken on a second thread that talks to the PNA and the gaussmeter only.
 STFMR_FMR_DEFAULT_SWEEP_RATE_A_S = 0.2      # the LabVIEW files' "Ramp Rate_A/s"
-STFMR_FMR_CONTINUOUS_WAIT_S = 0.05          # the LabVIEW loop's wait after each pass
-STFMR_FMR_CONTINUOUS_POINT_S = 0.085        # one pass in the trace: what the expected number of readings is counted with
+# The LabVIEW loop waits 50 ms after each pass and a pass is 85 ms there.  Since 2026-12-09 ("make it suitable for fast
+# FMR") a pass here is one PNA query (Re, Im; the dB value worked out from them) and one 475 query with no wait before
+# its answer, about 15 ms on the trace's timing (PNA 6 ms, 475 6 ms), and the wait is 20 ms: about 25 readings a
+# second, a point about every 1 G at 0.2 A/s, which is the step of the 475's answers on its kG range in the trace.
+# Until then a pass took about 135 ms here (the VISA layer's 50 ms before each of the 475's two answers), then the
+# 50 ms wait: 5 readings a second, not the trace's 12.
+STFMR_FMR_CONTINUOUS_WAIT_S = 0.02          # waited after each pass
+STFMR_FMR_CONTINUOUS_POINT_S = 0.04         # one pass and its wait: what the expected number of readings is counted with
 STFMR_FMR_CONTINUOUS_OVERHEAD_S = 3.0       # counted for each frequency: the PNA set-up and the ends of the two ramps
 STFMR_FMR_CONTINUOUS_DRAIN_MS = 300         # how often the window takes the new readings: CSV rows, plot, status
 STFMR_FMR_CONTINUOUS_DRAIN_BUDGET_S = 0.1   # ... and for how long at most, so that Stop is answered when the disk is slow
@@ -275,6 +463,76 @@ def lakeshore_temperature_show(variable, widget, controller, chosen: bool) -> st
         except Exception:
             pass
     return level
+
+
+# ---- The STFMR page's continuous field sweep (user, 2026-12-09: "check the FMR raw script. make it suitable for fast
+# FMR and STFMR measurement. you can search online to write the code and some settings for instruments") -------------
+# The stepped STFMR scan sets a current, waits Settle s (at least one lock-in time constant) and averages Acquire s at
+# every point: seconds a point.  With the LS643 or LS648 chosen and a rate above 0 in "Sweep A/s (0 = stepped)" beside
+# the Start button, each frequency is instead measured as the FMR page's sweep is: the supply ramps by itself from
+# Start A to Stop A at Sweep A/s (Loop ramps for each frequency, alternating direction), and a second thread reads the
+# 475 and then the lock-in about every 0.1 s.  0 in the box, or the KEPCO 4886 chosen (it has no ramp of its own),
+# keeps the stepped scan exactly as it was.
+#
+# Nothing new is sent to the magnet supply, the SMB100A or the lock-ins: the ramps are the controller's ramp_to (stop,
+# compliance, error and time-out checks as before), the frequency's set-up, the zero between frequencies and the end
+# of the scan are the stepped scan's own code, and the lock-in is read with the commands the stepped scan reads it
+# with.  One instrument setting is new, on the 475 (below).
+#
+# What a sweep cannot do, and what is done about it:
+#  - a lock-in's output follows a moving signal late: a 12 dB/oct filter (the SR830 is set to it; the MFLI's is the
+#    page's own choice) by 2 time constants.  The run log has the lag (lockin_lag_s, lockin_lag_a) and the start window
+#    warns when it is more than 1 % of a sweep.  With 30 ms time constants and 0.05 A/s it is 0.06 s = 0.003 A;
+#  - before each ramp the lock-in settles for 7 time constants (99 % at 12 dB/oct: the wait-time table of the SR830 manual, "Noise sources"), or Settle s
+#    when that is longer;
+#  - a range change takes time: the reading that asked for it and those of the next 5 (SR830) or 10 (MFLI) time
+#    constants are not saved, and the action is written on the first row saved after it.  The MFLI's range is found by
+#    its own autorange once, at Start A of the first frequency, and after that only raised (overload, or 85 % of the
+#    range); the SR830's is only raised, as in the stepped scan's averaging;
+#  - the supply's current is the worker's to read, about every 0.5 s while it watches the ramp, not the reading
+#    thread's.  A row's current_a is on the line between the two of those readings around the row's own time (a row
+#    is handed on once the later one is there), and its magnet_measured_current_a is the last of them as it was.
+STFMR_LOCKIN_CONTINUOUS_SETTLE_TAUS = 7.0     # waited before each ramp, in lock-in time constants
+STFMR_LOCKIN_CONTINUOUS_LAG_TAUS = 2.0        # a 12 dB/oct filter follows a ramp this many time constants late
+STFMR_LOCKIN_CONTINUOUS_OVERHEAD_S = 3.0      # counted for each ramp: its end, and the supply's checks around it
+STFMR_LOCKIN_CONTINUOUS_RANGE_CHANGES = 3     # MFLI range changes allowed in one frequency's ramps
+# One reading (the 475, then the lock-in), as the expected number of rows is counted with.  The SR830's is two queries
+# with the 50 ms the VISA layer waits before each answer; the readings are started 0.1 s apart when they are shorter.
+STFMR_LOCKIN_CONTINUOUS_POINT_S = {"MFLI": 0.1, "SR830": 0.15, "MFLI + SR830": 0.2}
+# The 475 during a sweep (Lake Shore 475 manual, RDGMODE and section 4.6.1): at 5 3/4 digits its DC filter is 1 Hz and
+# it gives 10 new readings a second, so the field read runs behind a moving field; at 4 3/4 digits it is 10 Hz and 30
+# readings a second.  A sweep finds it in DC mode at 5 3/4 digits -> sets 4 3/4 (RDGMODE, the other four fields as
+# they were, read back), and puts the setting back at the end of each frequency (and at a disconnect).  Found at 4 3/4
+# or 3 3/4 digits, or not in DC mode, nothing is sent.  The field alone is asked for at each reading (RDGFIELD?, with
+# no wait before the answer on GPIB: the lab's LabVIEW program reads it so and is answered in 6 ms, NI I/O Trace of
+# 2026-12-01); the unit (UNIT?) is asked once a second and at the end of each ramp, and a change ends the scan.
+GAUSS475_FAST_DC_RESOLUTION = 2
+GAUSS475_UNIT_CHECK_S = 1.0
+
+
+def stfmr_read_every(read, done, interval_s) -> int:
+    """read() every interval_s, start to start (at once when one took longer), until the ramp has ended, then once more."""
+    count = 0
+    while True:
+        last, began = done.is_set(), time.monotonic()
+        read()
+        count += 1
+        if last:
+            return count
+        done.wait(max(0.0, interval_s - (time.monotonic() - began)))
+
+
+def stfmr_current_at(polls, when: float) -> float:
+    """The supply's current at ``when``: on the line between the two of its readings ((time, A), in time order) around it;
+    before the first reading that reading, after the last one the last."""
+    before = polls[0]
+    for after in polls:
+        if after[0] >= when:
+            if after[0] <= before[0]:
+                return after[1]
+            return before[1] + (after[1] - before[1]) * (when - before[0]) / (after[0] - before[0])
+        before = after
+    return before[1]
 
 
 MAIN_WINDOW_TITLE = "Transport_FMR_NH"
@@ -451,6 +709,7 @@ class CombinedControlApp:
         settings = self._stfmr_fmr_settings(
             "fmr", selected, frequencies, power_dbm, limit, sweep="continuous", current_start_a=start_a, current_stop_a=end_a,
             sweep_rate_a_s=sweep_rate, travel_rate_a_s=travel_rate, read_wait_s=STFMR_FMR_CONTINUOUS_WAIT_S,
+            gauss475_dc_resolution_in_sweep=GAUSS475_FAST_DC_RESOLUTION, level_db="20 log10 |S| of the Re, Im read (CALC1:DATA? SDATA)",
             total_points=planned, estimated_s=estimated, magnet_supply=self._stfmr_magnet_settings(supply, travel_s + count * sweep_s),
         )
         if self._begin_stfmr_fmr_run("fmr", settings) is None:
@@ -515,9 +774,7 @@ class CombinedControlApp:
         def say(text: str) -> None:
             self.post_ui(lambda: self.stfmr_fmr_status_var.set(text) if self.stfmr_fmr_running else None)
         powers = dict(vna.configure_cw(frequency_hz, selected, self.stfmr_fmr_power_dbm))
-        say(f"{label}: ramping the {name} to the start, {start_a:+g} A")
         travel = self._stfmr_supply(stop_event)
-        travel.step(start_a)
         sweep = self._stfmr_supply(stop_event)
         sweep.rate_a_s = state["rate_a_s"]
         lakeshore = sweep.lakeshore_controller
@@ -525,18 +782,25 @@ class CombinedControlApp:
 
         def one():
             values = vna.read_continuous(selected)
-            field = gauss.read_field()
+            field = gauss.read_field_fast()
             return time.monotonic(), frequency_hz, powers, getattr(lakeshore, "current_a", math.nan), field, values
 
         def reading() -> None:
             try:
                 stfmr_fmr_read_while_ramping(one, done, state["pending"].put, STFMR_FMR_CONTINUOUS_WAIT_S)
+                gauss.read_field_fast(check_unit=True)
             except BaseException as error:
                 failed.append(error)
                 if not left:
                     lakeshore.request_stop()
         reader = threading.Thread(target=reading, name="stfmr-fmr-continuous", daemon=True)
         try:
+            # The 475 for the sweep (above GAUSS475_FAST_DC_RESOLUTION), set before the ramp to the start so that its filter has settled.
+            note = gauss.begin_fast_reading()
+            if note:
+                self.thread_log(f"FMR continuous sweep, {label}: Lake Shore 475 {note}")
+            say(f"{label}: ramping the {name} to the start, {start_a:+g} A")
+            travel.step(start_a)
             pna = vna.start_continuous(selected)
             if pna["sweep_time_s"] > STFMR_FMR_CONTINUOUS_POINT_S:
                 self.thread_log(f"FMR continuous sweep, {label}: one PNA sweep takes {pna['sweep_time_s']:g} s (IF bandwidth {pna['if_bandwidth_hz']:g} Hz), longer than "
@@ -563,6 +827,10 @@ class CombinedControlApp:
                 vna.hold()
             except BaseException as error:
                 self.thread_log(f"FMR continuous sweep: the PNA was not put on hold: {error}")
+            try:
+                gauss.end_fast_reading()
+            except BaseException as error:
+                self.thread_log(f"FMR continuous sweep: the Lake Shore 475's reading mode was NOT set back ({error}): check its resolution on the front panel")
         if left:
             raise RuntimeError(f"the PNA / 475 readings did not end within {STFMR_FMR_CONTINUOUS_JOIN_S:g} s of the ramp's end")
         if failed:
@@ -660,6 +928,472 @@ class CombinedControlApp:
             return
         self.stfmr_fmr_frequency_index += 1
         self._stfmr_fmr_continuous_next()
+
+    # ---- The STFMR page's continuous field sweep (what it is and why: above STFMR_LOCKIN_CONTINUOUS_SETTLE_TAUS) ----
+    def _stfmr_lockin_sweep_rate(self) -> float:
+        """Sweep A/s; 0 = the stepped scan (also with the 4886 chosen, and on a page that has no such box)."""
+        variable = self.__dict__.get("stfmr_lockin_sweep_rate_var")
+        if variable is None or not self._stfmr_lockin_lakeshore_chosen():
+            return 0.0
+        text = str(variable.get()).strip()
+        try:
+            rate = float(text or "0")
+        except ValueError:
+            raise ValueError(f'Sweep A/s: "{text}" is not a number (0 = the stepped scan)') from None
+        if rate == 0.0:
+            return 0.0
+        try:
+            return self.stfmr_lockin_controllers["lakeshore"].check_rate(rate)
+        except ValueError as error:
+            raise ValueError(f"Sweep A/s (0 = the stepped scan): {error}") from None
+
+    def _stfmr_lockin_continuous_plan(self, points, frequencies_ghz, powers_dbm, modulation_frequencies_hz, angles_deg, meter, settle_s,
+                                      sr830_time_constant_code, mfli_timeconstant_s):
+        """The sweep's numbers from the page's boxes, or None for the stepped scan."""
+        rate = self._stfmr_lockin_sweep_rate()
+        if rate <= 0.0:
+            return None
+        per_loop = max(int(self.stfmr_lockin_points_per_loop), 1)
+        start_a, end_a, loops = float(points[0]), float(points[per_loop - 1]), max(len(points) // per_loop, 1)
+        if start_a == end_a:
+            raise ValueError("Sweep A/s is above 0, and Start A and Stop A are the same: there is no field sweep to make (Sweep A/s 0 = the stepped scan)")
+        taus = ([SR830_TIME_CONSTANTS_S[int(sr830_time_constant_code)]] if meter in ("SR830", "MFLI + SR830") else []) \
+            + ([float(mfli_timeconstant_s)] if meter in ("MFLI", "MFLI + SR830") else [])
+        tau = max(taus)
+        start_settle_s = max(float(settle_s), STFMR_LOCKIN_CONTINUOUS_SETTLE_TAUS * tau)
+        passes = max(len(angles_deg), 1) * len(modulation_frequencies_hz) * len(powers_dbm) * len(frequencies_ghz)
+        sweep_s, point_s = abs(end_a - start_a) / rate, STFMR_LOCKIN_CONTINUOUS_POINT_S[meter]
+        planned = passes * loops * max(1, int(round(sweep_s / point_s)))
+        if planned > STFMR_FMR_CONTINUOUS_MAX_POINTS:
+            raise ValueError(f"At {rate:g} A/s the {passes * loops} ramps take {passes * loops * sweep_s:.0f} s and about {planned} readings, more than "
+                             f"{STFMR_FMR_CONTINUOUS_MAX_POINTS}: raise Sweep A/s, narrow Start A to Stop A or measure fewer frequencies")
+        travel_rate = self._stfmr_lockin_supply().rate_a_s
+        last_a = end_a if loops % 2 else start_a
+        travel_s = passes * (lakeshore_scan_ramp_seconds([0.0, start_a], travel_rate) + lakeshore_scan_ramp_seconds([last_a, 0.0], travel_rate))
+        sweeps_s = passes * loops * sweep_s
+        return dict(meter=meter, rate_a_s=rate, travel_rate_a_s=travel_rate, start_a=start_a, end_a=end_a, loops=loops, passes=passes, tau_s=tau,
+                    start_settle_s=start_settle_s, lag_s=STFMR_LOCKIN_CONTINUOUS_LAG_TAUS * tau, sweep_s=sweep_s, point_s=point_s, planned=planned,
+                    rows=planned * (2 if meter == "MFLI + SR830" else 1), ramp_s=travel_s + sweeps_s,
+                    estimate_s=sweeps_s + travel_s + passes * loops * (start_settle_s + STFMR_LOCKIN_CONTINUOUS_OVERHEAD_S))
+
+    def _stfmr_lockin_continuous_question(self, plan, head, estimate, move_s, name) -> str:
+        return (head + f"Current: {plan['start_a']:g} → {plan['end_a']:g} A in one continuous ramp at {plan['rate_a_s']:g} A/s ({plan['sweep_s']:.0f} s), "
+                + (f"{plan['loops']} ramps for each frequency, alternating direction" if plan["loops"] > 1 else "one ramp for each frequency")
+                + f"; the {name} goes to {plan['start_a']:g} A, and to 0 A after each frequency, at {plan['travel_rate_a_s']:g} A/s\n"
+                + f"During a ramp the 475 and the {plan['meter']} are read about every {plan['point_s']:g} s (about {plan['rows']} rows saved); Step A and "
+                + f"Acquire s are not used\nBefore each ramp the lock-in settles {plan['start_settle_s']:g} s (Settle s, or "
+                + f"{STFMR_LOCKIN_CONTINUOUS_SETTLE_TAUS:g} × TC); its output follows the field about {plan['lag_s']:g} s late "
+                + f"({plan['lag_s'] * plan['rate_a_s']:.3g} A)\nEstimated at least {estimate:.1f} s"
+                + (f" (with {move_s:.0f} s of stage moves at {NEWMARK_SPEED_DEG_S:g}°/s)" if move_s is not None else "")
+                + f".\nAt the end (completed, stopped or failed) the {name} is zeroed and the SMB100A RF switched off. The run folder and file name are "
+                + "asked next.\n" + (f"Start now, turn the stage and enable the {name} and SMB100A outputs?" if move_s is not None
+                                     else f"Start now and enable the {name} and SMB100A outputs?"))
+
+    @staticmethod
+    def _stfmr_lockin_continuous_warning(plan) -> str:
+        """For the start window: the lock-in's lag, when it is more than 1 % of one ramp."""
+        if not plan or plan["lag_s"] < 0.01 * plan["sweep_s"]:
+            return ""
+        return (f"Lock-in TC {plan['tau_s']:g} s with Sweep {plan['rate_a_s']:g} A/s: the signal follows the field about {plan['lag_s']:g} s late, "
+                f"{plan['lag_s'] * plan['rate_a_s']:.3g} A = {100.0 * plan['lag_s'] / plan['sweep_s']:.1f} % of the sweep, so lines are shifted and "
+                "widened. A shorter TC or a lower Sweep A/s avoids it.")
+
+    @staticmethod
+    def _stfmr_lockin_continuous_settings(settings, plan) -> None:
+        """The run log's settings of a sweep (the keys of the stepped scan that mean something else here are set to what they are here)."""
+        if not plan:
+            return
+        settings.update(
+            sweep="continuous", sweep_rate_a_s=plan["rate_a_s"], travel_rate_a_s=plan["travel_rate_a_s"], loops_alternate_direction=True,
+            current_step_a=None, points_per_loop=None, acquire_s=0.0, effective_settle_s=plan["start_settle_s"], start_settle_s=plan["start_settle_s"],
+            discard_first_points_per_frequency=0, expected_saved_points=plan["rows"], read_interval_s=STFMR_LOCKIN_SAMPLE_INTERVAL_S,
+            lockin_lag_s=plan["lag_s"], lockin_lag_a=plan["lag_s"] * plan["rate_a_s"], gauss475_dc_resolution_in_sweep=GAUSS475_FAST_DC_RESOLUTION,
+            current_a_column="on the line between the supply's two current readings (RDGI?, about every 0.5 s during a ramp) around the row's time; "
+                             "magnet_measured_current_a is the last of those readings as it was")
+
+    @staticmethod
+    def _stfmr_lockin_continuous_state(plan):
+        return dict(plan, pending=queue.SimpleQueue(), error=None, after_id=None, count=0, saved=0, passes_done=0, range_changes=0) if plan else None
+
+    def _stfmr_lockin_continuous_pass(self) -> None:
+        """One frequency: the page is at Start A, set up and pre-read by the stepped scan's own steps; now its ramps."""
+        self.stfmr_lockin_after_id = None
+        state = self.__dict__.get("stfmr_lockin_continuous")
+        if not self.stfmr_lockin_running or not state:
+            return
+        if self.stfmr_lockin_stop_event.is_set():
+            self._finish_stfmr_lockin_scan(stopped=True)
+            return
+        frequency_ghz = self.stfmr_lockin_frequencies_ghz[self.stfmr_lockin_frequency_index]
+        meter = self.stfmr_lockin_selected_meter
+        angles = self.__dict__.get("stfmr_lockin_angles_deg") or []
+        stage_angle = self.__dict__.get("stfmr_lockin_stage_angle_deg") if angles else None
+        context = dict(
+            frequency_ghz=frequency_ghz, frequency_index=self.stfmr_lockin_frequency_index + 1, label=self._stfmr_lockin_pass_label(frequency_ghz),
+            meter=meter, expected_hz=self.stfmr_lockin_expected_hz, power_dbm=self.stfmr_lockin_power_dbm,
+            stage_angle="" if stage_angle is None else stage_angle, settle_s=self.stfmr_lockin_settle_s,
+            mfli_tc=self.stfmr_lockin_mfli_timeconstant_s, sr830_tc=SR830_TIME_CONSTANTS_S[self.stfmr_lockin_sr830_time_constant_code],
+            sr830_ref_in=self.stfmr_lockin_sr830_reference_input, mfli_auto_range=bool(self.stfmr_lockin_mfli_auto_range),
+            supply_name=self.stfmr_lockin_scan_supply_name, supply_label=self.stfmr_lockin_scan_supply_label, saved_before=state["saved"])
+        self._stfmr_lockin_continuous_timer()
+        try:
+            future = self.stfmr_lockin_executor.submit(self._stfmr_lockin_continuous_job, context)
+        except BaseException as error:
+            self._stfmr_lockin_continuous_timer(cancel=True)
+            self._finish_stfmr_lockin_scan(error=error)
+            return
+        self.stfmr_lockin_future = future
+        future.add_done_callback(lambda _future: self.post_ui(lambda: self._stfmr_lockin_continuous_done(future, context)))
+
+    def _stfmr_lockin_continuous_job(self, context) -> dict[str, object]:
+        """On the page's worker: the frequency's ramps, each after the lock-in has settled; the 475's setting put back at the end."""
+        state, stop_event = self.stfmr_lockin_continuous, self.stfmr_lockin_stop_event
+        gauss, lakeshore = self.stfmr_lockin_controllers["gauss"], self.stfmr_lockin_controllers["lakeshore"]
+        label, name, loops, settle_s = context["label"], context["supply_label"], state["loops"], state["start_settle_s"]
+
+        def say(text: str) -> None:
+            self.post_ui(lambda: self.stfmr_lockin_status_var.set(text) if self.stfmr_lockin_running else None)
+        self._stfmr_lockin_require_page_open()
+        state["range_changes"] = 0
+        ramps = []
+        try:
+            note = gauss.begin_fast_reading()
+            if note:
+                self._stfmr_lockin_note(f"STFMR continuous sweep, {label}: Lake Shore 475 {note}")
+            if context["meter"] in ("MFLI", "MFLI + SR830") and context["mfli_auto_range"] and state["passes_done"] == 0:
+                action = self.stfmr_lockin_mfli_controller._run_mfli_autorange("STFMR frequency start")
+                state["pending"].put(("event", "mfli_autorange", dict(action=action, reason="start of the first frequency", frequency_ghz=context["frequency_ghz"])))
+            for loop in range(1, loops + 1):
+                target_a = state["end_a"] if loop % 2 else state["start_a"]
+                turn = f"ramp {loop}/{loops}: " if loops > 1 else ""
+                say(f"{label}: {turn}lock-in settling {settle_s:g} s before the ramp")
+                if stop_event.wait(settle_s):
+                    raise LakeShoreRampStopped(f"Stop requested while the lock-in settled before a ramp; nothing was sent to the {name}", getattr(lakeshore, "current_a", math.nan))
+                say(f"{label}: {turn}sweeping the {name} to {target_a:+g} A at {state['rate_a_s']:g} A/s")
+                ramps.append(self._stfmr_lockin_continuous_ramp(context, loop, target_a))
+        finally:
+            try:
+                gauss.end_fast_reading()
+            except BaseException as error:
+                self._stfmr_lockin_note(f"STFMR continuous sweep: the Lake Shore 475's reading mode was NOT set back ({error}): check its resolution on the front panel")
+        return dict(ramps=ramps)
+
+    def _stfmr_lockin_continuous_ramp(self, context, loop: int, target_a: float) -> dict[str, object]:
+        """One ramp at Sweep A/s on the worker (the controller's ramp_to), with a second thread reading the 475 and the lock-in."""
+        state, stop_event = self.stfmr_lockin_continuous, self.stfmr_lockin_stop_event
+        controllers, mfli = self.stfmr_lockin_controllers, self.stfmr_lockin_mfli_controller
+        gauss, lakeshore, sr830 = controllers["gauss"], controllers["lakeshore"], controllers["830"]
+        meter, expected_hz = context["meter"], context["expected_hz"]
+        use_mfli, use_sr830, dual = meter in ("MFLI", "MFLI + SR830"), meter in ("SR830", "MFLI + SR830"), meter == "MFLI + SR830"
+        travel, sweep = self._stfmr_lockin_supply(), self._stfmr_lockin_supply()
+        sweep.rate_a_s = state["rate_a_s"]
+        done, failed, left = threading.Event(), [], []
+        hold = dict(until=0.0, mfli="", sr830="", point=0)
+        # The supply's own current readings of this ramp, each with its time (the worker's, as it watches the ramp).
+        polls, shown, waiting = [(time.monotonic(), float(getattr(lakeshore, "current_a", math.nan)))], sweep.on_progress, []
+
+        def progress(reading) -> None:
+            polls.append((time.monotonic(), float(reading["current_a"])))
+            if shown is not None:
+                shown(reading)
+        sweep.on_progress = progress
+
+        def hand_on(everything: bool = False) -> None:
+            known = list(polls)
+            while waiting and (everything or waiting[0][0] <= known[-1][0]):
+                taken, rest = waiting.pop(0)
+                state["pending"].put(("row", context, loop, taken, stfmr_current_at(known, taken), *rest))
+
+        def stamp() -> str:
+            return datetime_module.datetime.now().astimezone().isoformat(timespec="milliseconds")
+
+        def changed(which: str, action: str, wait_s: float, **details) -> None:
+            hold[which] = " | ".join(text for text in (hold[which], action) if text)
+            hold["until"] = max(hold["until"], time.monotonic() + wait_s)
+            state["pending"].put(("event", f"{which}_autorange", dict(action=action, frequency_ghz=context["frequency_ghz"], loop=loop, not_saved_for_s=wait_s, **details)))
+
+        def one() -> None:
+            self._stfmr_lockin_require_page_open()
+            held = time.monotonic() < hold["until"]
+            field = self._stfmr_retry_read("Lake Shore 475", gauss.read_field_fast)
+            taken, current_a = time.monotonic(), getattr(lakeshore, "current_a", math.nan)
+            sample = secondary = None
+            if use_mfli:
+                sample = dict(mfli.read_stfmr_mfli(expected_hz, auto_range=False))
+                sample["_timestamp_iso"] = stamp()
+                try:
+                    utilization = float(sample.get("input_utilization", math.nan))
+                except (TypeError, ValueError):
+                    utilization = math.nan
+                overloaded = sample.get("input_overload") is True
+                high = bool(sample.get("input_extrema_valid", False)) and math.isfinite(utilization) and utilization >= LOCKIN_UPRANGE_FRACTION
+                if context["mfli_auto_range"] and (overloaded or high) and not held:
+                    if state["range_changes"] >= STFMR_LOCKIN_CONTINUOUS_RANGE_CHANGES:
+                        raise RuntimeError(f"MFLI auto-range ran {state['range_changes']} times in the ramps of {context['label']} and the input is still overloaded or "
+                                           "near full scale; the sweep stopped: check the input signal and wiring")
+                    state["range_changes"] += 1
+                    before_v = sample.get("input_range_v")
+                    action = mfli._run_mfli_autorange("STFMR input overload" if overloaded else "overload/high")
+                    changed("mfli", action, max(0.2, 10.0 * context["mfli_tc"]), input_range_before_v=before_v, input_range_after_v=mfli.mfli_config.get("input_range_v"), field_g=STFMRGauss475Controller.value_in_gauss(field))
+                    return
+            if use_sr830:
+                secondary = dict(self._stfmr_retry_read("SR830", lambda: sr830.read_sample(expected_hz, allow_down=False)))
+                secondary["_timestamp_iso"] = stamp()
+                action = str(secondary.get("auto_range", ""))
+                if action:
+                    changed("sr830", action, max(0.1, STFMR_LOCKIN_SR830_RANGE_SETTLE_TAUS * context["sr830_tc"]), field_g=STFMRGauss475Controller.value_in_gauss(field))
+                    return
+            if held:
+                return
+            if use_sr830 and not secondary.get("measurement_valid", secondary.get("reference_valid", False)):
+                raise RuntimeError("SR830 reference unlocked or input overload; the sweep stopped: "
+                                   f"REF={float(secondary.get('reference_frequency_hz', math.nan)):.6g} Hz, LIAS={int(secondary.get('status', 0))}")
+            if dual and (not sample.get("reference_valid", False) or sample.get("input_overload") is True):
+                raise RuntimeError("MFLI reference unlocked or overloaded in a dual-meter sweep; the sweep stopped")
+            hold["point"] += 1
+            actions, hold["mfli"], hold["sr830"] = (hold["mfli"], hold["sr830"]), "", ""
+            waiting.append((taken, (hold["point"], field, current_a, sample, secondary, actions)))
+            hand_on()
+
+        def reading() -> None:
+            try:
+                stfmr_read_every(one, done, STFMR_LOCKIN_SAMPLE_INTERVAL_S)
+                gauss.read_field_fast(check_unit=True)
+            except BaseException as error:
+                failed.append(error)
+                if not left:
+                    lakeshore.request_stop()
+            finally:
+                hand_on(everything=True)
+        reader = threading.Thread(target=reading, name="stfmr-lockin-continuous", daemon=True)
+        try:
+            reader.start()
+            try:
+                with lakeshore.lock:
+                    try:
+                        sweep.step(target_a)
+                    finally:
+                        lakeshore.program_rate_a_s = travel.rate_a_s
+            finally:
+                done.set()
+                reader.join(STFMR_FMR_CONTINUOUS_JOIN_S)
+                if reader.is_alive():
+                    left.append(True)
+        except LakeShoreRampStopped:
+            if failed and not stop_event.is_set():
+                raise failed[0] from None
+            raise
+        if left:
+            raise RuntimeError(f"the 475 / lock-in readings did not end within {STFMR_FMR_CONTINUOUS_JOIN_S:g} s of the ramp's end")
+        if failed:
+            raise failed[0]
+        return dict(loop=loop, readings=hold["point"], **dict(lakeshore.last_ramp))
+
+    def _stfmr_lockin_continuous_timer(self, cancel: bool = False) -> None:
+        state = self.__dict__.get("stfmr_lockin_continuous")
+        if not state:
+            return
+        if state["after_id"] is not None:
+            try:
+                self.root.after_cancel(state["after_id"])
+            except tk.TclError:
+                pass
+            state["after_id"] = None
+        if not cancel:
+            state["after_id"] = self.root.after(STFMR_FMR_CONTINUOUS_DRAIN_MS, self._stfmr_lockin_continuous_tick)
+
+    def _stfmr_lockin_continuous_tick(self) -> None:
+        state = self.__dict__.get("stfmr_lockin_continuous")
+        if not state:
+            return
+        state["after_id"] = None
+        if not self.stfmr_lockin_running or self.__dict__.get("stfmr_lockin_ending", False):
+            return
+        try:
+            self._stfmr_lockin_continuous_drain()
+        finally:
+            self._stfmr_lockin_continuous_timer()
+
+    def _stfmr_lockin_continuous_rows(self, item) -> list[dict[str, object]]:
+        """A reading as the CSV's rows: the stepped scan's columns (one row, or the MFLI's and the SR830's with one index)."""
+        _kind, context, loop, taken, current_a, point, field, last_read_a, sample, secondary, actions = item
+        state = self.stfmr_lockin_continuous
+        state["count"] += 1
+        field_g = STFMRGauss475Controller.value_in_gauss(field)
+        measured = last_read_a if isinstance(last_read_a, (int, float)) and math.isfinite(last_read_a) else ""
+
+        def row(active: str, data, action: str) -> dict[str, object]:
+            is_mfli, is_sr830 = active == "MFLI", active == "SR830"
+            return {
+                "index": state["count"], "frequency_index": context["frequency_index"], "loop": loop, "point_in_loop": point,
+                "elapsed_s": taken - self.stfmr_lockin_started, "meter": active, "current_a": current_a, "field_g": field_g,
+                "x_v": self._stfmr_lockin_sample_component(data, "X"), "y_v": self._stfmr_lockin_sample_component(data, "Y"),
+                "voltage_v": self._stfmr_lockin_sample_voltage(data), "phase_deg": float(data.get("phase_deg", math.nan)),
+                "reference_frequency_hz": float(data.get("reference_frequency_hz", math.nan)), "reference_valid": bool(data.get("reference_valid", False)),
+                "microwave_frequency_ghz": context["frequency_ghz"], "microwave_power_dbm": context["power_dbm"],
+                "modulation_frequency_hz": context["expected_hz"], "mfli_timeconstant_s": context["mfli_tc"] if is_mfli else math.nan,
+                "sr830_ref_in": context["sr830_ref_in"] if is_sr830 else "",
+                "sr830_sensitivity_index": int(data.get("sensitivity_index", -1)) if is_sr830 else "",
+                "sr830_sensitivity_full_scale_v": float(data.get("sensitivity_full_scale_v", math.nan)) if is_sr830 else math.nan,
+                "sr830_auto_range_action": action if is_sr830 else "",
+                "timestamp_iso": data.get("_timestamp_iso") or datetime_module.datetime.now().astimezone().isoformat(timespec="milliseconds"),
+                "mfli_input_overload": data.get("input_overload") if is_mfli else None,
+                "mfli_device_status_flags": data.get("device_status_flags") if is_mfli else None,
+                "mfli_auto_range_enabled": context["mfli_auto_range"] if is_mfli else None,
+                "mfli_input_range_v": data.get("input_range_v") if is_mfli else None,
+                "mfli_input_utilization": data.get("input_utilization") if is_mfli else None,
+                "mfli_auto_range_action": action if is_mfli else "",
+                "sr830_time_constant_s": context["sr830_tc"] if is_sr830 else math.nan,
+                "settle_s": context["settle_s"], "effective_settle_s": state["start_settle_s"], "acquire_s": 0.0, "sample_count": 1,
+                "stage_angle_deg": context["stage_angle"], "magnet_supply": context["supply_name"], "magnet_measured_current_a": measured,
+            }
+        return ([row("MFLI", sample, actions[0])] if sample is not None else []) + ([row("SR830", secondary, actions[1])] if secondary is not None else [])
+
+    def _stfmr_lockin_continuous_drain(self, redraw: bool = False, everything: bool = False) -> None:
+        """On the window's thread: the readings the reading thread has handed on become CSV rows, plot points and the status line."""
+        state = self.stfmr_lockin_continuous
+        if state["error"] is not None:
+            return
+        try:
+            last, until = None, time.monotonic() + STFMR_FMR_CONTINUOUS_DRAIN_BUDGET_S
+            while everything or last is None or time.monotonic() < until:
+                try:
+                    item = state["pending"].get_nowait()
+                except queue.Empty:
+                    break
+                recorder = self.stfmr_lockin_recorder
+                if recorder is None:
+                    raise RuntimeError("STFMR live CSV is not open")
+                if item[0] == "event":
+                    recorder.event(item[1], **item[2])
+                    recorder.check()
+                    continue
+                rows = self._stfmr_lockin_continuous_rows(item)
+                for row in rows:
+                    recorder.append_point(row)
+                self.stfmr_lockin_rows.extend(rows)
+                state["saved"] += len(rows)
+                for row in rows:
+                    self.stfmr_lockin_live_rows.append({
+                        "elapsed_s": row["elapsed_s"] + self.stfmr_lockin_started - self.stfmr_lockin_live_started, "meter": row["meter"], "loop": row["loop"],
+                        "microwave_frequency_ghz": float(row["microwave_frequency_ghz"]), "modulation_frequency_hz": float(row["modulation_frequency_hz"]),
+                        "microwave_power_dbm": float(row["microwave_power_dbm"]),
+                        "stage_angle_deg": math.nan if row["stage_angle_deg"] == "" else float(row["stage_angle_deg"]), "field_g": row["field_g"],
+                        "x_v": row["x_v"], "y_v": row["y_v"], "voltage_v": row["voltage_v"], "phase_deg": row["phase_deg"]})
+                last = (item, rows)
+            if last is None:
+                return
+            if len(self.stfmr_lockin_live_rows) > 100_000:
+                del self.stfmr_lockin_live_rows[:-100_000]
+            (_kind, context, loop, _taken, _current_a, _point, _field, _last_read_a, sample, secondary, _actions), rows = last
+            first = rows[0]
+            self._set_stfmr_lockin_reference_state(bool(first["reference_valid"]))
+            self._set_stfmr_lockin_overload_state(sample.get("input_overload") if sample is not None else None)
+            self.stfmr_lockin_field_var.set(f"B: {first['field_g']:+.7g} G")
+            self.stfmr_lockin_voltage_var.set(f"V: {first['voltage_v']:+.7g} V")
+            self.stfmr_lockin_reference_status_var.set(f"Ref: {first['reference_frequency_hz']:.5g} Hz " + ("LOCK" if first["reference_valid"] else "WARNING"))
+            if sample is not None and secondary is not None:
+                self._display_stfmr_dual_sample(sample, secondary)
+            self._set_stfmr_progress(self.stfmr_lockin_progress, state["count"], max(state["count"], state["planned"]))
+            self.stfmr_lockin_status_var.set(f"{context['label']}: " + (f"ramp {loop}/{state['loops']}; " if state["loops"] > 1 else "")
+                                             + f"B={first['field_g']:+.6g} G; {state['saved']} rows saved")
+            began = time.monotonic()
+            if redraw or began >= state.get("redraw_after", began):
+                self._redraw_stfmr_lockin_live_plots()
+                self._redraw_stfmr_lockin_plot()
+                state["redraw_after"] = time.monotonic() + STFMR_FMR_PLOT_REST_FACTOR * (time.monotonic() - began)
+        except BaseException as error:
+            state["error"] = error
+            self.stfmr_lockin_controllers["lakeshore"].request_stop()
+
+    def _stfmr_lockin_continuous_done(self, future, context) -> None:
+        self.stfmr_lockin_future = None
+        state = self.__dict__.get("stfmr_lockin_continuous")
+        if not self.stfmr_lockin_running or not state:
+            return
+        # Every reading taken is written first, also when the scan is already ending (the recorder is closed after the zeroing).
+        self._stfmr_lockin_continuous_timer(cancel=True)
+        self._stfmr_lockin_continuous_drain(redraw=True, everything=True)
+        if self.__dict__.get("stfmr_lockin_ending", False):
+            return
+        try:
+            if state["error"] is not None:
+                raise state["error"]
+            if self.stfmr_lockin_stop_event.is_set():
+                raise LakeShoreRampStopped("Stop requested")
+            result = future.result()
+        except LakeShoreRampStopped:
+            self._finish_stfmr_lockin_scan(stopped=True)
+            return
+        except BaseException as error:
+            self._finish_stfmr_lockin_scan(error=error)
+            return
+        state["passes_done"] += 1
+        self._show_stfmr_lockin_kepco_state()
+        if not self._stfmr_lockin_log_event(
+                "frequency_complete", frequency_ghz=context["frequency_ghz"], saved_points=state["saved"] - context["saved_before"],
+                modulation_frequency_hz=context["expected_hz"], power_dbm=context["power_dbm"], sweep="continuous", ramps=result["ramps"],
+                **self._stfmr_lockin_angle_details()):
+            return
+        self._stfmr_lockin_next_pass()
+
+    def _stfmr_lockin_next_pass(self) -> None:
+        """After a frequency: the next frequency, power, modulation frequency or angle, or the end.  The main program's lines (the end of
+        _complete_stfmr_lockin_point), moved here so that the stepped scan and the sweep go on in one way."""
+        frequency_index = self.stfmr_lockin_frequency_index
+        frequency_ghz = self.stfmr_lockin_frequencies_ghz[frequency_index]
+        powers = getattr(self, "stfmr_lockin_powers_dbm", None) or [self.stfmr_lockin_power_dbm]
+        power_index = getattr(self, "stfmr_lockin_power_index", 0)
+        angles = getattr(self, "stfmr_lockin_angles_deg", None) or []
+        angle_index = getattr(self, "stfmr_lockin_angle_index", 0) if angles else 0
+        if frequency_index + 1 >= len(self.stfmr_lockin_frequencies_ghz):
+            if power_index + 1 < len(powers):
+                finished_dbm = self.stfmr_lockin_power_dbm
+                self.stfmr_lockin_power_index = power_index + 1
+                self.stfmr_lockin_frequency_index = 0
+                self.stfmr_lockin_index = 0
+                self.stfmr_lockin_power_dbm = powers[self.stfmr_lockin_power_index]
+                self.stfmr_lockin_status_var.set(f'{finished_dbm:g} dBm done; zeroing; RF on, to {self.stfmr_lockin_power_dbm:g} dBm at {self.stfmr_lockin_frequencies_ghz[0]:g} GHz')
+                self._configure_stfmr_lockin_frequency(initial=False, power_change=True)
+                return
+            modulations = self.stfmr_lockin_modulation_frequencies_hz
+            if self.stfmr_lockin_modulation_index + 1 >= len(modulations):
+                if angle_index + 1 >= len(angles):
+                    self._finish_stfmr_lockin_scan()
+                    return
+                finished_deg = angles[angle_index]
+                finished_hz = self.stfmr_lockin_expected_hz
+                self.stfmr_lockin_angle_index = angle_index + 1
+                self.stfmr_lockin_modulation_index = 0
+                self.stfmr_lockin_frequency_index = 0
+                self.stfmr_lockin_index = 0
+                self.stfmr_lockin_expected_hz = modulations[0]
+                self.stfmr_lockin_power_index = 0
+                self.stfmr_lockin_power_dbm = powers[0]
+                self.stfmr_lockin_status_var.set(f'{finished_deg:g}° done; zeroing; stage to {angles[self.stfmr_lockin_angle_index]:g}° at {self.stfmr_lockin_frequencies_ghz[0]:g} GHz')
+                self._configure_stfmr_lockin_frequency(initial=False, angle_change=True, modulation_change=len(modulations) > 1, power_change=len(powers) > 1, previous_modulation_hz=finished_hz)
+                return
+            finished_hz = self.stfmr_lockin_expected_hz
+            self.stfmr_lockin_modulation_index += 1
+            self.stfmr_lockin_frequency_index = 0
+            self.stfmr_lockin_index = 0
+            self.stfmr_lockin_expected_hz = modulations[self.stfmr_lockin_modulation_index]
+            self.stfmr_lockin_power_index = 0
+            self.stfmr_lockin_power_dbm = powers[0]
+            self.stfmr_lockin_status_var.set(f'Mod. {finished_hz:g} Hz done; zeroing; LFO to {self.stfmr_lockin_expected_hz:g} Hz at {self.stfmr_lockin_frequencies_ghz[0]:g} GHz')
+            self._configure_stfmr_lockin_frequency(initial=False, modulation_change=True, power_change=len(powers) > 1)
+            return
+        self.stfmr_lockin_frequency_index += 1
+        self.stfmr_lockin_index = 0
+        next_frequency = self.stfmr_lockin_frequencies_ghz[self.stfmr_lockin_frequency_index]
+        self.stfmr_lockin_status_var.set(
+            f"{self._stfmr_lockin_pass_label(frequency_ghz)} done; zeroing; to "
+            f"{next_frequency:g} GHz"
+            if self._stfmr_lockin_several_powers() or self._stfmr_lockin_several_angles() else
+            f"{self._stfmr_lockin_pass_label(frequency_ghz)} done; zeroing and switching to "
+            f"{next_frequency:g} GHz"
+        )
+        self._configure_stfmr_lockin_frequency(initial=False)
 
 
 def run() -> None:

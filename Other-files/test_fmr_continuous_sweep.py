@@ -4,9 +4,12 @@ the labview pls. the field sweep should be very fast").
 
 With the LS648 chosen and a rate above 0 in "Sweep A/s", a frequency is one
 ramp of the supply from Start A to Stop A at that rate, while a second thread
-reads the freely sweeping PNA (dB and Re, Im) and the 475 about twelve times a
-second.  The magnet supply is sent nothing new: both ramps are the
-controller's ramp_to on the page's one worker.
+reads the freely sweeping PNA (Re, Im; the dB value worked out from them) and
+the 475 about 25 times a second (twelve, as the LabVIEW program, until
+2026-12-09: "make it suitable for fast FMR").  The magnet supply is sent
+nothing new: both ramps are the controller's ramp_to on the page's one worker.
+For a sweep the 475 is set from 5 3/4 to 4 3/4 digits and put back, and asked
+for the field alone (test_stfmr_continuous_sweep has the 475's own tests).
 
 test_lakeshore_pages' FMR harness: the real scan methods on a bare page, the
 real LS648 controller on FakeLS64x (its ramp on a virtual clock), a real
@@ -85,6 +88,18 @@ class ContinuousSweep(fmr_run.FmrRun):
             connected = True
 
             def read_field(self):
+                a.log.append(("475", "read_field"))
+                return {"field": 300.0 * fake.current, "unit_code": 1, "unit": "G"}
+
+            def begin_fast_reading(self):
+                a.log.append(("475", "begin", len(fake.commands)))
+                return "RDGMODE 1,3,1,1,1: DC resolution set to 2 (4 3/4 digits, 10 Hz) for the sweep"
+
+            def end_fast_reading(self):
+                a.log.append(("475", "end", len(fake.commands)))
+
+            def read_field_fast(self, check_unit=False):
+                a.log.append(("475", "unit" if check_unit else "fast", threading.get_ident()))
                 return {"field": 300.0 * fake.current, "unit_code": 1, "unit": "G"}
 
         a.stfmr_controllers["gauss"] = Gauss()
@@ -157,6 +172,19 @@ class SweepTests(ContinuousSweep):
         readers = {entry[3] for entry in a.log if entry[:2] == ("pna", "read")}
         self.assertNotIn(a.stfmr_executor.ident, readers)
         self.assertNotIn(threading.get_ident(), readers)
+        # The 475: set for the sweep before the ramp to the start and put back after the sweep, for each frequency;
+        # the field alone at each reading, on the reading thread, and the unit once more at the end of each ramp.
+        gauss = [entry for entry in a.log if entry[0] == "475"]
+        self.assertEqual([entry[1] for entry in gauss if entry[1] in ("begin", "end")], ["begin", "end"] * 2)
+        begun = next(entry[2] for entry in gauss if entry[1] == "begin")
+        self.assertFalse([command for command in fake.commands[fake.connect_commands:begun] if str(command).startswith(("SETI ", "RATE "))],
+                         "before the ramp to the start")
+        self.assertEqual(sum(entry[1] == "fast" for entry in gauss), sum(entry[:2] == ("pna", "read") for entry in a.log))
+        self.assertEqual(sum(entry[1] == "unit" for entry in gauss), 2)
+        self.assertEqual({entry[2] for entry in gauss if entry[1] in ("fast", "unit")}, readers)
+        self.assertFalse([entry for entry in gauss if entry[1] == "read_field"], "not the stepped scan's two queries")
+        self.assertIn(("log", "FMR continuous sweep, 5 GHz: Lake Shore 475 RDGMODE 1,3,1,1,1: DC resolution set to 2 (4 3/4 digits, 10 Hz) for the sweep"),
+                      [entry[:2] for entry in a.log])
         # The rows.
         header, rows = self.table()
         self.assertEqual(tuple(header), (*a._stfmr_fmr_csv_fields(), "S11_re", "S11_im", "S12_re", "S12_im",
@@ -191,6 +219,8 @@ class SweepTests(ContinuousSweep):
         self.assertEqual((events[2]["frequency_hz"], events[3]["frequency_hz"]), (5e9, 6e9))
         self.assertEqual(events[3]["points_saved"], len(rows))
         self.assertEqual(events[2]["ramp"]["rate_a_s"], 0.2)
+        self.assertEqual((settings["read_wait_s"], settings["gauss475_dc_resolution_in_sweep"]), (app.STFMR_FMR_CONTINUOUS_WAIT_S, 2))
+        self.assertEqual(settings["level_db"], "20 log10 |S| of the Re, Im read (CALC1:DATA? SDATA)")
         self.assertEqual(controller.program_rate_a_s, 5.0, "a zero without a rate (closing the window) is at Rate A/s, not at Sweep A/s")
         self.assertFalse([entry for entry in a.log if entry[0] == "log" and "readings will repeat" in entry[1]])
         self.assertEqual(events[-1]["points_saved"], len(rows))
@@ -222,6 +252,7 @@ class SweepTests(ContinuousSweep):
                 points = ["SETI -0.500", "SETI 0.000", "SETI 0.500"]
                 self.assertEqual(fake.sent(), ["RATE 5.0000", *points, "SETI 0.000", *points, "SETI 0.000"])
                 self.assertFalse([entry for entry in a.log if entry[:2] == ("pna", "continuous")])
+                self.assertEqual({entry[1] for entry in a.log if entry[0] == "475"}, {"read_field"}, "the 475 is left as it is")
                 self.assertEqual(tuple(self.rows(self.folder)[0]), a._stfmr_fmr_csv_fields(), "the stepped scan's columns")
                 self.assertEqual(a.stfmr_fmr_status_var.get(), "Completed; LS648 and RF zeroed; 6 points saved")
 
@@ -268,6 +299,7 @@ class EndTests(ContinuousSweep):
         self.assertGreaterEqual(len(rows), 3)
         self.assertTrue(a.stfmr_fmr_status_var.get().startswith("Stopped; LS648 and RF zeroed;"), a.stfmr_fmr_status_var.get())
         self.assertIn(("pna", "hold"), [entry[:2] for entry in a.log])
+        self.assertEqual([entry[1] for entry in a.log if entry[0] == "475" and entry[1] in ("begin", "end")], ["begin", "end"], "the 475 is put back")
         self.assertEqual([entry[:2] for entry in a.log if entry[0] == "pna"][-1], ("pna", "rf_off"))
         events = self.events(self.folder)
         self.assertEqual(events[-1]["outcome"], "stopped")
@@ -298,6 +330,28 @@ class EndTests(ContinuousSweep):
         self.assertEqual(self.rows(self.folder), [], "no reading")
         self.assertTrue(a.stfmr_fmr_status_var.get().startswith("Failed: the PNA refused"), a.stfmr_fmr_status_var.get())
         self.assertIn(("pna", "hold"), [entry[:2] for entry in a.log])
+        self.assertEqual([entry[1] for entry in a.log if entry[0] == "475" and entry[1] in ("begin", "end")], ["begin", "end"])
+
+    def test_a_475_that_cannot_be_set_fails_before_anything_is_sent_to_the_supply(self):
+        a, controller, fake = self.make_ls()
+        gauss = a.stfmr_controllers["gauss"]
+        gauss.begin_fast_reading = mock.Mock(side_effect=RuntimeError("Lake Shore 475 RDGMODE? read back (1, 3, 1, 1, 1) after RDGMODE (1, 2, 1, 1, 1)"))
+        gauss.end_fast_reading = mock.Mock()
+        self.run_scan(a)
+        self.assertIn("RDGMODE? read back", self.error.call_args.args[1])
+        self.assertNotIn("SETI -0.500", fake.sent())
+        self.assertEqual(self.rows(self.folder), [])
+        gauss.end_fast_reading.assert_called_once()
+        self.assertLessEqual(abs(fake.current), 0.01)
+
+    def test_a_475_that_cannot_be_put_back_is_said_and_the_scan_goes_on(self):
+        a, controller, fake = self.make_ls()
+        a.stfmr_controllers["gauss"].end_fast_reading = mock.Mock(side_effect=RuntimeError("VI_ERROR_TMO"))
+        self.run_scan(a)
+        self.error.assert_not_called()
+        notes = [entry[1] for entry in a.log if entry[0] == "log" and "reading mode was NOT set back (VI_ERROR_TMO)" in entry[1]]
+        self.assertEqual(len(notes), 2, "once for each frequency")
+        self.assertTrue(a.stfmr_fmr_status_var.get().startswith("Completed; LS648 and RF zeroed;"))
 
     def test_a_ramp_that_ends_in_compliance_fails_the_scan_with_its_readings_saved(self):
         a, controller, fake = self.make_ls()
@@ -488,17 +542,21 @@ class PnaCommandTests(unittest.TestCase):
         self.assertEqual(fake.commands, ["CALC1:PAR:SEL 'TRANSPORT_FMR_S12'", "CALC1:FORM MLOG", "SENS1:SWE:MODE SING", "*OPC?",
                                          "SENS1:BAND?", "SENS1:SWE:TIME?", "SENS1:SWE:MODE CONT", "SYST:ERR?"])
 
-    def test_a_reading_is_the_trace_in_db_then_as_re_and_im_untriggered(self):
-        # The values of the LabVIEW trace's first pass.
+    def test_a_reading_is_one_query_re_and_im_untriggered_with_the_db_value_from_them(self):
+        # The values of the LabVIEW trace's first pass: its CALC1:DATA? FDATA answered -21.86054 dB for this point.
         controller, fake = self.pna()
         values = controller.read_continuous(("S12",))
-        self.assertEqual(values, {"S12": (-21.86054, 0.0797538700000, 0.0124415400000)})
-        self.assertEqual(fake.commands, ["CALC1:PAR:SEL 'TRANSPORT_FMR_S12'", "CALC1:DATA? FDATA", "CALC1:DATA? SDATA"])
         level, real, imaginary = values["S12"]
-        self.assertAlmostEqual(20.0 * math.log10(math.hypot(real, imaginary)), level, places=4)
+        self.assertEqual((real, imaginary), (0.0797538700000, 0.0124415400000))
+        self.assertEqual(level, 20.0 * math.log10(math.hypot(real, imaginary)))
+        self.assertAlmostEqual(level, -21.86054, places=4)
+        self.assertEqual(fake.commands, ["CALC1:PAR:SEL 'TRANSPORT_FMR_S12'", "CALC1:DATA? SDATA"], "one query a reading since 2026-12-09")
         controller, fake = self.pna()
         self.assertEqual(set(controller.read_continuous(("S12", "S21"))), {"S12", "S21"})
-        self.assertEqual(len(fake.commands), 6)
+        self.assertEqual(len(fake.commands), 4)
+        # A point of no signal at all is a very low level, not an error.
+        controller, fake = self.pna(sdata="+0.0E+000,+0.0E+000")
+        self.assertEqual(controller.read_continuous(("S12",))["S12"], (-6000.0, 0.0, 0.0))
         self.assertFalse([command for command in fake.commands if "SWE:MODE" in command or command == "*OPC?"])
 
     def test_complex_data_that_is_not_two_numbers_is_refused(self):
@@ -552,7 +610,8 @@ class BoxTests(unittest.TestCase):
     def test_the_box_and_its_start_value(self):
         source = open(app.__file__, encoding="utf-8").read()
         self.assertEqual(app.STFMR_FMR_DEFAULT_SWEEP_RATE_A_S, 0.2, "the LabVIEW files' Ramp Rate_A/s")
-        self.assertEqual(app.STFMR_FMR_CONTINUOUS_WAIT_S, 0.05, "the LabVIEW loop's wait")
+        self.assertEqual((app.STFMR_FMR_CONTINUOUS_WAIT_S, app.STFMR_FMR_CONTINUOUS_POINT_S), (0.02, 0.04),
+                         "about 25 readings a second (the LabVIEW loop: a 50 ms wait, 85 ms a pass)")
         self.assertIn('self.stfmr_fmr_sweep_rate_var = tk.StringVar(value=f"{STFMR_FMR_DEFAULT_SWEEP_RATE_A_S:g}")', source)
         self.assertIn("ttk.Entry(scan_controls, textvariable=self.stfmr_fmr_sweep_rate_var", source)
         self.assertIn("command=self.start_stfmr_fmr_scan", source)

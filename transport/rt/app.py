@@ -9120,6 +9120,11 @@ class RTEPanel(PPMSPanel):
         field_tolerance.grid(row=0, column=3, padx=3)
         self.rte_set_field_button = ttk.Button(field_set, text='Set field', width=8, command=self._rte_set_field)
         self.rte_set_field_button.grid(row=0, column=4, padx=(3, 0))
+        self.rte_magnet_temperature = tk.StringVar(value='')
+        self.rte_magnet_temperature_label = ttk.Label(field_set, textvariable=self.rte_magnet_temperature, width=LAKESHORE_TEMPERATURE_LABEL_CHARS)
+        self.rte_magnet_temperature_label.grid(row=0, column=5, padx=(8, 0))
+        if laid_out:
+            self.rte_drive_live.trace_add('write', lambda *_: self._rte_show_magnet_temperature())
         self.rte_field_set_widgets = [(field_target, 'normal'), (field_tolerance, 'normal'), (self.rte_set_field_button, 'normal')]
         instruments = self.ppms_instruments_frame = ttk.Frame(measurement)
         instruments.grid(row=0, column=1, sticky='new')
@@ -10280,6 +10285,17 @@ class RTEPanel(PPMSPanel):
         rate = self.rte_controllers['lakeshore'].check_rate(self.rte_magnet_rate.get())
         self.rte_magnet_rate_a_s = rate
         return rate
+    def _rte_show_magnet_temperature(self):
+        state = self.__dict__
+        variable = state.get('rte_magnet_temperature')
+        if variable is None:
+            return
+        controller = (state.get('rte_controllers') or {}).get('lakeshore')
+        level = lakeshore_temperature_show(variable, state.get('rte_magnet_temperature_label'), controller, self._rte_lakeshore_chosen())
+        if level != state.get('rte_magnet_temperature_level'):
+            self.rte_magnet_temperature_level = level
+            if level in ('high', 'fault'):
+                self.thread_log(f'{self.ppms_page_name} ' + lakeshore_temperature_warning(controller.short_label, level))
     def _rte_magnet_progress(self, reading):
         text, word = lakeshore_live_text(reading), lakeshore_state_word(reading)
         def show():
@@ -12555,6 +12571,39 @@ def main() -> None:
     finally:
         app.safe_close_hardware()
         app.executor.shutdown(wait=False, cancel_futures=True)
+LAKESHORE_TEMPERATURE_HIGH_BIT = 2      # ERST? operational errors: "temperature high"
+LAKESHORE_TEMPERATURE_FAULT_BIT = 4     # ERST? hardware errors: "temperature fault"
+LAKESHORE_TEMPERATURE_HIGH_C = 40       # the 643 and 648 manuals: "Cold plate temperature is over 40 °C"
+LAKESHORE_TEMPERATURE_FAULT_C = 45      # ... "over 45 °C"
+LAKESHORE_TEMPERATURE_LABEL_CHARS = 18  # "LS643 temp < 40 °C"
+def lakeshore_temperature_status(reading, label: str) -> tuple[str, str]:
+    """The line and its level ("unknown", "ok", "high" or "fault") from a supply reading's two ERST? numbers."""
+    if not reading:
+        return f"{label} temp --", "unknown"
+    if int(reading.get("hardware_errors", 0)) >> LAKESHORE_TEMPERATURE_FAULT_BIT & 1:
+        return f"{label} temp > {LAKESHORE_TEMPERATURE_FAULT_C} °C", "fault"
+    if int(reading.get("operational_errors", 0)) >> LAKESHORE_TEMPERATURE_HIGH_BIT & 1:
+        return f"{label} temp > {LAKESHORE_TEMPERATURE_HIGH_C} °C", "high"
+    return f"{label} temp < {LAKESHORE_TEMPERATURE_HIGH_C} °C", "ok"
+def lakeshore_temperature_warning(label: str, level: str) -> str:
+    if level == "fault":
+        return (f"WARNING: {label} temperature fault, its cold plate is above {LAKESHORE_TEMPERATURE_FAULT_C} °C: it sets its "
+                "output to 0 A and turns itself off within 10 s. Check the cooling water.")
+    return (f"WARNING: {label} temperature high, its cold plate is above {LAKESHORE_TEMPERATURE_HIGH_C} °C: it has set its "
+            f"output to 0 A and takes no setpoint until it is below {LAKESHORE_TEMPERATURE_HIGH_C} °C. Check the cooling water.")
+def lakeshore_temperature_show(variable, widget, controller, chosen: bool) -> str:
+    """Write the line (empty when another supply is chosen), red when a temperature bit is set; returns the level."""
+    if controller is None or not chosen:
+        text, level = "", "off"
+    else:
+        text, level = lakeshore_temperature_status(controller.reading if controller.connected else None, controller.short_label)
+    variable.set(text)
+    if widget is not None:
+        try:
+            widget.configure(foreground=THEME_COLORS["danger"] if level in ("high", "fault") else "")
+        except Exception:
+            pass
+    return level
 RTE_MATRIX_TABS = ("Auto-SHHV",)
 RTE_RUN_NAMES = {"Auto-SHHV": "SHHV"}
 K3706_DEFAULT_RESOURCE = "GPIB0::16::INSTR"

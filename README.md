@@ -241,6 +241,16 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   stage controls, the pulse row, the files, run logs and start questions. The
   saved rows and the run's settings have one more entry, `measurement` (PHE,
   SHHV, SSE, Switch-IP, NLH, AHE or Switch-OOP); the `module` column still says SHHV.
+- **Magnet supply temperature** (2026-12-09, user: "add a temperature status show of LS643 & LS648 in RT & FMR
+  program correspondingly", then "warning if it exceed 35 degree"): right of **Set field** is a line for the Lake
+  Shore supply's temperature state, e.g. `LS643 temp < 40 °C`.
+  - The 643 and the 648 send **no temperature over GPIB** (no such query in their manuals' command lists or in Lake
+    Shore's own driver; the number is on the front panel only), so a warning at 35 °C cannot be made by the program.
+  - What they report is two bits of `ERST?`, which the program reads already (every second while idle, and at every poll of a ramp): *temperature high*, cold plate above 40 °C, where the supply sets its output to 0 A and takes no
+    setpoint until it is below 40 °C; and *temperature fault*, above 45 °C, where it turns itself off within 10 s.
+  - The line reads `< 40 °C` while neither bit is set, `> 40 °C` or `> 45 °C` in red when one is, with a WARNING line
+    in the log each time it appears; `--` while the supply is not connected, and nothing with the KEPCO chosen.
+  - Nothing new is sent to the supply. During a scan the line is as new as the last ramp of the supply: while a field is held with no ramp, the supply is not asked.
 - **Lock-in ranges** (2026-12-02, user: "Automatically decrease the lock-in amplifier's sensitivity range by
   one step when the measured signal falls below 10% of the current full-scale range. Implement appropriate
   hysteresis and a minimum delay between range adjustments ... In the RT program."; then "use 3 s minimum

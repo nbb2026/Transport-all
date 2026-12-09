@@ -1206,7 +1206,78 @@ SOURCE_REPLACE = (
     ("                        widget.grid(in_=instruments, row=index, column=1, columnspan=1, sticky='w', padx=(RTE_LIVE_BESIDE_PAD_PX, 0), pady=0)\n",
      "                        row, column, span = ((0, 1, 2), (1, 1, 1), (1, 2, 1))[index] if len(live) == 3 else (index, 1, 1)\n"
      "                        widget.grid(in_=instruments, row=row, column=column, columnspan=span, sticky='w', padx=(RTE_LIVE_BESIDE_PAD_PX if column == 1 else 6, 0), pady=0)\n"),
+    # The LS643's temperature state right of Set field (user, 2026-12-09: "add a temperature status show of LS643 & LS648
+    # in RT & FMR program correspondingly", then "warning if it exceed 35 degree").  The 643 sends no temperature over
+    # GPIB (its manual's command list, and Lake Shore's own driver, have no such query: the number is on the front panel
+    # only), so the 35 °C warning cannot be made; what it does report is two bits of ERST?, which the program reads
+    # already (every second while idle, and at every poll of a ramp): "temperature high" (cold plate above 40 °C: the
+    # supply sets its output to 0 A and takes no setpoint until it is below 40 °C) and "temperature fault" (above
+    # 45 °C: it turns itself off within 10 s).  The line shows which side of 40 °C the supply is on and turns red, with
+    # a line in the log, when either bit is set.  Nothing new is sent to the supply.  The line is written again each
+    # time the supply's live line is (a trace on it): that is everywhere a new reading of the supply is shown.
+    ("        self.rte_set_field_button.grid(row=0, column=4, padx=(3, 0))\n",
+     "        self.rte_set_field_button.grid(row=0, column=4, padx=(3, 0))\n"
+     "        self.rte_magnet_temperature = tk.StringVar(value='')\n"
+     "        self.rte_magnet_temperature_label = ttk.Label(field_set, textvariable=self.rte_magnet_temperature, width=LAKESHORE_TEMPERATURE_LABEL_CHARS)\n"
+     "        self.rte_magnet_temperature_label.grid(row=0, column=5, padx=(8, 0))\n"
+     "        if laid_out:\n"
+     "            self.rte_drive_live.trace_add('write', lambda *_: self._rte_show_magnet_temperature())\n"),
+    ("    def _rte_magnet_progress(self, reading):\n", r"""    def _rte_show_magnet_temperature(self):
+        state = self.__dict__
+        variable = state.get('rte_magnet_temperature')
+        if variable is None:
+            return
+        controller = (state.get('rte_controllers') or {}).get('lakeshore')
+        level = lakeshore_temperature_show(variable, state.get('rte_magnet_temperature_label'), controller, self._rte_lakeshore_chosen())
+        if level != state.get('rte_magnet_temperature_level'):
+            self.rte_magnet_temperature_level = level
+            if level in ('high', 'fault'):
+                self.thread_log(f'{self.ppms_page_name} ' + lakeshore_temperature_warning(controller.short_label, level))
+    def _rte_magnet_progress(self, reading):
+"""),
 )
+
+# ---- The magnet supply's temperature state (see "The LS643's temperature state" in SOURCE_REPLACE) ------------------
+LAKESHORE_TEMPERATURE_HIGH_BIT = 2      # ERST? operational errors: "temperature high"
+LAKESHORE_TEMPERATURE_FAULT_BIT = 4     # ERST? hardware errors: "temperature fault"
+LAKESHORE_TEMPERATURE_HIGH_C = 40       # the 643 and 648 manuals: "Cold plate temperature is over 40 °C"
+LAKESHORE_TEMPERATURE_FAULT_C = 45      # ... "over 45 °C"
+LAKESHORE_TEMPERATURE_LABEL_CHARS = 18  # "LS643 temp < 40 °C"
+
+
+def lakeshore_temperature_status(reading, label: str) -> tuple[str, str]:
+    """The line and its level ("unknown", "ok", "high" or "fault") from a supply reading's two ERST? numbers."""
+    if not reading:
+        return f"{label} temp --", "unknown"
+    if int(reading.get("hardware_errors", 0)) >> LAKESHORE_TEMPERATURE_FAULT_BIT & 1:
+        return f"{label} temp > {LAKESHORE_TEMPERATURE_FAULT_C} °C", "fault"
+    if int(reading.get("operational_errors", 0)) >> LAKESHORE_TEMPERATURE_HIGH_BIT & 1:
+        return f"{label} temp > {LAKESHORE_TEMPERATURE_HIGH_C} °C", "high"
+    return f"{label} temp < {LAKESHORE_TEMPERATURE_HIGH_C} °C", "ok"
+
+
+def lakeshore_temperature_warning(label: str, level: str) -> str:
+    if level == "fault":
+        return (f"WARNING: {label} temperature fault, its cold plate is above {LAKESHORE_TEMPERATURE_FAULT_C} °C: it sets its "
+                "output to 0 A and turns itself off within 10 s. Check the cooling water.")
+    return (f"WARNING: {label} temperature high, its cold plate is above {LAKESHORE_TEMPERATURE_HIGH_C} °C: it has set its "
+            f"output to 0 A and takes no setpoint until it is below {LAKESHORE_TEMPERATURE_HIGH_C} °C. Check the cooling water.")
+
+
+def lakeshore_temperature_show(variable, widget, controller, chosen: bool) -> str:
+    """Write the line (empty when another supply is chosen), red when a temperature bit is set; returns the level."""
+    if controller is None or not chosen:
+        text, level = "", "off"
+    else:
+        text, level = lakeshore_temperature_status(controller.reading if controller.connected else None, controller.short_label)
+    variable.set(text)
+    if widget is not None:
+        try:
+            widget.configure(foreground=THEME_COLORS["danger"] if level in ("high", "fault") else "")
+        except Exception:
+            pass
+    return level
+
 
 # SSE's geometry buttons (see the SOURCE_REPLACE block "SSE's stage row"): the text on the button and the tag in the file name.
 RTE_GEOMETRY_TABS = ("SSE",)

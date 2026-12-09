@@ -70,6 +70,10 @@ EXTRA_IMPORTS = (
 # the run's own name, <stem>_copy.csv, in the run folder; the program log is named after this program.  The names of
 # the files a scan makes, of the CSV's columns and of the log's fields are as they were: the analysis scripts read them.
 SOURCE_REPLACE = (
+    # The LS648's program cap is 40 A in Transport_FMR, as the LS643's (user, 2026-12-09: "For the FMR program, the max
+    # magnet current is 40A also.").  The 648's own LIMIT? current still applies below it.
+    ('"648": {"label": "Lake Shore 648", "short": "LS648", "model": "MODEL648", "max_current_a": 100.0,',
+     '"648": {"label": "Lake Shore 648", "short": "LS648", "model": "MODEL648", "max_current_a": 40.0,'),
     ('            initialfile=time.strftime("STFMR_FMR_%Y%m%d_%H%M%S.csv"),\n',
      '            initialfile=f"{Path(where).name}_copy.csv" if where else time.strftime("STFMR_FMR_%Y%m%d_%H%M%S.csv"),\n'),
     ('            initialfile=time.strftime(\n                "STFMR_frequency_sweep_%Y%m%d_%H%M%S.csv"\n            ),\n',

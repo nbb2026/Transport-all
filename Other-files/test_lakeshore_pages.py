@@ -326,7 +326,7 @@ class StfmrLs648ChoiceTests(unittest.TestCase):
         ls = a.stfmr_lockin_controllers["lakeshore"]
         self.assertIsNot(ls, old)
         self.assertEqual((ls.model, ls.short_label, ls.program_max_a, ls.owner_scope),
-                         ("648", "LS648", 100.0, "STFMR"))
+                         ("648", "LS648", 40.0, "STFMR"))  # LS648 40 A in Transport_FMR since 2026-12-09 (user: "For the FMR program, the max magnet current is 40A also.")
         self.assertFalse(ls.connected)
         self.assertEqual(a.stfmr_lockin_magnet_choice, "LS648")
         self.assertTrue(a._stfmr_lockin_lakeshore_chosen())
@@ -477,7 +477,7 @@ class FmrLakeShoreTests(fmr_run.FmrRun):
         self.assertEqual({row[-4] for row in rows[1:]}, {"LS648"})
         events = self.events(self.folder)
         self.assertEqual(events[0]["settings"]["outputs_zeroed_at_end"], ["LS648", "PNA RF"])
-        self.assertEqual(events[0]["settings"]["magnet_supply"]["program_max_a"], 100.0)
+        self.assertEqual(events[0]["settings"]["magnet_supply"]["program_max_a"], 40.0)  # LS648 40 A in Transport_FMR since 2026-12-09 (user: "For the FMR program, the max magnet current is 40A also.")
         self.assertEqual({k: events[-2][k] for k in ("LS648", "PNA RF")}, {"LS648": "zeroed", "PNA RF": "zeroed"})
         self.assertEqual(a.stfmr_fmr_status_var.get(), "Completed; LS648 and RF zeroed; 6 points saved")
         self.assertLessEqual(abs(fake.current), 0.01)
@@ -494,19 +494,19 @@ class FmrLakeShoreTests(fmr_run.FmrRun):
 
     def test_apply_and_zero_off_ramp_on_the_worker(self):
         a, controller, fake = self.make_ls()
-        a.stfmr_output_target_var = fmr_run.Var("-60")
+        a.stfmr_output_target_var = fmr_run.Var("-30")
         a.apply_stfmr_kepco_output()
         self.error.assert_not_called()
-        self.assertAlmostEqual(fake.current, -60.0, places=6)
-        self.assertEqual(a.stfmr_status_var.get(), "LS648 at -60 A; check the 475")
-        self.assertEqual(a.stfmr_kepco_current_var.get(), "I: -60 A")
+        self.assertAlmostEqual(fake.current, -30.0, places=6)
+        self.assertEqual(a.stfmr_status_var.get(), "LS648 at -30 A; check the 475")
+        self.assertEqual(a.stfmr_kepco_current_var.get(), "I: -30 A")
         a.zero_stfmr_kepco_output()
         self.assertLessEqual(abs(fake.current), 0.01)
         self.assertEqual(a.stfmr_kepco_output_var.get(), "At 0 A")
         self.assertEqual(fake.page_threads(), {a.stfmr_executor.ident})
-        a.stfmr_output_target_var = fmr_run.Var("100.5")
+        a.stfmr_output_target_var = fmr_run.Var("40.5")
         a.apply_stfmr_kepco_output()
-        self.assertIn("within ±100 A", self.error.call_args.args[1])
+        self.assertIn("within ±40 A", self.error.call_args.args[1])  # LS648 40 A in Transport_FMR since 2026-12-09 (user: "For the FMR program, the max magnet current is 40A also.")
 
     def test_without_a_worker_the_end_never_zeroes_the_lakeshore_on_the_tk_thread(self):
         a, controller, fake = self.make_ls()

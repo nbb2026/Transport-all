@@ -73,6 +73,9 @@ beside the exe. Tests: `test_update_bat.py`.
   start questions are the main program's.
 - **Log**: the communication log, with pause, copy and save.
 
+**Magnet current cap** (2026-12-09, user: "For the FMR program, the max magnet current is 40A also."):
+the LS648 is held to ±40 A by the program, as the LS643; the supply's own LIMIT? current still applies below it.
+
 **FMR page, continuous field sweep** (2026-12-01, user: "make the Transport_FMR
 measure like the labview pls. the field sweep should be very fast"). This is
 what the lab's LabVIEW FMR program does, read from an NI I/O Trace of it:

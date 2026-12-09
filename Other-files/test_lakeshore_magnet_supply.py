@@ -218,7 +218,7 @@ class ConnectTests(unittest.TestCase):
                 self.assertEqual(fake.commands[:9], ["*IDN?", "SETI?", "RDGI?", "RDGV?", "RATE?", "LIMIT?",
                                                      "XPGM?", "OPST?", "ERST?"])
                 self.assertTrue({"MAGWTR?", "INTWTR?", "RSEG?"} <= set(fake.commands))
-                self.assertEqual(controller.program_max_a, 40.0 if model == "643" else 100.0)
+                self.assertEqual(controller.program_max_a, 40.0)  # LS648 40 A in Transport_FMR since 2026-12-09 (user: "For the FMR program, the max magnet current is 40A also.")
                 self.assertEqual(controller.effective_max_a, controller.program_max_a)
                 self.assertEqual(controller.effective_max_rate_a_s, 10.0)
                 self.assertEqual(controller.arm_problem, "")
@@ -272,8 +272,8 @@ class ConnectTests(unittest.TestCase):
         self.assertEqual(fake.sent(), [])
         release(controller)
         controller, fake, _clock = connected_supply("648")
-        with self.assertRaisesRegex(ValueError, "100 A"):
-            controller.ramp_to(-100.5, 1.0)
+        with self.assertRaisesRegex(ValueError, "40 A"):  # LS648 40 A in Transport_FMR since 2026-12-09 (user: "For the FMR program, the max magnet current is 40A also.")
+            controller.ramp_to(-40.5, 1.0)
         self.assertEqual(fake.sent(), [])
         release(controller)
 

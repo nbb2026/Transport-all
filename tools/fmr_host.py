@@ -144,6 +144,34 @@ SOURCE_REPLACE = (
      '            if self.instrument is not None:\n'
      '                self._write("SENS1:SWE:MODE HOLD")\n'
      '    def trigger_and_read(self, selected) -> dict[str, float]:\n'),
+    # The magnet supply's temperature state beside Set field, on both pages (user, 2026-12-09: "add a temperature status
+    # show of LS643 & LS648 in RT & FMR program correspondingly", then "warning if it exceed 35 degree").  The 643 and
+    # the 648 send no temperature over GPIB (their manuals' command lists, and Lake Shore's own driver, have no such
+    # query: the number is on the front panel only), so the 35 °C warning cannot be made; what they do report is two
+    # bits of ERST?, which the program reads already: "temperature high" (cold plate above 40 °C: the supply sets its
+    # output to 0 A and takes no setpoint until it is below 40 °C) and "temperature fault" (above 45 °C: it turns
+    # itself off within 10 s).  The line shows which side of 40 °C the supply is on and turns red, with a line in the
+    # log, when either bit is set.  Nothing new is sent to the supply.
+    ("        self.stfmr_set_field_button.grid(row=0, column=4, padx=2)\n",
+     "        self.stfmr_set_field_button.grid(row=0, column=4, padx=2)\n"
+     "        self.stfmr_magnet_temperature_label = ttk.Label(field_row, textvariable=self.stfmr_magnet_temperature_var, width=LAKESHORE_TEMPERATURE_LABEL_CHARS)\n"
+     "        self.stfmr_magnet_temperature_label.grid(row=0, column=5, padx=(8, 0))\n"),
+    ("        self.stfmr_lockin_set_field_button.grid(row=0, column=4, padx=(3, 0))\n",
+     "        self.stfmr_lockin_set_field_button.grid(row=0, column=4, padx=(3, 0))\n"
+     "        self.stfmr_lockin_magnet_temperature_label = ttk.Label(field_row, textvariable=self.stfmr_lockin_magnet_temperature_var, width=LAKESHORE_TEMPERATURE_LABEL_CHARS)\n"
+     "        self.stfmr_lockin_magnet_temperature_label.grid(row=0, column=5, padx=(8, 0))\n"),
+    # ... its Tk variable beside the page's others (the builders make no variables: tests run them without Tk).
+    ('        self.stfmr_kepco_output_var = tk.StringVar(value="OUTP: --")\n',
+     '        self.stfmr_kepco_output_var = tk.StringVar(value="OUTP: --")\n        self.stfmr_magnet_temperature_var = tk.StringVar(value="")\n'),
+    ('        self.stfmr_lockin_kepco_output_var = tk.StringVar(value="OUTP: OFF")\n',
+     '        self.stfmr_lockin_kepco_output_var = tk.StringVar(value="OUTP: OFF")\n        self.stfmr_lockin_magnet_temperature_var = tk.StringVar(value="")\n'),
+    # ... shown again wherever the supply's state is shown, and when the supply is chosen.
+    ('    def _show_stfmr_lakeshore_state(self) -> None:\n        if not hasattr(self, "stfmr_kepco_mode_var"):\n            return\n',
+     '    def _show_stfmr_lakeshore_state(self) -> None:\n        self._show_stfmr_magnet_temperature()\n        if not hasattr(self, "stfmr_kepco_mode_var"):\n            return\n'),
+    ('    def _show_stfmr_lockin_kepco_state(self) -> None:\n        if not hasattr(self, "stfmr_lockin_kepco_mode_var"):\n            return\n',
+     '    def _show_stfmr_lockin_kepco_state(self) -> None:\n        self._show_stfmr_magnet_temperature(lockin=True)\n        if not hasattr(self, "stfmr_lockin_kepco_mode_var"):\n            return\n'),
+    ("    def _stfmr_show_magnet_choice(self) -> None:\n", "    def _stfmr_show_magnet_choice(self) -> None:\n        self._show_stfmr_magnet_temperature()\n"),
+    ("    def _stfmr_lockin_show_magnet_choice(self) -> None:\n", "    def _stfmr_lockin_show_magnet_choice(self) -> None:\n        self._show_stfmr_magnet_temperature(lockin=True)\n"),
 )
 REPLACE = {
     "'NH.ProfChen.MagnetoElectroOpticalMicrowaveTransport'": "'NH.ProfChen.TransportFMR'",
@@ -186,6 +214,48 @@ def stfmr_fmr_read_while_ramping(read, done, emit, wait_s) -> int:
         if last:
             return count
         done.wait(wait_s)
+
+
+# ---- The magnet supply's temperature state (see "The magnet supply's temperature state" in SOURCE_REPLACE) ----------
+LAKESHORE_TEMPERATURE_HIGH_BIT = 2      # ERST? operational errors: "temperature high"
+LAKESHORE_TEMPERATURE_FAULT_BIT = 4     # ERST? hardware errors: "temperature fault"
+LAKESHORE_TEMPERATURE_HIGH_C = 40       # the 643 and 648 manuals: "Cold plate temperature is over 40 °C"
+LAKESHORE_TEMPERATURE_FAULT_C = 45      # ... "over 45 °C"
+LAKESHORE_TEMPERATURE_LABEL_CHARS = 18  # "LS648 temp < 40 °C"
+
+
+def lakeshore_temperature_status(reading, label: str) -> tuple[str, str]:
+    """The line and its level ("unknown", "ok", "high" or "fault") from a supply reading's two ERST? numbers."""
+    if not reading:
+        return f"{label} temp --", "unknown"
+    if int(reading.get("hardware_errors", 0)) >> LAKESHORE_TEMPERATURE_FAULT_BIT & 1:
+        return f"{label} temp > {LAKESHORE_TEMPERATURE_FAULT_C} °C", "fault"
+    if int(reading.get("operational_errors", 0)) >> LAKESHORE_TEMPERATURE_HIGH_BIT & 1:
+        return f"{label} temp > {LAKESHORE_TEMPERATURE_HIGH_C} °C", "high"
+    return f"{label} temp < {LAKESHORE_TEMPERATURE_HIGH_C} °C", "ok"
+
+
+def lakeshore_temperature_warning(label: str, level: str) -> str:
+    if level == "fault":
+        return (f"WARNING: {label} temperature fault, its cold plate is above {LAKESHORE_TEMPERATURE_FAULT_C} °C: it sets its "
+                "output to 0 A and turns itself off within 10 s. Check the cooling water.")
+    return (f"WARNING: {label} temperature high, its cold plate is above {LAKESHORE_TEMPERATURE_HIGH_C} °C: it has set its "
+            f"output to 0 A and takes no setpoint until it is below {LAKESHORE_TEMPERATURE_HIGH_C} °C. Check the cooling water.")
+
+
+def lakeshore_temperature_show(variable, widget, controller, chosen: bool) -> str:
+    """Write the line (empty when another supply is chosen), red when a temperature bit is set; returns the level."""
+    if controller is None or not chosen:
+        text, level = "", "off"
+    else:
+        text, level = lakeshore_temperature_status(controller.reading if controller.connected else None, controller.short_label)
+    variable.set(text)
+    if widget is not None:
+        try:
+            widget.configure(foreground=THEME_COLORS["danger"] if level in ("high", "fault") else "")
+        except Exception:
+            pass
+    return level
 
 
 MAIN_WINDOW_TITLE = "Transport_FMR_NH"
@@ -283,6 +353,21 @@ class CombinedControlApp:
                 self.executor.shutdown(wait=False, cancel_futures=True)
                 self.post_ui(finish_window_close)
         threading.Thread(target=close_everything, name="fmr-safe-shutdown", daemon=True).start()
+
+    def _show_stfmr_magnet_temperature(self, lockin: bool = False) -> None:
+        state = self.__dict__
+        variable = state.get("stfmr_lockin_magnet_temperature_var" if lockin else "stfmr_magnet_temperature_var")
+        if variable is None:
+            return
+        label = state.get("stfmr_lockin_magnet_temperature_label" if lockin else "stfmr_magnet_temperature_label")
+        controller = (state.get("stfmr_lockin_controllers" if lockin else "stfmr_controllers") or {}).get("lakeshore")
+        chosen = self._stfmr_lockin_lakeshore_chosen() if lockin else self._stfmr_lakeshore_chosen()
+        level = lakeshore_temperature_show(variable, label, controller, chosen)
+        shown = "stfmr_lockin_magnet_temperature_level" if lockin else "stfmr_magnet_temperature_level"
+        if level != state.get(shown):
+            state[shown] = level
+            if level in ("high", "fault"):
+                self.thread_log(("STFMR " if lockin else "FMR ") + lakeshore_temperature_warning(controller.short_label, level))
 
     def start_stfmr_fmr_scan(self) -> None:
         if self._stfmr_scans_busy() or self._stfmr_magnet_jobs_pending():

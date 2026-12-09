@@ -6221,6 +6221,7 @@ class CombinedControlApp:
         self.stfmr_kepco_current_var = tk.StringVar(value="I: -- A")
         self.stfmr_kepco_voltage_var = tk.StringVar(value="V: -- V")
         self.stfmr_kepco_output_var = tk.StringVar(value="OUTP: --")
+        self.stfmr_magnet_temperature_var = tk.StringVar(value="")
         self.stfmr_gauss_field_var = tk.StringVar(value="-- G")
         self.stfmr_gauss_status_var = tk.StringVar(value="Waiting for gaussmeter connection")
         self.stfmr_gauss_auto_var = tk.BooleanVar(value=True)
@@ -6327,6 +6328,7 @@ class CombinedControlApp:
         self.stfmr_lockin_kepco_current_var = tk.StringVar(value="I: -- A")
         self.stfmr_lockin_kepco_voltage_var = tk.StringVar(value="V: -- V")
         self.stfmr_lockin_kepco_output_var = tk.StringVar(value="OUTP: OFF")
+        self.stfmr_lockin_magnet_temperature_var = tk.StringVar(value="")
         self.stfmr_lockin_meter_var = tk.StringVar(value="MFLI")
         self.stfmr_lockin_sr830_reference_var = tk.StringVar(value=STFMR_LOCKIN_SR830_DEFAULT_REFERENCE_INPUT)
         self.stfmr_lockin_sr830_auto_range_var = tk.BooleanVar(value=True)
@@ -6610,6 +6612,8 @@ class CombinedControlApp:
         ttk.Entry(field_row, textvariable=self.stfmr_field_tolerance_var, width=5).grid(row=0, column=3, padx=(0, 8))
         self.stfmr_set_field_button = ttk.Button(field_row, text='Set field', command=self.set_stfmr_field, state='disabled')
         self.stfmr_set_field_button.grid(row=0, column=4, padx=2)
+        self.stfmr_magnet_temperature_label = ttk.Label(field_row, textvariable=self.stfmr_magnet_temperature_var, width=LAKESHORE_TEMPERATURE_LABEL_CHARS)
+        self.stfmr_magnet_temperature_label.grid(row=0, column=5, padx=(8, 0))
         instruments = ttk.LabelFrame(top, text='FMR instrument connections', padding=self._ui_px(6, 4))
         instruments.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
         labels = {'kepco': 'KEPCO4886', 'gauss': 'LS475', 'vna': 'PNA'}
@@ -6818,6 +6822,8 @@ class CombinedControlApp:
         ttk.Entry(field_row, textvariable=self.stfmr_lockin_field_tolerance_var, width=4).grid(row=0, column=3, padx=3)
         self.stfmr_lockin_set_field_button = ttk.Button(field_row, text='Set field', width=8, command=self.set_stfmr_lockin_field, state='disabled')
         self.stfmr_lockin_set_field_button.grid(row=0, column=4, padx=(3, 0))
+        self.stfmr_lockin_magnet_temperature_label = ttk.Label(field_row, textvariable=self.stfmr_lockin_magnet_temperature_var, width=LAKESHORE_TEMPERATURE_LABEL_CHARS)
+        self.stfmr_lockin_magnet_temperature_label.grid(row=0, column=5, padx=(8, 0))
         mode_label = ttk.Label(field_output, text="Output mode:")
         mode_label.grid(row=1, column=0, sticky="e")
         manual_mode = ttk.Combobox(field_output, textvariable=self.stfmr_lockin_manual_mode_var, values=('Current', 'Voltage'), state='readonly', width=8)
@@ -7390,6 +7396,7 @@ class CombinedControlApp:
         controllers = self.__dict__.get("stfmr_lockin_controllers") or {}
         return getattr(controllers.get("lakeshore"), "short_label", "LS643")
     def _stfmr_lockin_show_magnet_choice(self) -> None:
+        self._show_stfmr_magnet_temperature(lockin=True)
         lakeshore = self._stfmr_lockin_lakeshore_chosen()
         for key, widgets in (self.__dict__.get("stfmr_lockin_supply_widgets") or {}).items():
             for widget in widgets:
@@ -7589,6 +7596,7 @@ class CombinedControlApp:
             self.stfmr_lockin_manual_target_label_var.set("Target current A:")
             self.stfmr_lockin_manual_limit_label_var.set("Voltage limit V:")
     def _show_stfmr_lockin_kepco_state(self) -> None:
+        self._show_stfmr_magnet_temperature(lockin=True)
         if not hasattr(self, "stfmr_lockin_kepco_mode_var"):
             return
         if self._stfmr_lockin_lakeshore_chosen():
@@ -10766,6 +10774,7 @@ class CombinedControlApp:
         self.thread_log(f"FMR magnet supply: {choice}")
         self._stfmr_show_magnet_choice()
     def _stfmr_show_magnet_choice(self) -> None:
+        self._show_stfmr_magnet_temperature()
         lakeshore = self._stfmr_lakeshore_chosen()
         for key, widgets in (self.__dict__.get("stfmr_supply_widgets") or {}).items():
             for widget in widgets:
@@ -10796,6 +10805,7 @@ class CombinedControlApp:
             self.read_stfmr_kepco_once()
         self._set_stfmr_scan_busy(self._stfmr_scans_busy())
     def _show_stfmr_lakeshore_state(self) -> None:
+        self._show_stfmr_magnet_temperature()
         if not hasattr(self, "stfmr_kepco_mode_var"):
             return
         controller = self.stfmr_controllers["lakeshore"]
@@ -12995,6 +13005,20 @@ class CombinedControlApp:
                 self.executor.shutdown(wait=False, cancel_futures=True)
                 self.post_ui(finish_window_close)
         threading.Thread(target=close_everything, name="fmr-safe-shutdown", daemon=True).start()
+    def _show_stfmr_magnet_temperature(self, lockin: bool = False) -> None:
+        state = self.__dict__
+        variable = state.get("stfmr_lockin_magnet_temperature_var" if lockin else "stfmr_magnet_temperature_var")
+        if variable is None:
+            return
+        label = state.get("stfmr_lockin_magnet_temperature_label" if lockin else "stfmr_magnet_temperature_label")
+        controller = (state.get("stfmr_lockin_controllers" if lockin else "stfmr_controllers") or {}).get("lakeshore")
+        chosen = self._stfmr_lockin_lakeshore_chosen() if lockin else self._stfmr_lakeshore_chosen()
+        level = lakeshore_temperature_show(variable, label, controller, chosen)
+        shown = "stfmr_lockin_magnet_temperature_level" if lockin else "stfmr_magnet_temperature_level"
+        if level != state.get(shown):
+            state[shown] = level
+            if level in ("high", "fault"):
+                self.thread_log(("STFMR " if lockin else "FMR ") + lakeshore_temperature_warning(controller.short_label, level))
     def start_stfmr_fmr_scan(self) -> None:
         if self._stfmr_scans_busy() or self._stfmr_magnet_jobs_pending():
             return
@@ -14010,6 +14034,39 @@ def main() -> None:
     finally:
         app.safe_close_hardware()
         app.executor.shutdown(wait=False, cancel_futures=True)
+LAKESHORE_TEMPERATURE_HIGH_BIT = 2      # ERST? operational errors: "temperature high"
+LAKESHORE_TEMPERATURE_FAULT_BIT = 4     # ERST? hardware errors: "temperature fault"
+LAKESHORE_TEMPERATURE_HIGH_C = 40       # the 643 and 648 manuals: "Cold plate temperature is over 40 °C"
+LAKESHORE_TEMPERATURE_FAULT_C = 45      # ... "over 45 °C"
+LAKESHORE_TEMPERATURE_LABEL_CHARS = 18  # "LS648 temp < 40 °C"
+def lakeshore_temperature_status(reading, label: str) -> tuple[str, str]:
+    """The line and its level ("unknown", "ok", "high" or "fault") from a supply reading's two ERST? numbers."""
+    if not reading:
+        return f"{label} temp --", "unknown"
+    if int(reading.get("hardware_errors", 0)) >> LAKESHORE_TEMPERATURE_FAULT_BIT & 1:
+        return f"{label} temp > {LAKESHORE_TEMPERATURE_FAULT_C} °C", "fault"
+    if int(reading.get("operational_errors", 0)) >> LAKESHORE_TEMPERATURE_HIGH_BIT & 1:
+        return f"{label} temp > {LAKESHORE_TEMPERATURE_HIGH_C} °C", "high"
+    return f"{label} temp < {LAKESHORE_TEMPERATURE_HIGH_C} °C", "ok"
+def lakeshore_temperature_warning(label: str, level: str) -> str:
+    if level == "fault":
+        return (f"WARNING: {label} temperature fault, its cold plate is above {LAKESHORE_TEMPERATURE_FAULT_C} °C: it sets its "
+                "output to 0 A and turns itself off within 10 s. Check the cooling water.")
+    return (f"WARNING: {label} temperature high, its cold plate is above {LAKESHORE_TEMPERATURE_HIGH_C} °C: it has set its "
+            f"output to 0 A and takes no setpoint until it is below {LAKESHORE_TEMPERATURE_HIGH_C} °C. Check the cooling water.")
+def lakeshore_temperature_show(variable, widget, controller, chosen: bool) -> str:
+    """Write the line (empty when another supply is chosen), red when a temperature bit is set; returns the level."""
+    if controller is None or not chosen:
+        text, level = "", "off"
+    else:
+        text, level = lakeshore_temperature_status(controller.reading if controller.connected else None, controller.short_label)
+    variable.set(text)
+    if widget is not None:
+        try:
+            widget.configure(foreground=THEME_COLORS["danger"] if level in ("high", "fault") else "")
+        except Exception:
+            pass
+    return level
 def run() -> None:
     """The installed command (pyproject.toml: transport-fmr)."""
     main()

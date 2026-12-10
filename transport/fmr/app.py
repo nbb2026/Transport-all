@@ -6330,7 +6330,7 @@ class CombinedControlApp:
         self.stfmr_fmr_frequency_var = tk.StringVar(value="2")
         self.stfmr_fmr_frequency_stop_var = tk.StringVar(value="12")
         self.stfmr_fmr_frequency_step_var = tk.StringVar(value="1")
-        self.stfmr_fmr_power_var = tk.StringVar(value=f'{STFMR_PNA_DEFAULT_POWER_DBM:g}')
+        self.stfmr_fmr_power_var = tk.StringVar(value=f'{STFMR_FMR_DEFAULT_POWER_START_DBM:g}')
         self.stfmr_fmr_power_stop_var = tk.StringVar(value=f'{STFMR_FMR_DEFAULT_POWER_STOP_DBM:g}')
         self.stfmr_fmr_power_step_var = tk.StringVar(value=f'{STFMR_FMR_DEFAULT_POWER_STEP_DB:g}')
         self.stfmr_fmr_start_current_var = tk.StringVar(value="-15")
@@ -14634,7 +14634,7 @@ def main() -> None:
     finally:
         app.safe_close_hardware()
         app.executor.shutdown(wait=False, cancel_futures=True)
-STFMR_FMR_DEFAULT_POWER_STOP_DBM = 0.0      # the page opens with -10 to 0 dBm in 2 dB: 6 powers (user, 2026-12-10)
+STFMR_FMR_DEFAULT_POWER_START_DBM = STFMR_FMR_DEFAULT_POWER_STOP_DBM = -5.0
 STFMR_FMR_DEFAULT_POWER_STEP_DB = 2.0
 STFMR_FMR_MAX_POWERS = 1000                 # as the STFMR page
 STFMR_PNA_POWER_RESOLUTION_DIGITS = 2       # the list's values are rounded to 0.01 dB

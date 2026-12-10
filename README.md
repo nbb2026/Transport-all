@@ -80,8 +80,8 @@ the LS648 is held to ±40 A by the program, as the LS643; the supply's own LIMIT
 box's one *PNA power dBm* is three boxes, **P start dBm**, **P stop dBm** and **P step dB**, a row of their own as
 on the STFMR page.
 - With P start = P stop the scan is the one it was.
-- The page opens with 2 to 12 GHz in 1 GHz steps and -10 to 0 dBm in 2 dB steps: 11 frequencies at 6 powers
-  (user, 2026-12-10: "default 2GHz to 12GHz, step 1GHz; -10 to 0 dBm, step 2 dBm").
+- The page opens with 2 to 12 GHz in 1 GHz steps and one power, -5 dBm (P start -5, P stop -5, P step 2; user,
+  2026-12-10: "default 2GHz to 12GHz, step 1GHz", then "default -5dBm to -5dBm, step 2dBm").
 - The scan's currents open at -15 to 15 A in 0.1 A steps (user, 2026-12-10: "default -15A to 15A, step 0.1A"; were
   -1 to 1 A in 0.05). The page opens on the LS648; with the 4886 chosen the scan refuses more than its 10 A.
 - The page opens with **S12** ticked, not S21 (user, 2026-12-10: "default use S12").

@@ -107,8 +107,10 @@ class ThePage(unittest.TestCase):
         for line in ('self.stfmr_fmr_frequency_var = tk.StringVar(value="2")', 'self.stfmr_fmr_frequency_stop_var = tk.StringVar(value="12")',
                      'self.stfmr_fmr_frequency_step_var = tk.StringVar(value="1")'):
             self.assertIn(line, made)
-        self.assertEqual((app.STFMR_PNA_DEFAULT_POWER_DBM, app.STFMR_FMR_DEFAULT_POWER_STOP_DBM, app.STFMR_FMR_DEFAULT_POWER_STEP_DB), (-10.0, 0.0, 2.0))
-        self.assertEqual(levels("-10", "0", "2"), (-10.0, -8.0, -6.0, -4.0, -2.0, 0.0))
+        # The powers: one, -5 dBm (user, later on 2026-12-10: "default -5dBm to -5dBm, step 2dBm").
+        self.assertIn('self.stfmr_fmr_power_var = tk.StringVar(value=f"{STFMR_FMR_DEFAULT_POWER_START_DBM:g}")', made)
+        self.assertEqual((app.STFMR_FMR_DEFAULT_POWER_START_DBM, app.STFMR_FMR_DEFAULT_POWER_STOP_DBM, app.STFMR_FMR_DEFAULT_POWER_STEP_DB), (-5.0, -5.0, 2.0))
+        self.assertEqual(levels("-5", "-5", "2"), (-5.0,))
 
     def test_the_page_opens_with_minus_15_to_15_a_in_tenths(self):
         """User, 2026-12-10: "default -15A to 15A, step 0.1A"."""

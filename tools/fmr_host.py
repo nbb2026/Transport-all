@@ -394,7 +394,7 @@ SOURCE_REPLACE = (
     # is and why is above STFMR_FMR_DEFAULT_POWER_STEP_DB.  Its three boxes are a row of their own between the
     # frequency row and the current row, as on the STFMR page; "PNA power dBm" was the first of them.
     ("        self.stfmr_fmr_power_var = tk.StringVar(value=f'{STFMR_PNA_DEFAULT_POWER_DBM:g}')\n",
-     "        self.stfmr_fmr_power_var = tk.StringVar(value=f'{STFMR_PNA_DEFAULT_POWER_DBM:g}')\n"
+     "        self.stfmr_fmr_power_var = tk.StringVar(value=f'{STFMR_FMR_DEFAULT_POWER_START_DBM:g}')\n"
      "        self.stfmr_fmr_power_stop_var = tk.StringVar(value=f'{STFMR_FMR_DEFAULT_POWER_STOP_DBM:g}')\n"
      "        self.stfmr_fmr_power_step_var = tk.StringVar(value=f'{STFMR_FMR_DEFAULT_POWER_STEP_DB:g}')\n"),
     # The page's start values (user, 2026-12-10: "default 2GHz to 12GHz, step 1GHz; -10 to 0 dBm, step 2 dBm"): the
@@ -519,7 +519,8 @@ STFMR_FMR_PLOT_MARKER_POINTS = 300          # a series longer than this is drawn
 # Nothing new is sent to an instrument: the power is the argument configure_cw gets before every frequency's field
 # sweep anyway (SOUR1:POW<port>, read back), and the magnet goes to 0 A between two sweeps as between two frequencies.
 # The fixed-field frequency sweep has it too: the field is set once, then the frequencies are measured at each power.
-STFMR_FMR_DEFAULT_POWER_STOP_DBM = 0.0      # the page opens with -10 to 0 dBm in 2 dB: 6 powers (user, 2026-12-10)
+# The page opens with one power, -5 dBm (user, 2026-12-10: "default -5dBm to -5dBm, step 2dBm"; earlier that day -10 to 0).
+STFMR_FMR_DEFAULT_POWER_START_DBM = STFMR_FMR_DEFAULT_POWER_STOP_DBM = -5.0
 STFMR_FMR_DEFAULT_POWER_STEP_DB = 2.0
 STFMR_FMR_MAX_POWERS = 1000                 # as the STFMR page
 STFMR_PNA_POWER_RESOLUTION_DIGITS = 2       # the list's values are rounded to 0.01 dB

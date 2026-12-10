@@ -73,9 +73,9 @@ SOURCE_REPLACE = (
     # The y-axis title of the fourth STFMR plot was cut in the 1101 px window (2026-12-10); the saved PNG keeps its own.
     ('            "LS475 measured field (G)",\n', '            "LS475 field (G)",\n'),
     ("            self.save_scan_plot_snapshots(recorder, (('plot', self.__dict__.get(canvas)),), points=points, redraw=redraw)\n",
-     "            self.save_scan_plot_snapshots(recorder, (('plot', self.__dict__.get(canvas)),) + ((('plot_port2', self.__dict__.get('stfmr_fmr_port2_canvas')),) if kind == 'fmr' else ()), points=points, redraw=redraw)\n"),
+     "            self.save_scan_plot_snapshots(recorder, (('plot', self.__dict__.get(canvas)),) + ((('plot_right', self.__dict__.get('stfmr_fmr_port2_canvas')),) if kind == 'fmr' else ()), points=points, redraw=redraw)\n"),
     ("            self.save_plot_canvas_snapshot(self.stfmr_fmr_canvas, png_path)\n",
-     "            self.save_plot_canvas_snapshot(self.stfmr_fmr_canvas, png_path)\n            if self.__dict__.get('stfmr_fmr_port2_canvas') is not None:\n                self.save_plot_canvas_snapshot(self.stfmr_fmr_port2_canvas, png_path.with_name(png_path.stem + '_port2.png'))\n"),
+     "            self.save_plot_canvas_snapshot(self.stfmr_fmr_canvas, png_path)\n            if self.__dict__.get('stfmr_fmr_port2_canvas') is not None:\n                self.save_plot_canvas_snapshot(self.stfmr_fmr_port2_canvas, png_path.with_name(png_path.stem + '_plot_right.png'))\n"),
     # "Settle s" in the power row's empty fourth place: the FMR scan box four fields wide (user, 2026-12-10: "two column
     # for the field output, readback and scan setting. put scan setting in the left column").
     ('            ("Settle s:", self.stfmr_fmr_settle_var),\n', ''),
@@ -824,7 +824,7 @@ MAIN_WINDOW_TITLE = "Transport_FMR_NH"
 FMR_SHARED_INSTRUMENTS = ("kepco", "gauss", "lakeshore")
 FMR_CONNECTION_MAX_COLUMNS = 3
 # The FMR tab's S vs field plots: what port 1 drives, what port 2 drives (user, 2026-12-10).  The second plot is saved
-# beside the first: <stem>_plot_port2_snapshot.png at a scan's end, <name>_port2.png with Save CSV + PNG.
+# beside the first: <stem>_plot_right_snapshot.png at a scan's end, <name>_plot_right.png with Save CSV + PNG.
 # One S-parameter a plot, by the Output port (user, 2026-12-10 night): Port 2 → S12 left, S22 right; Port 1 → S21 left, S11 right.
 def fmr_s_plot_title(name: str) -> str:
     return f"{name} (port {name[-1]} drives) vs measured field (G)"

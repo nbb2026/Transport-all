@@ -11134,7 +11134,7 @@ class CombinedControlApp:
         if recorder is not None:
             recorder.event("outputs_zeroed", **{label: results.get(label, "not reported") for label in order})
             canvas, redraw = ('stfmr_fmr_canvas', self._redraw_stfmr_fmr_plot) if kind == 'fmr' else ('stfmr_frequency_canvas', self._redraw_stfmr_frequency_plot)
-            self.save_scan_plot_snapshots(recorder, (('plot', self.__dict__.get(canvas)),) + ((('plot_port2', self.__dict__.get('stfmr_fmr_port2_canvas')),) if kind == 'fmr' else ()), points=points, redraw=redraw)
+            self.save_scan_plot_snapshots(recorder, (('plot', self.__dict__.get(canvas)),) + ((('plot_right', self.__dict__.get('stfmr_fmr_port2_canvas')),) if kind == 'fmr' else ()), points=points, redraw=redraw)
             problems = recorder.close(
                 outcome, points_saved=points, points_planned=total, status=status, outputs=dict(results),
                 error=str(error) if error is not None else None,
@@ -11877,7 +11877,7 @@ class CombinedControlApp:
             self._redraw_stfmr_fmr_plot()
             self.save_plot_canvas_snapshot(self.stfmr_fmr_canvas, png_path)
             if self.__dict__.get('stfmr_fmr_port2_canvas') is not None:
-                self.save_plot_canvas_snapshot(self.stfmr_fmr_port2_canvas, png_path.with_name(png_path.stem + '_port2.png'))
+                self.save_plot_canvas_snapshot(self.stfmr_fmr_port2_canvas, png_path.with_name(png_path.stem + '_plot_right.png'))
         except BaseException as error:
             messagebox.showerror("Save STFMR FMR", str(error), parent=self.root)
             return

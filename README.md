@@ -97,8 +97,8 @@ on the STFMR page.
   and the LS475 readback under each other right; stacked, scan settings first, where the window is too narrow.
   Two S vs field plots side by side under them (user, 2026-12-10: "default two figure for S vs magnetic field: S11
   and S21; S22 and S12"), one S-parameter each by the Output port since that night: Port 2 → S12 left, S22 right;
-  Port 1 → S21 left, S11 right; one not measured says so.  Both are saved: <stem>_plot_snapshot.png + <stem>_plot_port2_snapshot.png, Save CSV + PNG <name>.png +
-  <name>_port2.png.
+  Port 1 → S21 left, S11 right; one not measured says so.  Both are saved: <stem>_plot_snapshot.png + <stem>_plot_right_snapshot.png, Save CSV + PNG <name>.png +
+  <name>_plot_right.png.
   STFMR tab: no empty band under the tabs in the wide layout ("delete the gap and make it compact").
 - The STFMR tab's live values (B, V, the Ref lamp, the MFLI Overload lamp) are on the tab row, right of the Log tab
   and left of "N of M instruments connected", while the STFMR tab is shown (user, 2026-12-10: "move the status of

@@ -233,9 +233,9 @@ class TwoPlots(unittest.TestCase):
 
     def test_both_are_saved(self):
         source = inspect.getsource(app.CombinedControlApp._end_stfmr_fmr_run).replace('"', "'")
-        self.assertIn("(('plot', self.__dict__.get(canvas)),) + ((('plot_port2', self.__dict__.get('stfmr_fmr_port2_canvas')),) if kind == 'fmr' else ())", source)
+        self.assertIn("(('plot', self.__dict__.get(canvas)),) + ((('plot_right', self.__dict__.get('stfmr_fmr_port2_canvas')),) if kind == 'fmr' else ())", source)
         saved = inspect.getsource(app.CombinedControlApp.save_stfmr_fmr_results).replace('"', "'")
-        self.assertIn("self.save_plot_canvas_snapshot(self.stfmr_fmr_port2_canvas, png_path.with_name(png_path.stem + '_port2.png'))", saved)
+        self.assertIn("self.save_plot_canvas_snapshot(self.stfmr_fmr_port2_canvas, png_path.with_name(png_path.stem + '_plot_right.png'))", saved)
 
 
 class ThePlot(unittest.TestCase):

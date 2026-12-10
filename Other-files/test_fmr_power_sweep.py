@@ -110,6 +110,11 @@ class ThePage(unittest.TestCase):
         self.assertEqual((app.STFMR_PNA_DEFAULT_POWER_DBM, app.STFMR_FMR_DEFAULT_POWER_STOP_DBM, app.STFMR_FMR_DEFAULT_POWER_STEP_DB), (-10.0, 0.0, 2.0))
         self.assertEqual(levels("-10", "0", "2"), (-10.0, -8.0, -6.0, -4.0, -2.0, 0.0))
 
+    def test_the_page_opens_with_s12_ticked(self):
+        """User, 2026-12-10: "default use S12"."""
+        made = inspect.getsource(app.CombinedControlApp.__init__).replace("'", '"')
+        self.assertIn('self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name == "S12") for name in STFMR_S_PARAMETERS}', made)
+
     def test_the_boxes_are_read_from_p_start_as_the_scan_read_it(self):
         a = fmr_run.bare_app()
         self.assertEqual(a._stfmr_fmr_powers(-10.0), (-10.0,), "a page without the two boxes: P start alone")

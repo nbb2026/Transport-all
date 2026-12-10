@@ -457,6 +457,9 @@ SOURCE_REPLACE = (
      "            points = [(x_pixel(float(row['pna_frequency_hz']) / 1000000000.0), y_pixel(float(row[name]))) for row in rows if row.get('pna_power_dbm') == power_dbm and math.isfinite(float(row[name]))]\n"),
     ("            legend_x = left + index * max(76, (right - left) / max(1, len(selected)))\n            legend_y = 13\n            canvas.create_line(legend_x, legend_y, legend_x + 15, legend_y, fill=color, width=2)\n            canvas.create_text(legend_x + 19, legend_y, text=name, anchor='w', font=('TkDefaultFont', 8))\n",
      "            legend_x = left + index * max(76, (right - left) / max(1, len(powers) * len(selected)))\n            legend_y = 13\n            canvas.create_line(legend_x, legend_y, legend_x + 15, legend_y, fill=color, width=2)\n            canvas.create_text(legend_x + 19, legend_y, text=name + (f' {power_dbm:g} dBm' if len(powers) > 1 and power_dbm is not None else ''), anchor='w', font=('TkDefaultFont', 8))\n"),
+    # The FMR page opens with S12 ticked, not S21 (user, 2026-12-10: "default use S12").
+    ("        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name == 'S21') for name in STFMR_S_PARAMETERS}\n",
+     "        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name == 'S12') for name in STFMR_S_PARAMETERS}\n"),
     # The plot: one curve for each (power, frequency, S-parameter); the power is in the legend when there is more than one.
     ("        frequencies = sorted({float(row['pna_frequency_hz']) for row in rows})\n        series_count = max(1, len(frequencies) * max(1, len(selected)))\n",
      "        frequencies = sorted({float(row['pna_frequency_hz']) for row in rows})\n"

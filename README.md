@@ -84,7 +84,11 @@ on the STFMR page.
   2026-12-10: "default 2GHz to 12GHz, step 1GHz", then "default -5dBm to -5dBm, step 2dBm").
 - The scan's currents open at -15 to 15 A in 0.1 A steps (user, 2026-12-10: "default -15A to 15A, step 0.1A"; were
   -1 to 1 A in 0.05). The page opens on the LS648; with the 4886 chosen the scan refuses more than its 10 A.
-- The page opens with **S12** ticked, not S21 (user, 2026-12-10: "default use S12").
+- The page opens with all four S-parameters ticked (user, 2026-12-10: "default click them all").
+- The fixed-field frequency sweep is on its own tab, **FMR frequency**, with its plot (user, 2026-12-10: "move
+  fixed-field frequency sweep to another individual module"). Its box also shows what the sweep reads from the FMR
+  tab (the safety tick, the S-parameters, P start / P stop / P step, Comp. V: the same boxes, shown twice) and has a
+  Stop / zero button. The FMR tab's scan box and plot take the whole width.
 - Otherwise the whole f × A sweep runs at each power, in the order typed; P stop is always the last power (the
   step before it may be shorter). This holds for the stepped scan and for the continuous one (*Sweep A/s* above 0).
 - One run, one CSV: every row has its power in `pna_power_dbm`, as before, and no column is new. The log's settings

@@ -461,9 +461,32 @@ SOURCE_REPLACE = (
     # -1 to 1 in 0.05).  The page opens on the LS648; with the 4886 chosen the scan refuses more than its 10 A, as before.
     ('        self.stfmr_fmr_start_current_var = tk.StringVar(value="-1")\n        self.stfmr_fmr_stop_current_var = tk.StringVar(value="1")\n        self.stfmr_fmr_step_current_var = tk.StringVar(value="0.05")\n',
      '        self.stfmr_fmr_start_current_var = tk.StringVar(value="-15")\n        self.stfmr_fmr_stop_current_var = tk.StringVar(value="15")\n        self.stfmr_fmr_step_current_var = tk.StringVar(value="0.1")\n'),
-    # The FMR page opens with S12 ticked, not S21 (user, 2026-12-10: "default use S12").
+    # The fixed-field frequency sweep has a tab of its own, "FMR frequency" (user, 2026-12-10: "move fixed-field frequency
+    # sweep to another individual module"): its box and its plot are built there, and the FMR tab's scan box and plot take
+    # the whole width.  What the sweep reads from the FMR tab is shown in its own box too, as the same variables: the
+    # safety tick, the S-parameters, P start / P stop / P step and Comp. V; and a Stop / zero button, the FMR tab's.
+    ('        frequency = ttk.LabelFrame(scans, text="Fixed-field frequency sweep", padding=8)\n        frequency.grid(row=0, column=1, sticky="nsew")\n        frequency.columnconfigure(0, weight=1)\n        frequency.rowconfigure(2, weight=1)\n        fixed_grid = ttk.Frame(frequency)\n        fixed_grid.grid(row=0, column=0, sticky="w")\n',
+     '        frequency_page = ttk.Frame(self.stfmr_frequency_tab, padding=self._ui_px(8, 5))\n        frequency_page.grid(row=0, column=0, sticky="nsew")\n        frequency_page.columnconfigure(0, weight=1)\n        frequency_page.rowconfigure(1, weight=1)\n        frequency = ttk.LabelFrame(frequency_page, text="Fixed-field frequency sweep", padding=8)\n        frequency.grid(row=0, column=0, sticky="ew", pady=(0, 4))\n        frequency.columnconfigure(0, weight=1)\n        ttk.Checkbutton(frequency, text="Electromagnet polarity, cooling, wiring, front-panel limits and personnel safety confirmed, and no other program controls this KEPCO", variable=self.stfmr_safety_var).grid(row=0, column=0, sticky="w", pady=(0, 6))\n        fixed_grid = ttk.Frame(frequency)\n        fixed_grid.grid(row=1, column=0, sticky="w")\n'),
+    ("        fixed_secondary_fields = (('Field tol. G:', self.stfmr_frequency_tolerance_var), ('Feedback wait s:', self.stfmr_frequency_settle_var))\n        for row, fields in enumerate((fixed_primary_fields, fixed_secondary_fields)):\n",
+     "        fixed_secondary_fields = (('Field tol. G:', self.stfmr_frequency_tolerance_var), ('Feedback wait s:', self.stfmr_frequency_settle_var), ('Comp. V:', self.stfmr_fmr_voltage_limit_var))\n        fixed_power_fields = (('P start dBm:', self.stfmr_fmr_power_var), ('P stop dBm:', self.stfmr_fmr_power_stop_var), ('P step dB:', self.stfmr_fmr_power_step_var))\n        for row, fields in enumerate((fixed_primary_fields, fixed_power_fields, fixed_secondary_fields)):\n"),
+    ('        frequency_buttons = ttk.Frame(frequency)\n        frequency_buttons.grid(row=1, column=0, sticky="w", pady=(4, 0))\n',
+     '        fixed_ticks = ttk.Frame(frequency)\n        fixed_ticks.grid(row=2, column=0, sticky="w", pady=(2, 0))\n        ttk.Label(fixed_ticks, text="S-parameters:").grid(row=0, column=0, sticky="e")\n        for index, name in enumerate(STFMR_S_PARAMETERS, start=1):\n            ttk.Checkbutton(fixed_ticks, text=name, variable=self.stfmr_fmr_sparam_vars[name]).grid(row=0, column=index, padx=3, sticky=\'w\')\n        frequency_buttons = ttk.Frame(frequency)\n        frequency_buttons.grid(row=3, column=0, sticky="w", pady=(4, 0))\n'),
+    ('        self.stfmr_frequency_save_button.grid(row=0, column=1, padx=(0, 6))\n        frequency_progress_row = ttk.Frame(frequency)\n        frequency_progress_row.grid(row=2, column=0, sticky="sew", pady=(5, 2))\n',
+     '        self.stfmr_frequency_save_button.grid(row=0, column=2, padx=(0, 6))\n        ttk.Button(frequency_buttons, text=\'Stop / zero\', command=self.stop_stfmr_fmr_scan).grid(row=0, column=1, padx=(0, 6))\n        frequency_progress_row = ttk.Frame(frequency)\n        frequency_progress_row.grid(row=4, column=0, sticky="sew", pady=(5, 2))\n'),
+    ('        self._arrange_pair_by_width(scans, scan, frequency, gap=6)\n',
+     ''),
+    ('        scans.columnconfigure(0, weight=1)\n        scans.columnconfigure(1, weight=1)\n        scan = ttk.LabelFrame(scans,',
+     '        scans.columnconfigure(0, weight=1)\n        scan = ttk.LabelFrame(scans,'),
+    ('        plots.columnconfigure(0, weight=3, uniform="stfmr_plot")\n        plots.columnconfigure(1, weight=2, uniform="stfmr_plot")\n',
+     '        plots.columnconfigure(0, weight=1)\n'),
+    ('        plot.grid(row=0, column=0, sticky="nsew", padx=(0, 3))\n        plot.rowconfigure(0, weight=1)\n        plot.columnconfigure(0, weight=1)\n        self.stfmr_fmr_canvas',
+     '        plot.grid(row=0, column=0, sticky="nsew")\n        plot.rowconfigure(0, weight=1)\n        plot.columnconfigure(0, weight=1)\n        self.stfmr_fmr_canvas'),
+    ('        frequency_plot = ttk.LabelFrame(plots, text=\'S-parameter magnitude (dB) vs Frequency (GHz)\', padding=5)\n        frequency_plot.grid(row=0, column=1, sticky="nsew", padx=(3, 0))\n',
+     '        frequency_plot = ttk.LabelFrame(frequency_page, text=\'S-parameter magnitude (dB) vs Frequency (GHz)\', padding=5)\n        frequency_plot.grid(row=1, column=0, sticky="nsew")\n'),
+    # The FMR page opens with all four S-parameters ticked (user, 2026-12-10: "default click them all"; that morning
+    # "default use S12", before that S21 alone).
     ("        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name == 'S21') for name in STFMR_S_PARAMETERS}\n",
-     "        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name == 'S12') for name in STFMR_S_PARAMETERS}\n"),
+     "        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=True) for name in STFMR_S_PARAMETERS}\n"),
     # The plot: one curve for each (power, frequency, S-parameter); the power is in the legend when there is more than one.
     ("        frequencies = sorted({float(row['pna_frequency_hz']) for row in rows})\n        series_count = max(1, len(frequencies) * max(1, len(selected)))\n",
      "        frequencies = sorted({float(row['pna_frequency_hz']) for row in rows})\n"
@@ -706,6 +729,7 @@ def stfmr_current_at(polls, when: float) -> float:
 
 
 MAIN_WINDOW_TITLE = "Transport_FMR_NH"
+STFMR_FREQUENCY_TAB_TEXT = "FMR frequency"   # the fixed-field frequency sweep's own tab (user, 2026-12-10)
 # Its own icon (Other-files/assets): the main program's picture in another colour, with the name on it.
 APPLICATION_ICON_BASENAME = "Transport_FMR"
 
@@ -719,10 +743,12 @@ class CombinedControlApp:
         self.notebook = ttk.Notebook(self.root, padding=(notebook_pad, notebook_pad, notebook_pad, 0))
         self.notebook.grid(row=0, column=0, sticky="nsew")
         self.stfmr_tab = ttk.Frame(self.notebook)
+        self.stfmr_frequency_tab = ttk.Frame(self.notebook)
         self.stfmr_lockin_tab = ttk.Frame(self.notebook)
         self.notebook.add(self.stfmr_tab, text="FMR")
+        self.notebook.add(self.stfmr_frequency_tab, text=STFMR_FREQUENCY_TAB_TEXT)
         self.notebook.add(self.stfmr_lockin_tab, text="STFMR")
-        for tab in (self.stfmr_tab, self.stfmr_lockin_tab):
+        for tab in (self.stfmr_tab, self.stfmr_frequency_tab, self.stfmr_lockin_tab):
             tab.rowconfigure(0, weight=1)
             tab.columnconfigure(0, weight=1)
         self.log_tab = ttk.Frame(self.notebook)

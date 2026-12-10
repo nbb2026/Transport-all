@@ -120,10 +120,27 @@ class ThePage(unittest.TestCase):
             self.assertIn(line, made)
         self.assertGreaterEqual(app.LAKESHORE_MAGNET_MODELS["648"]["max_current_a"], 15.0)
 
-    def test_the_page_opens_with_s12_ticked(self):
-        """User, 2026-12-10: "default use S12"."""
+    def test_the_page_opens_with_all_four_s_parameters_ticked(self):
+        """User, 2026-12-10: "default click them all" (that morning "default use S12")."""
         made = inspect.getsource(app.CombinedControlApp.__init__).replace("'", '"')
-        self.assertIn('self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name == "S12") for name in STFMR_S_PARAMETERS}', made)
+        self.assertIn('self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=True) for name in STFMR_S_PARAMETERS}', made)
+
+    def test_the_fixed_field_sweep_has_its_own_tab(self):
+        """User, 2026-12-10: "move fixed-field frequency sweep to another individual module"."""
+        self.assertEqual(app.STFMR_FREQUENCY_TAB_TEXT, "FMR frequency")
+        ui = inspect.getsource(app.CombinedControlApp.build_ui).replace("'", '"')
+        self.assertLess(ui.index('self.notebook.add(self.stfmr_tab, text="FMR")'), ui.index("self.notebook.add(self.stfmr_frequency_tab, text=STFMR_FREQUENCY_TAB_TEXT)"))
+        self.assertLess(ui.index("self.notebook.add(self.stfmr_frequency_tab"), ui.index('self.notebook.add(self.stfmr_lockin_tab, text="STFMR")'))
+        page = inspect.getsource(app.CombinedControlApp.build_stfmr_ui).replace("'", '"')
+        for line in ('frequency_page = ttk.Frame(self.stfmr_frequency_tab', 'frequency = ttk.LabelFrame(frequency_page, text="Fixed-field frequency sweep"',
+                     'frequency_plot = ttk.LabelFrame(frequency_page,',
+                     # what the sweep reads from the FMR tab is in its own box too, and it can be stopped there
+                     'variable=self.stfmr_safety_var).grid(row=0, column=0, sticky="w", pady=(0, 6))', '("Comp. V:", self.stfmr_fmr_voltage_limit_var))',
+                     'fixed_power_fields = (("P start dBm:", self.stfmr_fmr_power_var), ("P stop dBm:", self.stfmr_fmr_power_stop_var), ("P step dB:", self.stfmr_fmr_power_step_var))',
+                     'ttk.Checkbutton(fixed_ticks, text=name, variable=self.stfmr_fmr_sparam_vars[name])',
+                     'ttk.Button(frequency_buttons, text="Stop / zero", command=self.stop_stfmr_fmr_scan)'):
+            self.assertIn(line, page)
+        self.assertNotIn("_arrange_pair_by_width(scans", page)
 
     def test_the_boxes_are_read_from_p_start_as_the_scan_read_it(self):
         a = fmr_run.bare_app()

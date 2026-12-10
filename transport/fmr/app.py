@@ -6345,7 +6345,7 @@ class CombinedControlApp:
         self.stfmr_fmr_run_directory: Path | None = None
         self.stfmr_frequency_recorder: ScanRunRecorder | None = None
         self.stfmr_frequency_run_directory: Path | None = None
-        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name == 'S12') for name in STFMR_S_PARAMETERS}
+        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=True) for name in STFMR_S_PARAMETERS}
         self.stfmr_fmr_status_var = tk.StringVar(value="Not scanned yet")
         self.stfmr_fmr_progress = None
         self.stfmr_fmr_rows: list[dict[str, object]] = []
@@ -6622,10 +6622,12 @@ class CombinedControlApp:
         self.notebook = ttk.Notebook(self.root, padding=(notebook_pad, notebook_pad, notebook_pad, 0))
         self.notebook.grid(row=0, column=0, sticky="nsew")
         self.stfmr_tab = ttk.Frame(self.notebook)
+        self.stfmr_frequency_tab = ttk.Frame(self.notebook)
         self.stfmr_lockin_tab = ttk.Frame(self.notebook)
         self.notebook.add(self.stfmr_tab, text="FMR")
+        self.notebook.add(self.stfmr_frequency_tab, text=STFMR_FREQUENCY_TAB_TEXT)
         self.notebook.add(self.stfmr_lockin_tab, text="STFMR")
-        for tab in (self.stfmr_tab, self.stfmr_lockin_tab):
+        for tab in (self.stfmr_tab, self.stfmr_frequency_tab, self.stfmr_lockin_tab):
             tab.rowconfigure(0, weight=1)
             tab.columnconfigure(0, weight=1)
         self.log_tab = ttk.Frame(self.notebook)
@@ -6787,7 +6789,6 @@ class CombinedControlApp:
         scans = ttk.Frame(outer)
         scans.grid(row=2, column=0, sticky="ew", pady=(0, 4))
         scans.columnconfigure(0, weight=1)
-        scans.columnconfigure(1, weight=1)
         scan = ttk.LabelFrame(scans, text='FMR scan: sweep 4886 current, x-axis is the measured 475 field (signed)', padding=8)
         scan.grid(row=0, column=0, sticky="nsew")
         scan.columnconfigure(14, weight=1)
@@ -6834,51 +6835,60 @@ class CombinedControlApp:
         self.stfmr_fmr_progress = ttk.Progressbar(fmr_progress_row, mode='determinate', maximum=100.0, value=0.0)
         self.stfmr_fmr_progress.grid(row=0, column=0, sticky="ew", padx=(0, 8))
         ttk.Label(fmr_progress_row, textvariable=self.stfmr_fmr_status_var, width=48, anchor='w', style='Status.TLabel').grid(row=0, column=1, sticky='w')
-        frequency = ttk.LabelFrame(scans, text="Fixed-field frequency sweep", padding=8)
-        frequency.grid(row=0, column=1, sticky="nsew")
+        frequency_page = ttk.Frame(self.stfmr_frequency_tab, padding=self._ui_px(8, 5))
+        frequency_page.grid(row=0, column=0, sticky="nsew")
+        frequency_page.columnconfigure(0, weight=1)
+        frequency_page.rowconfigure(1, weight=1)
+        frequency = ttk.LabelFrame(frequency_page, text="Fixed-field frequency sweep", padding=8)
+        frequency.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         frequency.columnconfigure(0, weight=1)
-        frequency.rowconfigure(2, weight=1)
+        ttk.Checkbutton(frequency, text="Electromagnet polarity, cooling, wiring, front-panel limits and personnel safety confirmed, and no other program controls this KEPCO", variable=self.stfmr_safety_var).grid(row=0, column=0, sticky="w", pady=(0, 6))
         fixed_grid = ttk.Frame(frequency)
-        fixed_grid.grid(row=0, column=0, sticky="w")
+        fixed_grid.grid(row=1, column=0, sticky="w")
         fixed_primary_fields = (
             ("Fixed field G:", self.stfmr_frequency_target_field_var),
             ("f start GHz:", self.stfmr_frequency_start_var),
             ("f stop GHz:", self.stfmr_frequency_stop_var),
             ("f step GHz:", self.stfmr_frequency_step_var),
         )
-        fixed_secondary_fields = (('Field tol. G:', self.stfmr_frequency_tolerance_var), ('Feedback wait s:', self.stfmr_frequency_settle_var))
-        for row, fields in enumerate((fixed_primary_fields, fixed_secondary_fields)):
+        fixed_secondary_fields = (('Field tol. G:', self.stfmr_frequency_tolerance_var), ('Feedback wait s:', self.stfmr_frequency_settle_var), ('Comp. V:', self.stfmr_fmr_voltage_limit_var))
+        fixed_power_fields = (('P start dBm:', self.stfmr_fmr_power_var), ('P stop dBm:', self.stfmr_fmr_power_stop_var), ('P step dB:', self.stfmr_fmr_power_step_var))
+        for row, fields in enumerate((fixed_primary_fields, fixed_power_fields, fixed_secondary_fields)):
             for index, (label, variable) in enumerate(fields):
                 column = 2 * index
                 ttk.Label(fixed_grid, text=label).grid(row=row, column=column, sticky="e")
                 ttk.Entry(fixed_grid, textvariable=variable, width=8).grid(row=row, column=column + 1, padx=(0, 7), pady=1)
+        fixed_ticks = ttk.Frame(frequency)
+        fixed_ticks.grid(row=2, column=0, sticky="w", pady=(2, 0))
+        ttk.Label(fixed_ticks, text="S-parameters:").grid(row=0, column=0, sticky="e")
+        for index, name in enumerate(STFMR_S_PARAMETERS, start=1):
+            ttk.Checkbutton(fixed_ticks, text=name, variable=self.stfmr_fmr_sparam_vars[name]).grid(row=0, column=index, padx=3, sticky='w')
         frequency_buttons = ttk.Frame(frequency)
-        frequency_buttons.grid(row=1, column=0, sticky="w", pady=(4, 0))
+        frequency_buttons.grid(row=3, column=0, sticky="w", pady=(4, 0))
         self.stfmr_frequency_start_button = ttk.Button(frequency_buttons, text='Fixed-field frequency sweep', command=self.start_stfmr_frequency_scan, state='disabled')
         self.stfmr_frequency_start_button.grid(row=0, column=0, padx=(0, 6))
         self.stfmr_frequency_save_button = ttk.Button(frequency_buttons, text='Save sweep CSV + PNG', command=self.save_stfmr_frequency_results, state='disabled')
-        self.stfmr_frequency_save_button.grid(row=0, column=1, padx=(0, 6))
+        self.stfmr_frequency_save_button.grid(row=0, column=2, padx=(0, 6))
+        ttk.Button(frequency_buttons, text='Stop / zero', command=self.stop_stfmr_fmr_scan).grid(row=0, column=1, padx=(0, 6))
         frequency_progress_row = ttk.Frame(frequency)
-        frequency_progress_row.grid(row=2, column=0, sticky="sew", pady=(5, 2))
+        frequency_progress_row.grid(row=4, column=0, sticky="sew", pady=(5, 2))
         frequency_progress_row.columnconfigure(0, weight=1)
         self.stfmr_frequency_progress = ttk.Progressbar(frequency_progress_row, mode='determinate', maximum=100.0, value=0.0)
         self.stfmr_frequency_progress.grid(row=0, column=0, sticky='ew', padx=(0, 8))
         ttk.Label(frequency_progress_row, textvariable=self.stfmr_frequency_status_var, width=48, anchor='w', style='Status.TLabel').grid(row=0, column=1, sticky='w')
-        self._arrange_pair_by_width(scans, scan, frequency, gap=6)
         plots = ttk.Frame(outer)
         plots.grid(row=3, column=0, sticky="nsew", pady=(0, 4))
         plots.rowconfigure(0, weight=1)
-        plots.columnconfigure(0, weight=3, uniform="stfmr_plot")
-        plots.columnconfigure(1, weight=2, uniform="stfmr_plot")
+        plots.columnconfigure(0, weight=1)
         plot = ttk.LabelFrame(plots, text='S-parameter magnitude (dB) vs measured field (G)', padding=5)
-        plot.grid(row=0, column=0, sticky="nsew", padx=(0, 3))
+        plot.grid(row=0, column=0, sticky="nsew")
         plot.rowconfigure(0, weight=1)
         plot.columnconfigure(0, weight=1)
         self.stfmr_fmr_canvas = tk.Canvas(plot, background='white', highlightthickness=1, highlightbackground=THEME_COLORS['plot_border'], height=self._ui_px(300, 220))
         self.stfmr_fmr_canvas.grid(row=0, column=0, sticky="nsew")
         self.stfmr_fmr_canvas.bind('<Configure>', lambda _event: self._redraw_stfmr_fmr_plot(), add='+')
-        frequency_plot = ttk.LabelFrame(plots, text='S-parameter magnitude (dB) vs Frequency (GHz)', padding=5)
-        frequency_plot.grid(row=0, column=1, sticky="nsew", padx=(3, 0))
+        frequency_plot = ttk.LabelFrame(frequency_page, text='S-parameter magnitude (dB) vs Frequency (GHz)', padding=5)
+        frequency_plot.grid(row=1, column=0, sticky="nsew")
         frequency_plot.rowconfigure(0, weight=1)
         frequency_plot.columnconfigure(0, weight=1)
         self.stfmr_frequency_canvas = tk.Canvas(frequency_plot, background='white', highlightthickness=1, highlightbackground=THEME_COLORS['plot_border'], height=self._ui_px(300, 220))
@@ -14713,6 +14723,7 @@ def lakeshore_temperature_show(variable, widget, controller, chosen: bool) -> st
         except Exception:
             pass
     return level
+STFMR_FREQUENCY_TAB_TEXT = "FMR frequency"   # the fixed-field frequency sweep's own tab (user, 2026-12-10)
 def run() -> None:
     """The installed command (pyproject.toml: transport-fmr)."""
     main()

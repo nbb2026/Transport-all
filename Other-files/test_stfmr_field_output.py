@@ -564,15 +564,28 @@ class FieldOutputTests(unittest.TestCase):
         finally:
             self.a._stfmr_lockin_connected = original
 
-    def test_fmr_scan_has_two_columns(self):
+    def test_the_fixed_field_sweep_is_on_its_own_tab(self):
+        """User, 2026-12-10: "move fixed-field frequency sweep to another individual module"."""
         self.arranged(LAB_WIDE, "FMR", self.a.stfmr_device_resource_widgets)
-        frames = self.page_frames(self.a.stfmr_tab)
-        sweep = frames["FMR scan: sweep 4886 current, x-axis is the measured 475 field (signed)"]
-        frequency = frames["Fixed-field frequency sweep"]
-        self.assertIs(sweep.master, frequency.master)
-        self.assertEqual((int(sweep.grid_info()["column"]), int(frequency.grid_info()["column"])), (0, 1))
-        self.assertIs(self.a.stfmr_frequency_start_button.master.master, frequency)
+        sweep = self.page_frames(self.a.stfmr_tab)["FMR scan: sweep 4886 current, x-axis is the measured 475 field (signed)"]
+        self.assertNotIn("Fixed-field frequency sweep", self.page_frames(self.a.stfmr_tab))
         self.assertIs(self.a.stfmr_fmr_start_button.master.master, sweep)
+        self.assertGreater(sweep.winfo_width(), 0.9 * sweep.master.winfo_width(), "the scan box takes the width")
+        self.assertEqual([self.a.notebook.tab(tab, "text") for tab in self.a.notebook.tabs()], ["FMR", "FMR frequency", "STFMR", "Log"])
+        self.a.notebook.select(self.a.stfmr_frequency_tab)
+        self.root.update()
+        try:
+            frequency = self.page_frames(self.a.stfmr_frequency_tab)["Fixed-field frequency sweep"]
+            self.assertIs(self.a.stfmr_frequency_start_button.master.master, frequency)
+            self.assertTrue(self.a.stfmr_frequency_canvas.winfo_ismapped())
+            self.assertLessEqual(frequency.winfo_reqwidth(), self.a.stfmr_frequency_tab.winfo_width(), "the box fits the tab")
+            font = tkinter.font.nametofont("TkDefaultFont")
+            cut = [str(w.cget("text")) for w in descendants(frequency) if w.winfo_class() in ("TButton", "TLabel", "TCheckbutton") and w.winfo_ismapped()
+                   and str(w.cget("text")) and not str(w.cget("textvariable")) and font.measure(str(w.cget("text"))) > w.winfo_width()]
+            self.assertEqual(cut, [])
+        finally:
+            self.a.notebook.select(self.a.stfmr_tab)
+            self.root.update()
 
     def test_fmr_buttons_and_labels_show_their_whole_text(self):
         self.arranged(LAB_WIDE, "FMR", self.a.stfmr_device_resource_widgets)

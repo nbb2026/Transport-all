@@ -130,12 +130,12 @@ class ThePage(unittest.TestCase):
 
     def test_output_port_ticks_the_s_parameters_of_that_port(self):
         """User, 2026-12-10: "add a selection for port 1 output or port2. if port 1 output then measure the S11 and S21"."""
-        self.assertEqual(app.STFMR_FMR_PORT_CHOICES, ("Port 1", "Port 2", "Port 1 + 2"))
+        self.assertEqual(app.STFMR_FMR_PORT_CHOICES, ("Port 1", "Port 2"), "Port 1 + 2 deleted (user, 2026-12-10 night)")
         made = inspect.getsource(app.CombinedControlApp.__init__).replace("'", '"')
         a = fmr_run.bare_app()
         a.stfmr_fmr_port_var = fmr_run.Var("Port 1")
         a.stfmr_fmr_sparam_vars = {name: fmr_run.Var(True) for name in app.STFMR_S_PARAMETERS}
-        for port, ticked, driven in (("Port 1", {"S11", "S21"}, (1,)), ("Port 2", {"S22", "S12"}, (2,)), ("Port 1 + 2", set(app.STFMR_S_PARAMETERS), (1, 2))):
+        for port, ticked, driven in (("Port 1", {"S11", "S21"}, (1,)), ("Port 2", {"S22", "S12"}, (2,))):
             a.stfmr_fmr_port_var.set(port)
             a._stfmr_fmr_port_changed()
             chosen = {name for name, variable in a.stfmr_fmr_sparam_vars.items() if variable.get()}
@@ -183,8 +183,9 @@ class ThePage(unittest.TestCase):
 class TwoPlots(unittest.TestCase):
     """User, 2026-12-10: "default two figure for S vs magnetic field: S11 and S21; S22 and S12"."""
 
-    def draw(self, selected):
+    def draw(self, selected, port="Port 2"):
         a = fmr_run.bare_app()
+        a.stfmr_fmr_port_var = fmr_run.Var(port)
         first, second = a.stfmr_fmr_canvas, a.stfmr_fmr_port2_canvas = mock.Mock(), mock.Mock()
         for canvas in (first, second):
             canvas.winfo_width.return_value, canvas.winfo_height.return_value = 600, 400
@@ -198,15 +199,27 @@ class TwoPlots(unittest.TestCase):
             return [str(call.kwargs.get("text")) for call in canvas.create_text.call_args_list]
         return legend(first), legend(second), texts(first), texts(second)
 
-    def test_port_1_left_port_2_right(self):
-        self.assertEqual(app.FMR_S_PLOTS, (("S11", "S21"), ("S22", "S12")))
-        left, right, _, _ = self.draw(("S11", "S12", "S21", "S22"))
-        self.assertEqual((left, right), (["S11", "S21"], ["S12", "S22"]))
+    def test_one_s_parameter_a_plot_by_the_output_port(self):
+        """User, 2026-12-10 night: "when I select output as port 2, left part show S12, right show S22. when I select
+        output as port 1, left show S21, right show S11"."""
+        self.assertEqual(app.FMR_S_PLOTS, {"Port 1": ("S21", "S11"), "Port 2": ("S12", "S22")})
+        self.assertEqual(self.draw(("S22", "S12"))[:2], (["S12"], ["S22"]))
+        self.assertEqual(self.draw(("S11", "S21"), "Port 1")[:2], (["S21"], ["S11"]))
+        a = fmr_run.bare_app()
+        first, second = a.stfmr_fmr_canvas, a.stfmr_fmr_port2_canvas = mock.Mock(), mock.Mock()
+        for canvas in (first, second):
+            canvas.winfo_width.return_value, canvas.winfo_height.return_value = 600, 400
+        a.stfmr_fmr_rows, a.stfmr_fmr_selected = [], ()
+        a.stfmr_fmr_port_var = fmr_run.Var("Port 1")
+        a.stfmr_fmr_sparam_vars = {name: fmr_run.Var(False) for name in app.STFMR_S_PARAMETERS}
+        a._stfmr_fmr_port_changed()
+        self.assertEqual([c.master.configure.call_args.kwargs["text"] for c in (first, second)],
+                         ["S21 (port 1 drives) vs measured field (G)", "S11 (port 1 drives) vs measured field (G)"])
 
-    def test_a_pair_not_measured_says_so(self):
-        left, right, _, waiting = self.draw(("S11", "S21"))
-        self.assertEqual((left, right), (["S11", "S21"], []))
-        self.assertIn("S22 and S12 not measured", waiting)
+    def test_a_parameter_not_measured_says_so(self):
+        left, right, _, waiting = self.draw(("S12",))
+        self.assertEqual((left, right), (["S12"], []))
+        self.assertIn("S22 not measured", waiting)
 
     def test_before_a_scan_both_wait(self):
         a = fmr_run.bare_app()
@@ -233,6 +246,7 @@ class ThePlot(unittest.TestCase):
         canvas = a.stfmr_fmr_canvas = mock.Mock()
         canvas.winfo_width.return_value, canvas.winfo_height.return_value = 900, 400
         a.stfmr_fmr_rows, a.stfmr_fmr_selected = rows, ("S21",)
+        a.stfmr_fmr_port_var = fmr_run.Var("Port 1")  # S21 is the left plot of Port 1
         a._redraw_stfmr_fmr_plot()
         lines = [call.args for call in canvas.create_line.call_args_list if len(call.args) > 4]
         legend = [call.kwargs["text"] for call in canvas.create_text.call_args_list if "GHz" in str(call.kwargs.get("text"))]

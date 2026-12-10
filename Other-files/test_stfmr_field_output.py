@@ -702,9 +702,9 @@ class FieldOutputTests(unittest.TestCase):
                     squeezed = [str(w.cget("text")) for w in descendants(tab) if w.winfo_ismapped() and w.winfo_class() in ("TButton", "TCheckbutton")
                                 and w.winfo_width() < w.winfo_reqwidth()]
                     self.assertEqual(squeezed, [])
-            # Two plots side by side under both columns: S11 and S21, S22 and S12 (user, 2026-12-10).
+            # Two plots side by side under both columns, one S-parameter each by the Output port (user, 2026-12-10).
             first, second = a.stfmr_fmr_canvas, a.stfmr_fmr_port2_canvas
-            self.assertEqual([str(c.master.cget("text")) for c in (first, second)], list(app.FMR_S_PLOT_TITLES))
+            self.assertEqual([str(c.master.cget("text")) for c in (first, second)], [app.fmr_s_plot_title(n) for n in app.FMR_S_PLOTS[a.stfmr_fmr_port_var.get()]])
             self.assertLess(first.winfo_rootx() + first.winfo_width(), second.winfo_rootx())
             self.assertEqual(first.winfo_rooty(), second.winfo_rooty())
             self.assertLessEqual(abs(first.winfo_width() - second.winfo_width()), 2)

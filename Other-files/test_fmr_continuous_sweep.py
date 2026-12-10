@@ -590,6 +590,7 @@ class PlotTests(unittest.TestCase):
         canvas = obj.stfmr_fmr_canvas = mock.Mock()
         canvas.winfo_width.return_value, canvas.winfo_height.return_value = 900, 400
         obj.stfmr_fmr_selected = ("S21",)
+        obj.stfmr_fmr_port_var = mock.Mock(**{"get.return_value": "Port 1"})  # S21 is the left plot of Port 1
         obj.stfmr_fmr_rows = [dict(measured_field_g=float(n), pna_frequency_hz=3e9, S21=-20.0 + 0.001 * n) for n in range(count)]
         obj._redraw_stfmr_fmr_plot()
         return canvas

@@ -96,8 +96,8 @@ on the STFMR page.
   setting in the left column"): scan settings left (Settle s in the power row, four fields wide), the field output
   and the LS475 readback under each other right; stacked, scan settings first, where the window is too narrow.
   Two S vs field plots side by side under them (user, 2026-12-10: "default two figure for S vs magnetic field: S11
-  and S21; S22 and S12"): port 1 drives (S11, S21) left, port 2 drives (S22, S12) right; a pair not measured says
-  so.  Both are saved: <stem>_plot_snapshot.png + <stem>_plot_port2_snapshot.png, Save CSV + PNG <name>.png +
+  and S21; S22 and S12"), one S-parameter each by the Output port since that night: Port 2 → S12 left, S22 right;
+  Port 1 → S21 left, S11 right; one not measured says so.  Both are saved: <stem>_plot_snapshot.png + <stem>_plot_port2_snapshot.png, Save CSV + PNG <name>.png +
   <name>_port2.png.
   STFMR tab: no empty band under the tabs in the wide layout ("delete the gap and make it compact").
 - The STFMR tab's live values (B, V, the Ref lamp, the MFLI Overload lamp) are on the tab row, right of the Log tab
@@ -107,7 +107,7 @@ on the STFMR page.
   includes the connections panel's instruments.
 - **Output port** beside the S-parameter ticks (FMR and FMR frequency tabs; user, 2026-12-10: "add a selection for
   port 1 output or port2. if port 1 output then measure the S11 and S21"): Port 1 ticks S11 and S21, Port 2 ticks S22
-  and S12, Port 1 + 2 ticks all four. The PNA drives only the port the ticked S-parameters
+  and S12 ("Port 1 + 2" deleted 2026-12-10 night). The PNA drives only the port the ticked S-parameters
   need; the ticks can still be changed by hand.
 - The pages open on Output port "Port 2", S22 and S12 ticked (user, 2026-12-10 night: "default use port 2";
   earlier that day all four, "default click them all").

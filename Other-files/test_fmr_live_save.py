@@ -66,6 +66,7 @@ class FMRLiveSaveTests(unittest.TestCase):
         canvas.winfo_width.return_value = 900
         canvas.winfo_height.return_value = 400
         obj.stfmr_fmr_selected = ('S21',)
+        obj.stfmr_fmr_port_var = Mock(**{'get.return_value': 'Port 1'})  # S21 is the left plot of Port 1
         obj.stfmr_fmr_rows = [dict(measured_field_g=h, pna_frequency_hz=3e9, S21=1)
                               for h in (-335, 335)]
         obj._redraw_stfmr_fmr_plot()

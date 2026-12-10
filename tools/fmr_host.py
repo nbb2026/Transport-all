@@ -633,7 +633,8 @@ STFMR_FMR_DEFAULT_POWER_STEP_DB = 2.0
 # output then measure the S11 and S21"): choosing a port ticks the two S-parameters measured with that port driving
 # (the PNA drives the port an S-parameter names second, so nothing else is sent for it).  The ticks can still be
 # changed by hand afterwards.  The page opens on both ports, all four ticked ("default click them all", the same day).
-STFMR_FMR_PORT_PARAMETERS = {"Port 1": ("S11", "S21"), "Port 2": ("S22", "S12"), "Port 1 + 2": ("S11", "S21", "S12", "S22")}
+# "Port 1 + 2" deleted (user, 2026-12-10 night).
+STFMR_FMR_PORT_PARAMETERS = {"Port 1": ("S11", "S21"), "Port 2": ("S22", "S12")}
 STFMR_FMR_PORT_CHOICES = tuple(STFMR_FMR_PORT_PARAMETERS)
 STFMR_FMR_MAX_POWERS = 1000                 # as the STFMR page
 STFMR_PNA_POWER_RESOLUTION_DIGITS = 2       # the list's values are rounded to 0.01 dB
@@ -824,8 +825,12 @@ FMR_SHARED_INSTRUMENTS = ("kepco", "gauss", "lakeshore")
 FMR_CONNECTION_MAX_COLUMNS = 3
 # The FMR tab's S vs field plots: what port 1 drives, what port 2 drives (user, 2026-12-10).  The second plot is saved
 # beside the first: <stem>_plot_port2_snapshot.png at a scan's end, <name>_port2.png with Save CSV + PNG.
-FMR_S_PLOTS = (("S11", "S21"), ("S22", "S12"))
-FMR_S_PLOT_TITLES = ("S11 and S21 (port 1 drives) vs measured field (G)", "S22 and S12 (port 2 drives) vs measured field (G)")
+# One S-parameter a plot, by the Output port (user, 2026-12-10 night): Port 2 → S12 left, S22 right; Port 1 → S21 left, S11 right.
+def fmr_s_plot_title(name: str) -> str:
+    return f"{name} (port {name[-1]} drives) vs measured field (G)"
+
+
+FMR_S_PLOTS = {"Port 1": ("S21", "S11"), "Port 2": ("S12", "S22")}
 # The lamps of the panel above the tabs are counted by the tab row's "N of M instruments connected" under this name;
 # the STFMR page's never-shown twins of the shared rows are not counted.
 FMR_CONNECTIONS_PAGE = "Connections"
@@ -1031,9 +1036,15 @@ class CombinedControlApp:
     def _redraw_stfmr_fmr_plot(self) -> None:
         """Two plots on the FMR tab (user, 2026-12-10: "default two figure for S vs magnetic field: S11 and S21; S22 and
         S12"): what port 1 drives on the left, what port 2 drives on the right."""
-        for canvas, names in zip((self.__dict__.get("stfmr_fmr_canvas"), self.__dict__.get("stfmr_fmr_port2_canvas")), FMR_S_PLOTS):
+        port = self.__dict__.get("stfmr_fmr_port_var")
+        pair = FMR_S_PLOTS.get(port.get() if port is not None else "Port 2", FMR_S_PLOTS["Port 2"])
+        for canvas, name in zip((self.__dict__.get("stfmr_fmr_canvas"), self.__dict__.get("stfmr_fmr_port2_canvas")), pair):
             if canvas is not None:
-                self._fmr_draw_s_plot(canvas, names)
+                try:
+                    canvas.master.configure(text=fmr_s_plot_title(name))
+                except (AttributeError, tk.TclError):
+                    pass
+                self._fmr_draw_s_plot(canvas, (name,))
 
     def _fmr_draw_s_plot(self, canvas, names) -> None:
         try:
@@ -1054,7 +1065,7 @@ class CombinedControlApp:
         bottom = height - 54
         canvas.create_rectangle(left, top, right, bottom, outline="#4f5963")
         if not rows or not selected:
-            waiting = f'{names[0]} and {names[1]} not measured' if rows else 'Shown once an FMR scan starts'
+            waiting = f'{" and ".join(names)} not measured' if rows else 'Shown once an FMR scan starts'
             canvas.create_text((left + right) / 2, (top + bottom) / 2, text=waiting, fill='#66717c')
             canvas.create_text((left + right) / 2, height - 18, text='Measured magnetic field (G)')
             canvas.create_text(18, (top + bottom) / 2, text='S parameter magnitude (dB)', angle=90)
@@ -1113,9 +1124,9 @@ class CombinedControlApp:
     def _fmr_two_s_plots(self) -> None:
         plot = self.stfmr_fmr_canvas.master
         plots = plot.master
-        plot.configure(text=FMR_S_PLOT_TITLES[0])
+        plot.configure(text=fmr_s_plot_title(FMR_S_PLOTS['Port 2'][0]))
         plot.grid_configure(padx=(0, self._ui_px(3, 2)))
-        second = ttk.LabelFrame(plots, text=FMR_S_PLOT_TITLES[1], padding=5)
+        second = ttk.LabelFrame(plots, text=fmr_s_plot_title(FMR_S_PLOTS['Port 2'][1]), padding=5)
         second.grid(row=0, column=1, sticky="nsew", padx=(self._ui_px(3, 2), 0))
         second.rowconfigure(0, weight=1)
         second.columnconfigure(0, weight=1)
@@ -1385,6 +1396,7 @@ class CombinedControlApp:
             return
         for name, variable in self.stfmr_fmr_sparam_vars.items():
             variable.set(name in wanted)
+        self._redraw_stfmr_fmr_plot()
 
     def _stfmr_fmr_powers(self, start_dbm: float) -> tuple[float, ...]:
         """The scan's PNA powers: from P start (as _stfmr_fmr_inputs read it) to P stop in P step; P start alone on a page without those two boxes."""

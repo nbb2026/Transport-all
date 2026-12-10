@@ -1162,12 +1162,13 @@ class FieldOutputTests(unittest.TestCase):
         # Same column as every address field and Connect button above it: in
         # the wide layout (2026-11-20) the rows of its own column, the
         # SR830's, and as wide as all of them.
-        widgets = self.a.stfmr_lockin_resource_widgets
-        self.assertEqual({w.winfo_width() for w in widgets.values()}, {widgets["kepco"].winfo_width()})
-        own = ("830", "mfli") if self.a.stfmr_lockin_wide_layout else tuple(widgets)
-        self.assertEqual({widgets[k].winfo_rootx() for k in own}, {widgets[own[0]].winfo_rootx()})
-        self.assertEqual({self.a.stfmr_lockin_connect_buttons[k].winfo_rootx() for k in own},
-                         {self.a.stfmr_lockin_connect_buttons[own[0]].winfo_rootx()})
+        # (The rows are in the panel above the tabs since 2026-12-10, the magnet's and the LS475's the FMR page's.)
+        shown = {key: self.a.stfmr_lockin_resource_widgets[key] for key in ("smb", "830", "mfli")}
+        shown["gauss"] = self.a.stfmr_device_resource_widgets["gauss"]
+        self.assertEqual({w.winfo_width() for w in shown.values()}, {shown["gauss"].winfo_width()})
+        self.assertEqual({w.winfo_x() for w in shown.values()}, {shown["gauss"].winfo_x()})
+        self.assertEqual({self.a.stfmr_lockin_connect_buttons[k].winfo_x() for k in ("smb", "830", "mfli")},
+                         {self.a.stfmr_device_connect_buttons["gauss"].winfo_x()})
 
     def test_each_zurich_choice_tries_the_data_server_that_can_reach_it(self):
         """The bug: choosing DEV4414 still probed only DEV4435's servers."""
@@ -1216,7 +1217,7 @@ class FieldOutputTests(unittest.TestCase):
 
     def test_rendered_address_field_is_much_narrower_than_before(self):
         self.root.update()
-        entry = self.a.stfmr_lockin_resource_widgets["kepco"]
+        entry = self.a.stfmr_lockin_resource_widgets["smb"]
         self.assertLess(entry.winfo_width(), 260, "was stretched to about 750 px")
 
     # ------------------------------------------------------------ interlocks

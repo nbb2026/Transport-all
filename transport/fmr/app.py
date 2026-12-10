@@ -13166,6 +13166,7 @@ class CombinedControlApp:
                 row.grid_configure(row=index % per_column, column=2 * (index // per_column), padx=0, pady=1, sticky="ew")
                 row.columnconfigure(1, weight=1 if compact else 2)
                 row.columnconfigure(5, weight=0 if compact else 1)
+                row.columnconfigure(6, weight=2000)
             for column in range(FMR_CONNECTION_MAX_COLUMNS):
                 used = column < columns
                 frame.columnconfigure(2 * column, weight=1 if used else 0, uniform="fmr_rows" if used else "")

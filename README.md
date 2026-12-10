@@ -242,8 +242,9 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   saved rows and the run's settings have one more entry, `measurement` (PHE,
   SHHV, SSE, Switch-IP, NLH, AHE or Switch-OOP); the `module` column still says SHHV.
 - **Magnet supply temperature** (2026-12-09, user: "add a temperature status show of LS643 & LS648 in RT & FMR
-  program correspondingly", then "warning if it exceed 35 degree"): right of **Set field** is a line for the Lake
-  Shore supply's temperature state, e.g. `LS643 temp < 40 °C`.
+  program correspondingly", then "warning if it exceed 35 degree"): under the **Field G … Set field** row is a line
+  for the Lake Shore supply's temperature state, e.g. `LS643 temp < 40 °C` (beside the 2400's row; in a window wide
+  enough for two columns of connections, beside the Avtech row, under the LS475's line).
   - The 643 and the 648 send **no temperature over GPIB** (no such query in their manuals' command lists or in Lake
     Shore's own driver; the number is on the front panel only), so a warning at 35 °C cannot be made by the program.
   - What they report is two bits of `ERST?`, which the program reads already (every second while idle, and at every poll of a ramp): *temperature high*, cold plate above 40 °C, where the supply sets its output to 0 A and takes no

@@ -1206,7 +1206,7 @@ SOURCE_REPLACE = (
     ("                        widget.grid(in_=instruments, row=index, column=1, columnspan=1, sticky='w', padx=(RTE_LIVE_BESIDE_PAD_PX, 0), pady=0)\n",
      "                        row, column, span = ((0, 1, 2), (1, 1, 1), (1, 2, 1))[index] if len(live) == 3 else (index, 1, 1)\n"
      "                        widget.grid(in_=instruments, row=row, column=column, columnspan=span, sticky='w', padx=(RTE_LIVE_BESIDE_PAD_PX if column == 1 else 6, 0), pady=0)\n"),
-    # The LS643's temperature state right of Set field (user, 2026-12-09: "add a temperature status show of LS643 & LS648
+    # The LS643's temperature state, a line under the field lines (user, 2026-12-09: "add a temperature status show of LS643 & LS648
     # in RT & FMR program correspondingly", then "warning if it exceed 35 degree").  The 643 sends no temperature over
     # GPIB (its manual's command list, and Lake Shore's own driver, have no such query: the number is on the front panel
     # only), so the 35 °C warning cannot be made; what it does report is two bits of ERST?, which the program reads
@@ -1215,13 +1215,25 @@ SOURCE_REPLACE = (
     # 45 °C: it turns itself off within 10 s).  The line shows which side of 40 °C the supply is on and turns red, with
     # a line in the log, when either bit is set.  Nothing new is sent to the supply.  The line is written again each
     # time the supply's live line is (a trace on it): that is everywhere a new reading of the supply is shown.
+    # Where: a line of its own that takes no width and no row.  Right of Set field (tried first) the row was too wide:
+    # the two-column layout no longer fitted 2000 px and the stacked one was cut at 1101 px.  So it is beside the 2400's
+    # row in the stacked window (under Field G), and beside the Avtech row in the two-column one (that row is always
+    # shown there, and its cells right of the Avtech were empty).
     ("        self.rte_set_field_button.grid(row=0, column=4, padx=(3, 0))\n",
      "        self.rte_set_field_button.grid(row=0, column=4, padx=(3, 0))\n"
      "        self.rte_magnet_temperature = tk.StringVar(value='')\n"
-     "        self.rte_magnet_temperature_label = ttk.Label(field_set, textvariable=self.rte_magnet_temperature, width=LAKESHORE_TEMPERATURE_LABEL_CHARS)\n"
-     "        self.rte_magnet_temperature_label.grid(row=0, column=5, padx=(8, 0))\n"
+     "        self.rte_magnet_temperature_label = ttk.Label(live_parent, textvariable=self.rte_magnet_temperature, width=LAKESHORE_TEMPERATURE_LABEL_CHARS)\n"
+     "        self.rte_magnet_temperature_label.grid(row=3, column=6, padx=(10, 0), sticky='w', **shown_in_rack)\n"
      "        if laid_out:\n"
      "            self.rte_drive_live.trace_add('write', lambda *_: self._rte_show_magnet_temperature())\n"),
+    ("                        widget.grid(in_=rack, row=index, column=6, columnspan=1, sticky='w', padx=(RTE_LIVE_BESIDE_PAD_PX, 0), pady=0)\n"
+     "                        self._stfmr_lockin_raise(widget, rack)\n",
+     "                        widget.grid(in_=rack, row=index, column=6, columnspan=1, sticky='w', padx=(RTE_LIVE_BESIDE_PAD_PX, 0), pady=0)\n"
+     "                        self._stfmr_lockin_raise(widget, rack)\n"
+     "                temperature = self.__dict__.get('rte_magnet_temperature_label')\n"
+     "                if temperature is not None:\n"
+     "                    temperature.grid(in_=instruments if side else rack, row=4 if side else 3, column=1 if side else 6, columnspan=2 if side else 1, sticky='w', padx=(RTE_LIVE_BESIDE_PAD_PX, 0), pady=0)\n"
+     "                    self._stfmr_lockin_raise(temperature, instruments if side else rack)\n"),
     ("    def _rte_magnet_progress(self, reading):\n", r"""    def _rte_show_magnet_temperature(self):
         state = self.__dict__
         variable = state.get('rte_magnet_temperature')

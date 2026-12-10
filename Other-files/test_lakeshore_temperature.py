@@ -1,4 +1,4 @@
-"""The LS643's temperature state right of Set field (user, 2026-12-09: "add a
+"""The LS643's temperature state, a line under the field lines (user, 2026-12-09: "add a
 temperature status show of LS643 & LS648 in RT & FMR program
 correspondingly", then "warning if it exceed 35 degree").
 
@@ -9,6 +9,10 @@ high" (cold plate above 40 °C: the supply sets its output to 0 A) and
 "temperature fault" (above 45 °C: it turns itself off).  The line shows which
 side of 40 °C the supply is on, and turns red with a line in the log when
 either bit is set.  Nothing new is sent to the supply.
+
+Where: beside the 2400's row in the stacked window (under Field G) and beside
+the Avtech row in the two-column one, where it takes no width and no row
+(right of Set field, tried first, the row no longer fitted either window).
 
 Stand-ins for the line, its label and the supply; the real window on GitHub's
 machines only."""
@@ -141,11 +145,14 @@ class ThePage(unittest.TestCase):
         for word in ("read_state", "_number", "query", "write", "ERST"):
             self.assertNotIn(word, source)
 
-    def test_the_line_is_built_right_of_set_field_and_follows_the_supplys_live_line(self):
+    def test_the_line_is_built_with_the_live_lines_and_follows_the_supplys_live_line(self):
         source = inspect.getsource(app.RTEPanel.build_ppms_ui).replace('"', "'")
-        self.assertIn("ttk.Label(field_set, textvariable=self.rte_magnet_temperature, width=LAKESHORE_TEMPERATURE_LABEL_CHARS)", source)
-        self.assertIn("self.rte_magnet_temperature_label.grid(row=0, column=5", source)
+        self.assertIn("ttk.Label(live_parent, textvariable=self.rte_magnet_temperature, width=LAKESHORE_TEMPERATURE_LABEL_CHARS)", source)
+        self.assertIn("self.rte_magnet_temperature_label.grid(row=3, column=6", source)
         self.assertIn("self.rte_drive_live.trace_add('write', lambda *_: self._rte_show_magnet_temperature())", source)
+        # ... and moves with them between the stacked and the two-column layout.
+        source = inspect.getsource(app.RTEPanel._rte_arrange_connection_columns).replace('"', "'")
+        self.assertIn("temperature.grid(in_=instruments if side else rack, row=4 if side else 3, column=1 if side else 6, columnspan=2 if side else 1", source)
 
 
 class TheWindow(unittest.TestCase):
@@ -169,13 +176,48 @@ class TheWindow(unittest.TestCase):
         finally:
             cls.root.destroy()
 
-    def test_the_line_is_right_of_set_field_and_follows_the_supply(self):
+    def show(self, width):
+        from lab_screen import lab_window
+        self.root.geometry(f"{width}x{lab_window(self.a)[1]}+0+0")
+        for _ in range(4):
+            self.root.update()
+        self.assertEqual(self.root.winfo_width(), width)
+
+    def test_the_line_takes_no_width_and_no_row(self):
+        """Stacked (the 1101 px window): beside the 2400's row, under Field G.  Two columns (2000 px): beside the
+        Avtech row, under the LS475's line.  In both it is inside a row that was there, and inside the box."""
+        from lab_screen import LAB_WIDE, lab_window
         panel_ = self.a.rte_panel
-        label, button = panel_.rte_magnet_temperature_label, panel_.rte_set_field_button
-        self.assertEqual(str(label.master), str(button.master))
-        self.assertEqual(int(label.grid_info()["row"]), int(button.grid_info()["row"]))
-        self.assertGreater(int(label.grid_info()["column"]), int(button.grid_info()["column"]))
-        self.assertEqual(int(label.cget("width")), app.LAKESHORE_TEMPERATURE_LABEL_CHARS)
+        label, set_field = panel_.rte_magnet_temperature_label, panel_.rte_set_field_button
+        field_line = next(w for w in panel_.rte_measurement_frame.winfo_children()
+                          if isinstance(w, tk.ttk.Label) and str(w.cget("textvariable")) == str(panel_.rte_field_live))
+        middle = lambda widget: widget.winfo_rooty() + widget.winfo_height() / 2
+        box = panel_.rte_measurement_frame
+        try:
+            for width in (lab_window(self.a)[0], LAB_WIDE, lab_window(self.a)[0]):
+                self.show(width)
+                wide = width == LAB_WIDE
+                with self.subTest(width=width):
+                    self.assertIs(box._pair_side_by_side, wide)
+                    self.assertTrue(label.winfo_ismapped())
+                    self.assertEqual(int(label.cget("width")), app.LAKESHORE_TEMPERATURE_LABEL_CHARS)
+                    self.assertGreaterEqual(label.winfo_width(), label.winfo_reqwidth(), "squeezed")
+                    self.assertLessEqual(label.winfo_rootx() + label.winfo_width(), box.winfo_rootx() + box.winfo_width())
+                    self.assertEqual(label.winfo_rootx(), field_line.winfo_rootx(), "in the live lines' column")
+                    self.assertGreaterEqual(label.winfo_rooty(), set_field.winfo_rooty() + set_field.winfo_height() - 2)
+                    beside = panel_.rte_avtech_row if wide else panel_.ppms_device_resource_widgets["2400"]
+                    self.assertLessEqual(abs(middle(label) - middle(beside)), 8)
+                    self.assertGreater(label.winfo_rootx(), beside.winfo_rootx() + beside.winfo_width() - 2)
+                    # No row of its own: it is inside the row of the connection beside it, and no taller.
+                    self.assertLessEqual(label.winfo_height(), beside.winfo_height() + 2)
+                    self.assertGreaterEqual(label.winfo_rooty(), beside.winfo_rooty() - 4)
+                    self.assertLessEqual(label.winfo_rooty() + label.winfo_height(), beside.winfo_rooty() + beside.winfo_height() + 4)
+        finally:
+            self.show(lab_window(self.a)[0])
+
+    def test_the_line_follows_the_supply(self):
+        panel_ = self.a.rte_panel
+        label = panel_.rte_magnet_temperature_label
         real, choice = panel_.rte_controllers["lakeshore"], panel_.__dict__.get("rte_magnet_choice")
         try:
             # With the KEPCO chosen there is no line.

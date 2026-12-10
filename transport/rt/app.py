@@ -9121,8 +9121,8 @@ class RTEPanel(PPMSPanel):
         self.rte_set_field_button = ttk.Button(field_set, text='Set field', width=8, command=self._rte_set_field)
         self.rte_set_field_button.grid(row=0, column=4, padx=(3, 0))
         self.rte_magnet_temperature = tk.StringVar(value='')
-        self.rte_magnet_temperature_label = ttk.Label(field_set, textvariable=self.rte_magnet_temperature, width=LAKESHORE_TEMPERATURE_LABEL_CHARS)
-        self.rte_magnet_temperature_label.grid(row=0, column=5, padx=(8, 0))
+        self.rte_magnet_temperature_label = ttk.Label(live_parent, textvariable=self.rte_magnet_temperature, width=LAKESHORE_TEMPERATURE_LABEL_CHARS)
+        self.rte_magnet_temperature_label.grid(row=3, column=6, padx=(10, 0), sticky='w', **shown_in_rack)
         if laid_out:
             self.rte_drive_live.trace_add('write', lambda *_: self._rte_show_magnet_temperature())
         self.rte_field_set_widgets = [(field_target, 'normal'), (field_tolerance, 'normal'), (self.rte_set_field_button, 'normal')]
@@ -9706,6 +9706,10 @@ class RTEPanel(PPMSPanel):
                     else:
                         widget.grid(in_=rack, row=index, column=6, columnspan=1, sticky='w', padx=(RTE_LIVE_BESIDE_PAD_PX, 0), pady=0)
                         self._stfmr_lockin_raise(widget, rack)
+                temperature = self.__dict__.get('rte_magnet_temperature_label')
+                if temperature is not None:
+                    temperature.grid(in_=instruments if side else rack, row=4 if side else 3, column=1 if side else 6, columnspan=2 if side else 1, sticky='w', padx=(RTE_LIVE_BESIDE_PAD_PX, 0), pady=0)
+                    self._stfmr_lockin_raise(temperature, instruments if side else rack)
             except tk.TclError:
                 pass
         measurement.bind('<Configure>', place, add='+')

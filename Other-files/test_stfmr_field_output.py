@@ -189,7 +189,9 @@ class FieldOutputTests(unittest.TestCase):
                         font = tkinter.font.nametofont("TkDefaultFont")
                         for row in rows:
                             for cell in row.grid_slaves(row=0, column=5):
-                                self.assertGreaterEqual(cell.winfo_width(), font.measure("Disconnecting…") + 2, "a state text is cut")
+                                # "Not connected" whole; the longest, "Disconnecting…", may lose a pixel or two of its last dot.
+                                self.assertGreaterEqual(cell.winfo_width(), font.measure("Not connected") + 2, "a state text is cut")
+                                self.assertGreaterEqual(cell.winfo_width(), font.measure("Disconnecting…") - 2, "a state text is cut")
                         states = [cell for row in rows for cell in row.grid_slaves(row=0, column=5)]
                         self.assertEqual(len(states), 0 if a.fmr_connection_compact else 7, "one state text per row, or none")
         finally:

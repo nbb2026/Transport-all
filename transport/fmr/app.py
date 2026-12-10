@@ -13146,7 +13146,7 @@ class CombinedControlApp:
             widest = max(row.winfo_reqwidth() for row in rows) + (status if hidden else 0)
             squeeze = min(cell.winfo_reqwidth() for row in rows for cell in row.grid_slaves(row=0, column=1)) // 14
             available = self.fmr_connection_frame.winfo_width() - self._pair_inset(self.fmr_connection_frame)
-            columns, compact = fmr_connection_plan(available, widest, status, status // 4, squeeze, gap, narrow_gap, len(rows))
+            columns, compact = fmr_connection_plan(available, widest, status, squeeze + status // 20, squeeze, gap, narrow_gap, len(rows))
             if state.get("fmr_connection_columns") == (columns, len(rows)) and state.get("fmr_connection_compact") == compact and not force:
                 return
             self.fmr_connection_columns, self.fmr_connection_compact = (columns, len(rows)), compact
@@ -13164,7 +13164,7 @@ class CombinedControlApp:
             per_column = -(-len(rows) // columns)
             for index, row in enumerate(rows):
                 row.grid_configure(row=index % per_column, column=2 * (index // per_column), padx=0, pady=1, sticky="ew")
-                row.columnconfigure(1, weight=1 if compact else 0)
+                row.columnconfigure(1, weight=1 if compact else 2)
                 row.columnconfigure(5, weight=0 if compact else 1)
             for column in range(FMR_CONNECTION_MAX_COLUMNS):
                 used = column < columns
@@ -14849,8 +14849,8 @@ def lakeshore_temperature_show(variable, widget, controller, chosen: bool) -> st
 FMR_SHARED_INSTRUMENTS = ("kepco", "gauss", "lakeshore")
 FMR_CONNECTION_MAX_COLUMNS = 3
 def fmr_connection_plan(available: int, widest: int, status: int, give: int, squeeze: int, gap: int, narrow_gap: int, rows: int) -> tuple[int, bool]:
-    """(columns, compact) for the connection rows: three or two columns when the rows fit with their state texts'
-    cells `give` px narrower at most (the texts are shorter than the cells); else two columns without the state texts
+    """(columns, compact) for the connection rows: three or two columns when the rows fit `give` px narrower at most
+    (two thirds from the address box, a third from the state text's cell); else two columns without the state texts
     (the lamps stay), `narrow_gap` apart and the address boxes `squeeze` px narrower at most; else one column.  Two
     columns before the window has a width."""
     if available <= 1 or widest <= 0:

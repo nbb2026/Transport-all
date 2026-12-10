@@ -200,7 +200,8 @@ def main():
                 if args.shots and screen_w == 2560:
                     args.shots.mkdir(parents=True, exist_ok=True)
                     shot = args.shots / f"{name.replace(' & ', '-').replace(' ', '_')}_{root.winfo_width()}px.png"
-                    print(f"       screenshot: {screenshot(root, tab, shot)}")
+                    # The whole window: the connections panel and the tab row too (2026-12-10).
+                    print(f"       screenshot: {screenshot(root, root, shot)}")
             shown = app.log_text.get("1.0", "end")
             if "FMR checks: the log page shows this line" not in shown:
                 failed.append("the log page did not take a line")

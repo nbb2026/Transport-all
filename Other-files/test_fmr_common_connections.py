@@ -85,6 +85,17 @@ class TabRow(unittest.TestCase):
         self.assertIn("self.stfmr_lockin_overload_indicator = cell(", strip)
         self.assertIn('!= "STFMR"', inspect.getsource(App._fmr_place_status_strip))
 
+    def test_the_empty_top_row_leaves_the_wide_layout(self):
+        """User, 2026-12-10: "delete the gap and make it compact" (an empty band under the tabs at 2000 px)."""
+        layout = inspect.getsource(App._stfmr_lockin_page_layout)
+        wide = layout[layout.index("def to_wide()"):layout.index("def to_narrow()")]
+        narrow = layout[layout.index("def to_narrow()"):layout.index("def arrange_page(")]
+        self.assertIn("top.grid_remove()", wide)
+        # Nothing else goes into it there: only the readouts' old place, not used with the tab row's readouts.
+        self.assertEqual(wide.count("in_=top"), 1)
+        self.assertIn('status.grid(in_=top, row=0, column=1, columnspan=1, sticky="nw", padx=(status_gap, 0), pady=0) if self.__dict__.get("fmr_status_strip") is None else None', wide.replace("'", '"'))
+        self.assertLess(narrow.index("top.grid()"), narrow.index("field_output.grid(in_=top"))
+
     def test_the_panels_lamps_are_counted_on_the_tab_row(self):
         counted = inspect.getsource(app.ConnectionOverview.pages)
         self.assertIn("if FMR_UNSHOWN_ROWS not in path:", counted)

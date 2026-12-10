@@ -6647,6 +6647,7 @@ class CombinedControlApp:
         self.log_tab.columnconfigure(0, weight=1)
         self.fmr_status_strip = ttk.Frame(self.root, style="Overview.TFrame")
         self.build_stfmr_ui()
+        self._fmr_scan_beside_the_field_output()
         self.build_stfmr_lockin_ui()
         self._fmr_build_status_strip()
         self.fmr_connection_frame.bind("<Configure>", self._fmr_flow_connections, add="+")
@@ -6818,9 +6819,8 @@ class CombinedControlApp:
             ("Stop A:", self.stfmr_fmr_stop_current_var),
             ("Step A:", self.stfmr_fmr_step_current_var),
             ("Comp. V:", self.stfmr_fmr_voltage_limit_var),
-            ("Settle s:", self.stfmr_fmr_settle_var),
         )
-        power_fields = (("P start dBm:", self.stfmr_fmr_power_var), ("P stop dBm:", self.stfmr_fmr_power_stop_var), ("P step dB:", self.stfmr_fmr_power_step_var))
+        power_fields = (("P start dBm:", self.stfmr_fmr_power_var), ("P stop dBm:", self.stfmr_fmr_power_stop_var), ("P step dB:", self.stfmr_fmr_power_step_var), ("Settle s:", self.stfmr_fmr_settle_var))
         for row, fields in enumerate((frequency_fields, power_fields, current_fields)):
             for index, (label, variable) in enumerate(fields):
                 column = 2 * index
@@ -7388,8 +7388,10 @@ class CombinedControlApp:
             forget_pair(top)
             forget_pair(controls)
             middle._pair_side_by_side = True
+            top.grid_remove()
         def to_narrow() -> None:
             self.stfmr_lockin_wide_layout = False
+            top.grid()
             field_output.grid(in_=top, row=0, column=1, columnspan=1, sticky="nsew", padx=0, pady=0)
             self._stfmr_lockin_raise(field_output, top)
             middle.columnconfigure(0, weight=1)
@@ -10302,7 +10304,7 @@ class CombinedControlApp:
             series,
             "4886 set current (A)",
             "LS475 measured field (G)",
-            "4886 current vs LS475 field is shown once an STFMR field sweep starts",
+            "Shown once an STFMR field sweep starts",
             markers=not self.__dict__.get("stfmr_lockin_continuous") or max(map(len, series.values()), default=0) <= STFMR_FMR_PLOT_MARKER_POINTS,
             marker_radius=1.5,
             show_legend=True,
@@ -13179,6 +13181,30 @@ class CombinedControlApp:
                     frame.columnconfigure(2 * column - 1, weight=0, minsize=(narrow_gap if compact else gap) if used else 0)
         except (tk.TclError, ValueError, AttributeError):
             return
+    def _fmr_scan_beside_the_field_output(self) -> None:
+        """The FMR tab's scan settings in the left column, the field output and the LS475 readback under each other in
+        the right one (user, 2026-12-10); stacked, scan settings first, where the window is too narrow for both."""
+        scan = self.stfmr_fmr_start_button.master.master
+        scans, output, gauss = scan.master, self.stfmr_field_output_frame.master, self.stfmr_read_gauss_button.master
+        outer = scans.master
+        upper = ttk.Frame(outer)
+        upper.grid(row=0, column=0, sticky="ew", pady=(0, 4))
+        right = ttk.Frame(outer)
+        right.columnconfigure(0, weight=1)
+        for column in (0, 1):
+            upper.columnconfigure(column, weight=1)
+        scans.grid(in_=upper, row=0, column=0, sticky="nsew", pady=0)
+        right.grid(in_=upper, row=0, column=1, sticky="nsew")
+        output.grid(in_=right, row=0, column=0, sticky="nsew", pady=(0, 4))
+        gauss.grid(in_=right, row=1, column=0, sticky="nsew", pady=0)
+        right.rowconfigure(0, weight=1)
+        scans.rowconfigure(0, weight=1)
+        scans.lift(upper)
+        right.lift(scans)
+        output.lift(right)
+        gauss.lift(output)
+        self.fmr_scan_pair = (upper, scans, right)
+        self._arrange_pair_by_width(upper, scans, right, gap=self._ui_px(6, 4), stack_gap=self._ui_px(4, 3))
     def _fmr_build_status_strip(self) -> None:
         strip, pad = self.fmr_status_strip, self._ui_px(6, 4)
         self.fmr_status_labels = []

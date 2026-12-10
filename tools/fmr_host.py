@@ -70,6 +70,19 @@ EXTRA_IMPORTS = (
 # the run's own name, <stem>_copy.csv, in the run folder; the program log is named after this program.  The names of
 # the files a scan makes, of the CSV's columns and of the log's fields are as they were: the analysis scripts read them.
 SOURCE_REPLACE = (
+    # "Settle s" in the power row's empty fourth place: the FMR scan box four fields wide (user, 2026-12-10: "two column
+    # for the field output, readback and scan setting. put scan setting in the left column").
+    ('            ("Settle s:", self.stfmr_fmr_settle_var),\n', ''),
+    # The fourth STFMR plot's waiting text was cut in the 1101 px window.
+    ('            "4886 current vs LS475 field is shown once an STFMR field sweep starts",\n',
+     '            "Shown once an STFMR field sweep starts",\n'),
+    # The STFMR page's top row holds only the field output panel in the narrow layout since the connections and the
+    # live values left the page (2026-12-10): in the wide layout it is empty, and an emptied Tk frame keeps its last
+    # height, so it is taken out of the layout there (user, 2026-12-10: "delete the gap and make it compact").
+    ("            middle._pair_side_by_side = True\n",
+     "            middle._pair_side_by_side = True\n            top.grid_remove()\n"),
+    ("            self.stfmr_lockin_wide_layout = False\n",
+     "            self.stfmr_lockin_wide_layout = False\n            top.grid()\n"),
     ('        status.grid(in_=sweep_actions, row=2, column=0, sticky="w", pady=(4, 0))\n',
      '        status.grid(in_=sweep_actions, row=2, column=0, sticky="w", pady=(4, 0)) if self.__dict__.get("fmr_status_strip") is None else None\n'),
     ('            status.grid(in_=top, row=0, column=1, columnspan=1, sticky="nw", padx=(status_gap, 0), pady=0)\n',
@@ -419,7 +432,7 @@ SOURCE_REPLACE = (
      '        self.stfmr_fmr_frequency_var = tk.StringVar(value="2")\n        self.stfmr_fmr_frequency_stop_var = tk.StringVar(value="12")\n'),
     ('            ("PNA power dBm:", self.stfmr_fmr_power_var),\n', ''),
     ('        for row, fields in enumerate((frequency_fields, current_fields)):\n',
-     '        power_fields = (("P start dBm:", self.stfmr_fmr_power_var), ("P stop dBm:", self.stfmr_fmr_power_stop_var), ("P step dB:", self.stfmr_fmr_power_step_var))\n'
+     '        power_fields = (("P start dBm:", self.stfmr_fmr_power_var), ("P stop dBm:", self.stfmr_fmr_power_stop_var), ("P step dB:", self.stfmr_fmr_power_step_var), ("Settle s:", self.stfmr_fmr_settle_var))\n'
      '        for row, fields in enumerate((frequency_fields, power_fields, current_fields)):\n'),
     # The stepped scan: every power is a whole f x A sweep.  The scan's list of frequencies holds one entry for each
     # (power, frequency), and stfmr_fmr_powers the power of each; the rest of the scan goes through that list as before.
@@ -877,6 +890,7 @@ class CombinedControlApp:
         self.log_tab.columnconfigure(0, weight=1)
         self.fmr_status_strip = ttk.Frame(self.root, style="Overview.TFrame")
         self.build_stfmr_ui()
+        self._fmr_scan_beside_the_field_output()
         self.build_stfmr_lockin_ui()
         self._fmr_build_status_strip()
         self.fmr_connection_frame.bind("<Configure>", self._fmr_flow_connections, add="+")
@@ -977,6 +991,31 @@ class CombinedControlApp:
                     frame.columnconfigure(2 * column - 1, weight=0, minsize=(narrow_gap if compact else gap) if used else 0)
         except (tk.TclError, ValueError, AttributeError):
             return
+
+    def _fmr_scan_beside_the_field_output(self) -> None:
+        """The FMR tab's scan settings in the left column, the field output and the LS475 readback under each other in
+        the right one (user, 2026-12-10); stacked, scan settings first, where the window is too narrow for both."""
+        scan = self.stfmr_fmr_start_button.master.master
+        scans, output, gauss = scan.master, self.stfmr_field_output_frame.master, self.stfmr_read_gauss_button.master
+        outer = scans.master
+        upper = ttk.Frame(outer)
+        upper.grid(row=0, column=0, sticky="ew", pady=(0, 4))
+        right = ttk.Frame(outer)
+        right.columnconfigure(0, weight=1)
+        for column in (0, 1):
+            upper.columnconfigure(column, weight=1)
+        scans.grid(in_=upper, row=0, column=0, sticky="nsew", pady=0)
+        right.grid(in_=upper, row=0, column=1, sticky="nsew")
+        output.grid(in_=right, row=0, column=0, sticky="nsew", pady=(0, 4))
+        gauss.grid(in_=right, row=1, column=0, sticky="nsew", pady=0)
+        right.rowconfigure(0, weight=1)
+        scans.rowconfigure(0, weight=1)
+        scans.lift(upper)
+        right.lift(scans)
+        output.lift(right)
+        gauss.lift(output)
+        self.fmr_scan_pair = (upper, scans, right)
+        self._arrange_pair_by_width(upper, scans, right, gap=self._ui_px(6, 4), stack_gap=self._ui_px(4, 3))
 
     def _fmr_build_status_strip(self) -> None:
         strip, pad = self.fmr_status_strip, self._ui_px(6, 4)

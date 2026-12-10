@@ -665,6 +665,73 @@ class FieldOutputTests(unittest.TestCase):
             a.stfmr_lockin_reference_status_var.set("Ref: --")
             self.arranged(LAB_WIDE, "STFMR", a.stfmr_lockin_resource_widgets)
 
+    def test_fmr_scan_settings_left_of_the_field_output_and_readback(self):
+        """User, 2026-12-10: "two column for the field output, readback and scan setting. put scan setting in the left
+        column".  Side by side in the 2000 px window, the two columns as tall as each other; stacked, scan settings
+        first, in the 1101 px one; nothing cut or past the tab's edge in either."""
+        a = self.a
+        frames = self.page_frames(a.stfmr_tab)
+        scan = frames["FMR scan: sweep 4886 current, x-axis is the measured 475 field (signed)"]
+        output, readback = a.stfmr_field_output_frame, frames["Lake Shore 475 field readback"]
+        plot = a.stfmr_fmr_canvas
+        try:
+            for width in (LAB_WIDE, self.LAB_DEFAULT):
+                with self.subTest(width=width):
+                    self.arranged(width, "FMR", a.stfmr_device_resource_widgets)
+                    self.root.update()
+                    upper = a.fmr_scan_pair[0]
+                    print(f"FMR at {width} px: {'side by side' if upper._pair_side_by_side else 'stacked'}; scan box "
+                          f"{scan.winfo_reqwidth()} px, field output {output.winfo_reqwidth()} px, need {upper._pair_wide_need} of {upper.winfo_width()} px")
+                    self.assertGreaterEqual(readback.winfo_rooty(), output.winfo_rooty() + output.winfo_height(), "readback under the output")
+                    self.assertEqual(readback.winfo_rootx(), output.winfo_rootx())
+                    if width == LAB_WIDE:
+                        self.assertTrue(upper._pair_side_by_side)
+                        self.assertLess(scan.winfo_rootx() + scan.winfo_width(), output.winfo_rootx(), "scan settings on the left")
+                        self.assertEqual(scan.winfo_rooty(), output.winfo_rooty())
+                        self.assertLessEqual(abs((scan.winfo_rooty() + scan.winfo_height()) - (readback.winfo_rooty() + readback.winfo_height())), 2,
+                                             "the two columns end level")
+                    else:
+                        self.assertFalse(upper._pair_side_by_side)
+                        self.assertGreaterEqual(output.winfo_rooty(), scan.winfo_rooty() + scan.winfo_height(), "scan settings first")
+                    self.assertGreaterEqual(plot.winfo_rooty(), readback.winfo_rooty() + readback.winfo_height())
+                    self.assertGreaterEqual(plot.winfo_rooty(), scan.winfo_rooty() + scan.winfo_height())
+                    tab = a.stfmr_tab
+                    right = tab.winfo_rootx() + tab.winfo_width()
+                    over = [w for w in descendants(tab) if w.winfo_ismapped() and w.winfo_rootx() + w.winfo_width() > right + 1]
+                    self.assertEqual(over, [], "widgets past the right edge")
+                    squeezed = [str(w.cget("text")) for w in descendants(tab) if w.winfo_ismapped() and w.winfo_class() in ("TButton", "TCheckbutton")
+                                and w.winfo_width() < w.winfo_reqwidth()]
+                    self.assertEqual(squeezed, [])
+            # Settle s in the power row's fourth place: the scan box four fields wide.
+            settle = next(w for w in descendants(scan) if w.winfo_class() == "TEntry" and str(w.cget("textvariable")) == str(a.stfmr_fmr_settle_var))
+            power = next(w for w in descendants(scan) if w.winfo_class() == "TEntry" and str(w.cget("textvariable")) == str(a.stfmr_fmr_power_var))
+            self.assertEqual((int(settle.grid_info()["row"]), int(settle.grid_info()["column"])), (1, 7))
+            self.assertEqual(int(power.grid_info()["row"]), 1)
+        finally:
+            self.arranged(LAB_WIDE, "STFMR", a.stfmr_lockin_resource_widgets)
+
+    def test_no_empty_band_between_the_tabs_and_the_sweep_box(self):
+        """User, 2026-12-10: "delete the gap and make it compact".  In the 2000 px window the sweep box starts right
+        under the tab row, whatever layout came before; in the 1101 px window the field output panel is there."""
+        a = self.a
+        frames = self.page_frames(a.stfmr_lockin_tab)
+        sweep = frames["STFMR field-sweep parameters"]
+        try:
+            for history in ((LAB_WIDE,), (self.LAB_DEFAULT, LAB_WIDE), (LAB_WIDE, self.LAB_DEFAULT, LAB_WIDE)):
+                for width in history:
+                    self.arranged(width, "STFMR", a.stfmr_lockin_resource_widgets)
+                with self.subTest(history=history):
+                    self.assertTrue(a.stfmr_lockin_wide_layout)
+                    gap = sweep.winfo_rooty() - a.stfmr_lockin_tab.winfo_rooty()
+                    print(f"STFMR sweep box {gap} px under the tab's top after {history}")
+                    self.assertLessEqual(gap, 16, "an empty band above the sweep box")
+            self.arranged(self.LAB_DEFAULT, "STFMR", a.stfmr_lockin_resource_widgets)
+            panel = a.stfmr_lockin_field_output_frame
+            self.assertLessEqual(panel.winfo_rooty() - a.stfmr_lockin_tab.winfo_rooty(), 16)
+            self.assertGreaterEqual(sweep.winfo_rooty(), panel.winfo_rooty() + panel.winfo_height())
+        finally:
+            self.arranged(LAB_WIDE, "STFMR", a.stfmr_lockin_resource_widgets)
+
     def test_the_tab_row_counts_the_panels_instruments(self):
         """The lamps of the connections panel are counted (they are in no tab since 2026-12-10); the STFMR page's
         never-shown twins of the magnet and LS475 rows are not."""

@@ -93,7 +93,8 @@ class ThePage(unittest.TestCase):
         source = inspect.getsource(app.CombinedControlApp.build_stfmr_ui).replace("'", '"')
         self.assertNotIn("PNA power dBm", source)
         self.assertIn('power_fields = (("P start dBm:", self.stfmr_fmr_power_var), ("P stop dBm:", self.stfmr_fmr_power_stop_var), '
-                      '("P step dB:", self.stfmr_fmr_power_step_var))', source)
+                      '("P step dB:", self.stfmr_fmr_power_step_var), ("Settle s:", self.stfmr_fmr_settle_var))', source)
+        self.assertEqual(source.count('("Settle s:", self.stfmr_fmr_settle_var)'), 1, "Settle s in the power row since 2026-12-10")
         self.assertIn("for row, fields in enumerate((frequency_fields, power_fields, current_fields)):", source)
         # The builder makes no Tk variable (tests run it without Tk): the two new ones are made with the page's others.
         self.assertNotIn("stfmr_fmr_power_stop_var = tk.StringVar", source)

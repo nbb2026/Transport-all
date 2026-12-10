@@ -92,6 +92,10 @@ on the STFMR page.
   held, stage job) the other tab's magnet buttons wait; Zero / OFF on either tab acts on the tab that is using it;
   at closing the supply is zeroed and disconnected once. Reviewed independently (four findings fixed); not run on
   the instruments.
+- FMR tab in two columns (user, 2026-12-10: "two column for the field output, readback and scan setting. put scan
+  setting in the left column"): scan settings left (Settle s in the power row, four fields wide), the field output
+  and the LS475 readback under each other right; stacked, scan settings first, where the window is too narrow.
+  STFMR tab: no empty band under the tabs in the wide layout ("delete the gap and make it compact").
 - The STFMR tab's live values (B, V, the Ref lamp, the MFLI Overload lamp) are on the tab row, right of the Log tab
   and left of "N of M instruments connected", while the STFMR tab is shown (user, 2026-12-10: "move the status of
   field, V, ref, MFLI to the right of log, the same row of instruments connected in STFMR"). One line: a dual lock-in

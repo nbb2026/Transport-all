@@ -184,7 +184,8 @@ class FieldOutputTests(unittest.TestCase):
                         self.assertLessEqual(len(rows) / len(columns), 4, "at most four rows high")
                         for cell in entries:
                             self.assertGreaterEqual(cell.winfo_width(), 0.92 * cell.winfo_reqwidth(), "an address box is cut short")
-                        self.assertEqual(len({row.winfo_width() for row in rows}), 1, "columns of one width")
+                        widths = [row.winfo_width() for row in rows]
+                        self.assertLessEqual(max(widths) - min(widths), 1, "columns of one width (a pixel of rounding apart)")
                         font = tkinter.font.nametofont("TkDefaultFont")
                         for row in rows:
                             for cell in row.grid_slaves(row=0, column=5):

@@ -10,7 +10,9 @@ files: every row has its power in pna_power_dbm, and no column is new.
 Nothing new is sent to an instrument: the power is the argument configure_cw
 gets before every frequency's field sweep anyway, and the magnet goes to 0 A
 between two sweeps as between two frequencies.  The fixed-field frequency
-sweep has no power sweep: it uses P start.
+sweep has it too (user, 2026-12-10: "the P start end step should also be added
+into fixed-field sweep"): the field is set once, then the frequencies are
+measured at each power in turn.
 
 The real scan methods run here on the stand-ins of test_fmr_scan_run and
 test_fmr_continuous_sweep; no Tk window opens."""
@@ -116,11 +118,6 @@ class ThePage(unittest.TestCase):
         self.assertEqual(a._stfmr_fmr_power_settings((-10.0, -15.0, -20.0)),
                          {"pna_powers_dbm": [-10.0, -15.0, -20.0], "pna_power_stop_dbm": "-20", "pna_power_step_db": "5"})
 
-    def test_the_fixed_field_frequency_sweep_uses_p_start(self):
-        source = inspect.getsource(app.CombinedControlApp._stfmr_frequency_inputs)
-        self.assertIn("power_dbm = float(self.stfmr_fmr_power_var.get())", source)
-        self.assertNotIn("power_stop", source)
-
     def test_a_scan_without_a_list_keeps_its_one_power(self):
         a = fmr_run.bare_app()
         a.stfmr_fmr_frequencies, a.stfmr_fmr_frequency_index, a.stfmr_fmr_power_dbm = [5e9, 6e9], 1, -7.0
@@ -166,6 +163,27 @@ class ThePlot(unittest.TestCase):
         rows = [{"pna_frequency_hz": 5e9, "measured_field_g": field, "S21": field / 100.0} for field in (0.0, 100.0, 200.0)]
         lines, legend = self.draw(rows)
         self.assertEqual((len(lines), legend), (1, ["S21 5 GHz"]))
+
+
+class TheFrequencyPlot(unittest.TestCase):
+    def draw(self, rows):
+        a = fmr_run.bare_app()
+        canvas = a.stfmr_frequency_canvas = mock.Mock()
+        canvas.winfo_width.return_value, canvas.winfo_height.return_value = 900, 400
+        a.stfmr_frequency_rows, a.stfmr_frequency_selected = rows, ("S21",)
+        a._redraw_stfmr_frequency_plot()
+        lines = [call.args for call in canvas.create_line.call_args_list if len(call.args) > 4]
+        legend = [call.kwargs["text"] for call in canvas.create_text.call_args_list if str(call.kwargs.get("text", "")).startswith("S21")]
+        return lines, legend
+
+    def test_one_curve_for_each_power(self):
+        rows = [{"pna_power_dbm": power, "pna_frequency_hz": frequency, "S21": power + frequency / 1e10}
+                for power in (-10.0, -5.0) for frequency in (5e9, 6e9, 7e9)]
+        lines, legend = self.draw(rows)
+        self.assertEqual([len(line) for line in lines], [6, 6])
+        self.assertEqual(legend, ["S21 -10 dBm", "S21 -5 dBm"])
+        lines, legend = self.draw(rows[:3])
+        self.assertEqual(([len(line) for line in lines], legend), ([6], ["S21"]), "one power: as before")
 
 
 class Pna(fmr_run.Pna):
@@ -249,6 +267,49 @@ class SteppedScan(fmr_run.FmrRun):
         self.assertEqual(end["outputs"], {"4886": "zeroed", "PNA RF": "zeroed"})
 
 
+class FixedFieldSweep(fmr_run.FmrRun):
+    """User, 2026-12-10: "the P start end step should also be added into fixed-field sweep"."""
+
+    def run_sweep(self, stop, step="5"):
+        a = self.make()
+        a.stfmr_controllers["vna"] = Pna(a.log)
+        a.stfmr_fmr_power_stop_var, a.stfmr_fmr_power_step_var = fmr_run.Var(stop), fmr_run.Var(step)
+        self.drive(a, a.start_stfmr_frequency_scan)
+        return a
+
+    def test_the_frequencies_are_measured_at_each_power_at_one_field(self):
+        a = self.run_sweep("-20")
+        self.error.assert_not_called()
+        self.assertIn("3 points\nPNA stimulus power: -10, -15, -20 dBm (3 powers); the whole frequency sweep runs at each, in this order\n",
+                      self.confirm.call_args.args[1])
+        configured = [entry[2:] for entry in a.log if entry[:2] == ("pna", "configure")]
+        self.assertEqual(configured, [(frequency, power) for power in (-10.0, -15.0, -20.0) for frequency in (5e9, 6e9, 7e9)])
+        table = self.rows(self.folder)
+        rows = [dict(zip(table[0], row)) for row in table[1:]]
+        self.assertEqual([(float(row["pna_frequency_hz"]), float(row["pna_power_dbm"])) for row in rows], configured)
+        self.assertEqual([row["index"] for row in rows], [str(n) for n in range(1, 10)])
+        self.assertEqual(len({row["current_setpoint_a"] for row in rows}), 1, "the field is set once, for all powers")
+        events = self.events(self.folder)
+        settings = events[0]["settings"]
+        self.assertEqual((settings["pna_power_dbm"], settings["pna_powers_dbm"], settings["pna_frequencies_hz"]), (-10.0, [-10.0, -15.0, -20.0], [5e9, 6e9, 7e9]))
+        self.assertEqual(next(e for e in events if e["event"] == "scan_started")["total_points"], 9)
+        self.assertEqual((events[-1]["outcome"], events[-1]["points_saved"]), ("completed", 9))
+        self.assertEqual(fmr_run.sent(a)[-1], ("pna", "rf_off"))
+
+    def test_one_power_is_the_sweep_it_was(self):
+        a = self.run_sweep("-10")
+        self.error.assert_not_called()
+        self.assertIn("3 points\nPNA stimulus power: -10 dBm\nS-parameters:", self.confirm.call_args.args[1])
+        self.assertEqual([entry[2:] for entry in a.log if entry[:2] == ("pna", "configure")], [(5e9, -10.0), (6e9, -10.0), (7e9, -10.0)])
+        self.assertEqual(self.events(self.folder)[-1]["points_saved"], 3)
+
+    def test_a_wrong_box_starts_nothing(self):
+        a = self.run_sweep("1")
+        self.assertIn("must not exceed 0 dBm", self.error.call_args.args[1])
+        self.assertFalse(fmr_run.sent(a))
+        self.confirm.assert_not_called()
+
+
 class ContinuousScan(continuous.ContinuousSweep):
     def test_one_ramp_for_each_frequency_at_each_power(self):
         a, _controller, fake = self.make_ls()
@@ -311,15 +372,16 @@ class TimeLeft(continuous.ContinuousSweep):
             a.stfmr_fmr_started = 1000.0 - 49.5
             self.reading(a, -110.0)
             a._stfmr_fmr_continuous_drain()
-            self.assertEqual(a.stfmr_fmr_status_var.get(), "4 GHz: -110 G; 1 readings saved; 12 min 31 s left")
+            self.assertEqual(a.stfmr_fmr_status_var.get(), "4 GHz: -110 G; 1 readings; 12 min 31 s left")
             a.stfmr_fmr_started = 1000.0 - 795.0
             self.reading(a, -100.0)
             a._stfmr_fmr_continuous_drain()
-            self.assertEqual(a.stfmr_fmr_status_var.get(), "4 GHz: -100 G; 2 readings saved; 5 s left")
+            self.assertEqual(a.stfmr_fmr_status_var.get(), "4 GHz: -100 G; 2 readings; 5 s left")
+            self.assertLessEqual(len("12 GHz: -12345.6 G; 99999 readings; 59 min 59 s left"), 52)
             a.stfmr_fmr_started = 1000.0 - 900.0          # later than expected: 0 s, never a negative time
             self.reading(a, -90.0)
             a._stfmr_fmr_continuous_drain()
-            self.assertTrue(a.stfmr_fmr_status_var.get().endswith("3 readings saved; 0 s left"))
+            self.assertTrue(a.stfmr_fmr_status_var.get().endswith("3 readings; 0 s left"))
 
     def test_a_scan_state_without_an_estimate_shows_the_line_as_before(self):
         a = self.state(estimated=None)

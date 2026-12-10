@@ -11479,19 +11479,20 @@ class CombinedControlApp:
             return
         try:
             selected, frequencies, power_dbm, target_field, tolerance, voltage_limit, settle = self._stfmr_frequency_inputs()
+            powers = self._stfmr_fmr_powers(power_dbm)
         except BaseException as error:
             messagebox.showerror("STFMR fixed-field frequency sweep", str(error), parent=self.root)
             return
         supply = self._stfmr_supply()
         name = self._stfmr_supply_label()
         iterations = self._stfmr_feedback_iterations(supply)
-        estimated = (2 + iterations) * settle + len(frequencies) * 0.25
+        estimated = (2 + iterations) * settle + len(powers) * len(frequencies) * 0.25
         if supply.lakeshore:
             estimated += (2 + iterations) * (MAGNET_FIELD_ZERO_MAX_STEP_A / supply.rate_a_s + LAKESHORE_SETPOINT_OVERHEAD_S)
         if not self._ask_scan_start("Start fixed-field frequency sweep", f"Target field: {target_field:+g} G (tolerance ±{tolerance:g} G)\n"
                 f"PNA: {frequencies[0] / 1e9:g} → "
                 f"{frequencies[-1] / 1e9:g} GHz, {len(frequencies)} points\n"
-                f"PNA stimulus power: {power_dbm:g} dBm\n"
+                f"{fmr_power_text(powers, sweep='frequency sweep')}\n"
                 f"S-parameters: {', '.join(selected)}\n"
                 f"Estimated at most about: {estimated:.1f} s"
                 + (f" (the LS648 ramping at {supply.rate_a_s:g} A/s; the ramp back to 0 A at the end "
@@ -11502,7 +11503,7 @@ class CombinedControlApp:
                 + " and the PNA RF switched off. The run folder and file name are asked next.", f'at most about {self._format_scan_duration(estimated)}', parent=self.root):
             return
         settings = self._stfmr_fmr_settings(
-            "frequency", selected, frequencies, power_dbm, voltage_limit,
+            "frequency", selected, frequencies, power_dbm, voltage_limit, **self._stfmr_fmr_power_settings(powers),
             target_field_g=target_field, field_tolerance_g=tolerance, feedback_wait_s=settle,
             feedback_max_corrections=iterations, estimated_max_s=estimated,
             magnet_supply=self._stfmr_magnet_settings(supply, 0.0),
@@ -11510,7 +11511,7 @@ class CombinedControlApp:
         if self._begin_stfmr_fmr_run("frequency", settings) is None:
             return
         self.stfmr_frequency_rows.clear()
-        self.stfmr_frequency_points = frequencies
+        self.stfmr_frequency_points, self.stfmr_frequency_powers = fmr_power_passes(powers, frequencies)
         self.stfmr_frequency_selected = selected
         self.stfmr_fmr_power_dbm = power_dbm
         self.stfmr_frequency_index = 0
@@ -11536,7 +11537,7 @@ class CombinedControlApp:
             self.stfmr_frequency_status_var.set(f'Measuring the 0 A baseline and feeding back to {target_field:+g} G…')
             self._schedule_stfmr_frequency_feedback_read()
         try:
-            self._stfmr_fmr_scan_log("frequency", "scan_started", total_points=len(frequencies))
+            self._stfmr_fmr_scan_log("frequency", "scan_started", total_points=len(self.stfmr_frequency_points))
             if not supply.lakeshore:
                 result = self.stfmr_controllers['kepco'].set_output('CURR', 0.0, voltage_limit)
         except BaseException as error:
@@ -11667,7 +11668,7 @@ class CombinedControlApp:
             return
         frequency_hz = self.stfmr_frequency_points[self.stfmr_frequency_index]
         selected = self.stfmr_frequency_selected
-        power_dbm = self.stfmr_fmr_power_dbm
+        power_dbm = self.stfmr_fmr_power_dbm = self._stfmr_frequency_point_power()
         def work():
             actual_powers = self.stfmr_controllers['vna'].configure_cw(frequency_hz, selected, power_dbm)
             field_result = self.stfmr_controllers["gauss"].read_field()
@@ -11878,19 +11879,20 @@ class CombinedControlApp:
             py = y_pixel(tick)
             canvas.create_line(left, py, right, py, fill=THEME_COLORS["plot_grid"])
             canvas.create_text(left - 8, py, text=format_nice_tick(tick, y_step), anchor='e')
-        palette = ("#0072b2", "#d55e00", "#009e73", "#cc79a7")
-        for index, name in enumerate(selected):
+        palette = ("#0072b2", "#d55e00", "#009e73", "#cc79a7", "#e69f00", "#56b4e9", "#7b3294", "#1b9e77", "#d73027", "#4575b4", "#66a61e", "#e7298a")
+        powers = list(dict.fromkeys(row.get('pna_power_dbm') for row in rows)) or [None]
+        for index, (power_dbm, name) in enumerate([(power_dbm, name) for power_dbm in powers for name in selected]):
             color = palette[index % len(palette)]
-            points = [(x_pixel(float(row['pna_frequency_hz']) / 1000000000.0), y_pixel(float(row[name]))) for row in rows if math.isfinite(float(row[name]))]
+            points = [(x_pixel(float(row['pna_frequency_hz']) / 1000000000.0), y_pixel(float(row[name]))) for row in rows if row.get('pna_power_dbm') == power_dbm and math.isfinite(float(row[name]))]
             flat = [coordinate for point in points for coordinate in point]
             if len(points) >= 2:
                 canvas.create_line(*flat, fill=color, width=2)
             for px, py in points:
                 canvas.create_oval(px - 2.5, py - 2.5, px + 2.5, py + 2.5, fill=color, outline=color)
-            legend_x = left + index * max(76, (right - left) / max(1, len(selected)))
+            legend_x = left + index * max(76, (right - left) / max(1, len(powers) * len(selected)))
             legend_y = 13
             canvas.create_line(legend_x, legend_y, legend_x + 15, legend_y, fill=color, width=2)
-            canvas.create_text(legend_x + 19, legend_y, text=name, anchor='w', font=('TkDefaultFont', 8))
+            canvas.create_text(legend_x + 19, legend_y, text=name + (f' {power_dbm:g} dBm' if len(powers) > 1 and power_dbm is not None else ''), anchor='w', font=('TkDefaultFont', 8))
         canvas.create_rectangle(left, top, right, bottom, outline="#303840")
         canvas.create_text((left + right) / 2, height - 18, text='Frequency (GHz)')
         canvas.create_text(18, (top + bottom) / 2, text='S parameter magnitude (dB)', angle=90)
@@ -13137,6 +13139,10 @@ class CombinedControlApp:
         """The power of the field sweep about to start (the scan's one power when it has no list)."""
         powers, index = self.__dict__.get("stfmr_fmr_powers") or (), self.stfmr_fmr_frequency_index
         return float(powers[index]) if len(powers) == len(self.stfmr_fmr_frequencies) and index < len(powers) else self.stfmr_fmr_power_dbm
+    def _stfmr_frequency_point_power(self) -> float:
+        """The power of the fixed-field sweep's point about to be measured (the scan's one power when it has no list)."""
+        powers, index = self.__dict__.get("stfmr_frequency_powers") or (), self.stfmr_frequency_index
+        return float(powers[index]) if len(powers) == len(self.stfmr_frequency_points) and index < len(powers) else self.stfmr_fmr_power_dbm
     def _stfmr_fmr_sweep_rate(self) -> float:
         variable = self.__dict__.get("stfmr_fmr_sweep_rate_var")
         if variable is None or not self._stfmr_lakeshore_chosen():
@@ -13369,8 +13375,9 @@ class CombinedControlApp:
             self._set_stfmr_progress(self.stfmr_fmr_progress, count, max(count, self.stfmr_fmr_planned_points))
             self.stfmr_gauss_field_var.set(f"{row['field_raw']:+.8g} {row['field_raw_unit']}")
             left = state.get("estimated_s")
-            self.stfmr_fmr_status_var.set(f"{row['pna_frequency_hz'] / 1e9:g} GHz: {row['measured_field_g']:+.6g} G; {count} readings saved"
-                                          + ("" if left is None else f"; {self._format_scan_duration(max(0.0, left - (time.monotonic() - self.stfmr_fmr_started)))} left"))
+            # "readings" for "readings saved" with the time: the line stays within the status label's 48 characters.
+            self.stfmr_fmr_status_var.set(f"{row['pna_frequency_hz'] / 1e9:g} GHz: {row['measured_field_g']:+.6g} G; {count} readings"
+                                          + (" saved" if left is None else f"; {self._format_scan_duration(max(0.0, left - (time.monotonic() - self.stfmr_fmr_started)))} left"))
             began = time.monotonic()
             if redraw or began >= state.get("redraw_after", began):
                 self._redraw_stfmr_fmr_plot()
@@ -14660,7 +14667,7 @@ def fmr_power_levels(start_dbm, stop_dbm, step_db) -> tuple[float, ...]:
         if not levels or value != levels[-1]:
             levels.append(value)
     return tuple(levels)
-def fmr_power_text(powers) -> str:
+def fmr_power_text(powers, sweep: str = "f × A sweep") -> str:
     """The start window's power line: as it always was for one power."""
     shown = [f"{float(value):g}" for value in powers]
     if len(shown) == 1:
@@ -14668,7 +14675,7 @@ def fmr_power_text(powers) -> str:
     count = len(shown)
     if count > 12:
         shown = shown[:5] + ["…"] + shown[-2:]
-    return f"PNA stimulus power: {', '.join(shown)} dBm ({count} powers); the whole f × A sweep runs at each, in this order"
+    return f"PNA stimulus power: {', '.join(shown)} dBm ({count} powers); the whole {sweep} runs at each, in this order"
 def fmr_power_passes(powers, frequencies) -> tuple[list[float], list[float]]:
     """One entry for each field sweep of the scan, all frequencies at the first power first: its frequency, and its power."""
     return [frequency for _power in powers for frequency in frequencies], [float(power) for power in powers for _frequency in frequencies]

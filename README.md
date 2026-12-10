@@ -89,9 +89,11 @@ on the STFMR page.
   frequency.
 - Nothing new is sent to an instrument: the power is what the PNA is given before every frequency's field sweep
   anyway, at most 0 dBm, and the magnet goes to 0 A between two sweeps as between two frequencies.
-- The fixed-field frequency sweep has no power sweep: it uses P start.
+- The fixed-field frequency sweep has it too (user, 2026-12-10: "the P start end step should also be added into
+  fixed-field sweep"): the field is set once, then the frequencies are measured at each power in turn, one curve
+  for each power.
 - The continuous sweep's status line shows the time left (2026-12-10, user: "add the remain time here and update it
-  in situ pls"), e.g. `4 GHz: -110 G; 4335 readings saved; 12 min 31 s left`; it is worked out again after each
+  in situ pls"), e.g. `4 GHz: -110 G; 4335 readings; 12 min 31 s left`; it is worked out again after each
   finished sweep from the time the sweeps really took.
 
 **Magnet supply temperature** (2026-12-09, user: "add a temperature status show of LS643 & LS648 in RT & FMR

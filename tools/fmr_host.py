@@ -70,6 +70,8 @@ EXTRA_IMPORTS = (
 # the run's own name, <stem>_copy.csv, in the run folder; the program log is named after this program.  The names of
 # the files a scan makes, of the CSV's columns and of the log's fields are as they were: the analysis scripts read them.
 SOURCE_REPLACE = (
+    # The y-axis title of the fourth STFMR plot was cut in the 1101 px window (2026-12-10); the saved PNG keeps its own.
+    ('            "LS475 measured field (G)",\n', '            "LS475 field (G)",\n'),
     ("            self.save_scan_plot_snapshots(recorder, (('plot', self.__dict__.get(canvas)),), points=points, redraw=redraw)\n",
      "            self.save_scan_plot_snapshots(recorder, (('plot', self.__dict__.get(canvas)),) + ((('plot_port2', self.__dict__.get('stfmr_fmr_port2_canvas')),) if kind == 'fmr' else ()), points=points, redraw=redraw)\n"),
     ("            self.save_plot_canvas_snapshot(self.stfmr_fmr_canvas, png_path)\n",
@@ -1052,9 +1054,10 @@ class CombinedControlApp:
         bottom = height - 54
         canvas.create_rectangle(left, top, right, bottom, outline="#4f5963")
         if not rows or not selected:
-            waiting = f'{names[0]} and {names[1]} are not measured in this scan' if rows else 'S-parameter vs field data is shown once an FMR scan starts'
+            waiting = f'{names[0]} and {names[1]} not measured' if rows else 'Shown once an FMR scan starts'
             canvas.create_text((left + right) / 2, (top + bottom) / 2, text=waiting, fill='#66717c')
             canvas.create_text((left + right) / 2, height - 18, text='Measured magnetic field (G)')
+            canvas.create_text(18, (top + bottom) / 2, text='S parameter magnitude (dB)', angle=90)
             return
         x_values = [float(row["measured_field_g"]) for row in rows]
         y_values = [float(row[name]) for row in rows for name in selected if math.isfinite(float(row[name]))]

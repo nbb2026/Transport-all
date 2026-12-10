@@ -10304,7 +10304,7 @@ class CombinedControlApp:
             canvas,
             series,
             "4886 set current (A)",
-            "LS475 measured field (G)",
+            "LS475 field (G)",
             "Shown once an STFMR field sweep starts",
             markers=not self.__dict__.get("stfmr_lockin_continuous") or max(map(len, series.values()), default=0) <= STFMR_FMR_PLOT_MARKER_POINTS,
             marker_radius=1.5,
@@ -13159,9 +13159,10 @@ class CombinedControlApp:
         bottom = height - 54
         canvas.create_rectangle(left, top, right, bottom, outline="#4f5963")
         if not rows or not selected:
-            waiting = f'{names[0]} and {names[1]} are not measured in this scan' if rows else 'S-parameter vs field data is shown once an FMR scan starts'
+            waiting = f'{names[0]} and {names[1]} not measured' if rows else 'Shown once an FMR scan starts'
             canvas.create_text((left + right) / 2, (top + bottom) / 2, text=waiting, fill='#66717c')
             canvas.create_text((left + right) / 2, height - 18, text='Measured magnetic field (G)')
+            canvas.create_text(18, (top + bottom) / 2, text='S parameter magnitude (dB)', angle=90)
             return
         x_values = [float(row["measured_field_g"]) for row in rows]
         y_values = [float(row[name]) for row in rows for name in selected if math.isfinite(float(row[name]))]

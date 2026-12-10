@@ -788,7 +788,7 @@ class InstrumentSafetyTests(unittest.TestCase):
             {"mfli_freq_3_loop_1": [(0.5, 125.0)]},
         )
         self.assertEqual(captured["args"][2], "4886 set current (A)")
-        self.assertEqual(captured["args"][3], "LS475 measured field (G)")
+        self.assertEqual(captured["args"][3], "LS475 field (G)")
         self.assertNotIn("auto_voltage_unit", captured["kwargs"])
 
     def test_mfli_accepts_discrete_timeconstant_readback_near_request(self):

@@ -205,7 +205,7 @@ class TwoPlots(unittest.TestCase):
     def test_a_pair_not_measured_says_so(self):
         left, right, _, waiting = self.draw(("S11", "S21"))
         self.assertEqual((left, right), (["S11", "S21"], []))
-        self.assertIn("S22 and S12 are not measured in this scan", waiting)
+        self.assertIn("S22 and S12 not measured", waiting)
 
     def test_before_a_scan_both_wait(self):
         a = fmr_run.bare_app()
@@ -215,7 +215,7 @@ class TwoPlots(unittest.TestCase):
         a.stfmr_fmr_rows, a.stfmr_fmr_selected = [], ("S11", "S21")
         a._redraw_stfmr_fmr_plot()
         for canvas in (first, second):
-            self.assertIn("S-parameter vs field data is shown once an FMR scan starts", [str(c.kwargs.get("text")) for c in canvas.create_text.call_args_list])
+            self.assertIn("Shown once an FMR scan starts", [str(c.kwargs.get("text")) for c in canvas.create_text.call_args_list])
 
     def test_both_are_saved(self):
         source = inspect.getsource(app.CombinedControlApp._end_stfmr_fmr_run).replace('"', "'")

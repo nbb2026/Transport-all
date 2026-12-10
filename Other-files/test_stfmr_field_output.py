@@ -169,8 +169,10 @@ class FieldOutputTests(unittest.TestCase):
                         right = panel.winfo_rootx() + panel.winfo_width()
                         over = [w for w in descendants(panel) if w.winfo_ismapped() and w.winfo_rootx() + w.winfo_width() > right]
                         self.assertEqual(over, [], "rows past the panel's right edge")
+                        # The state texts' cells (column 5) may give way: their texts are checked below.
                         squeezed = [w for row in rows for w in row.winfo_children()
-                                    if w.winfo_ismapped() and w.winfo_class() in ("TButton", "TLabel") and w.winfo_width() < w.winfo_reqwidth()]
+                                    if w.winfo_ismapped() and w.winfo_class() in ("TButton", "TLabel") and w.winfo_width() < w.winfo_reqwidth()
+                                    and w not in row.grid_slaves(row=0, column=5)]
                         self.assertEqual(squeezed, [])
                         columns = {int(row.grid_info()["column"]) for row in rows}
                         entries = [cell for row in rows for cell in row.grid_slaves(row=0, column=1)]

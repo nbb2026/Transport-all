@@ -6622,7 +6622,7 @@ class CombinedControlApp:
         self.root.rowconfigure(0, weight=0)
         self.root.rowconfigure(1, weight=1)
         self.fmr_connection_frame = ttk.LabelFrame(self.root, text="Instrument connections", padding=self._ui_px(6, 4))
-        self.fmr_connection_frame.grid(row=0, column=0, sticky="ew", padx=notebook_pad + self._ui_px(8, 5), pady=(notebook_pad, 0))
+        self.fmr_connection_frame.grid(row=0, column=0, sticky="ew", padx=notebook_pad, pady=(notebook_pad, 0))
         self.fmr_connection_rows = ttk.Frame(self.fmr_connection_frame)
         self.fmr_connection_rows.grid(row=0, column=0, sticky="ew")
         self.fmr_connection_frame.columnconfigure(0, weight=1)

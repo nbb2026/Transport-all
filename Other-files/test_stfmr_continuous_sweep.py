@@ -892,14 +892,19 @@ class TimingTests(Sweep):
                 sr830, asked = h.stfmr_lockin_controllers["830"], []
                 read = sr830.read_sample
 
+                options_seen = []
+
                 def read_sample(expected, **options):
                     asked.append(options.get("allow_down", True))
+                    options_seen.append(dict(options))
                     return read(expected, **options)
                 sr830.read_sample = read_sample
                 self.run_scan(h)
                 self.error.assert_not_called()
                 self.assertGreater(len(asked), 3)
                 self.assertEqual(any(asked), lowering, "three frequencies, each with its reading before the first point")
+                if lowering:
+                    self.assertIn({}, options_seen, "the stepped scan's reading before a frequency is asked for as it always was")
 
 
 class Meter:

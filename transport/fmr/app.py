@@ -9614,7 +9614,7 @@ class CombinedControlApp:
                 new_pass = getattr(self.stfmr_lockin_controllers["830"], "new_pass", None)
                 if callable(new_pass):
                     new_pass()
-                self._stfmr_retry_read('SR830', lambda: self.stfmr_lockin_controllers['830'].read_sample(self.stfmr_lockin_expected_hz, allow_down=not self.__dict__.get('stfmr_lockin_continuous')))
+                self._stfmr_retry_read('SR830', lambda: self.stfmr_lockin_controllers['830'].read_sample(self.stfmr_lockin_expected_hz, **({'allow_down': False} if self.__dict__.get('stfmr_lockin_continuous') else {})))
             if meter in ("MFLI", "MFLI + SR830"):
                 self.stfmr_lockin_mfli_controller.read_mfli(self.stfmr_lockin_expected_hz)
         try:

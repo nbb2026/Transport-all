@@ -384,7 +384,7 @@ SOURCE_REPLACE = (
     # In a sweep the SR830's range is only raised, also by the reading before each frequency (in the stepped scan that
     # reading may lower it): a range lowered at Start A, off the line, would be raised again at the line, in the ramp.
     ("                self._stfmr_retry_read('SR830', lambda: self.stfmr_lockin_controllers['830'].read_sample(self.stfmr_lockin_expected_hz))\n",
-     "                self._stfmr_retry_read('SR830', lambda: self.stfmr_lockin_controllers['830'].read_sample(self.stfmr_lockin_expected_hz, allow_down=not self.__dict__.get('stfmr_lockin_continuous')))\n"),
+     "                self._stfmr_retry_read('SR830', lambda: self.stfmr_lockin_controllers['830'].read_sample(self.stfmr_lockin_expected_hz, **({'allow_down': False} if self.__dict__.get('stfmr_lockin_continuous') else {})))\n"),
     # A sweep has a thousand readings and more a frequency: its plots keep the lines and leave the markers out.
     ('            markers=True,\n            marker_radius=1.5,\n            show_legend=True,\n            series_labels=labels,\n            series_colors=colors,\n        )\n        self._label_field_at_zero_current(canvas, series)\n',
      '            markers=not self.__dict__.get("stfmr_lockin_continuous") or max(map(len, series.values()), default=0) <= STFMR_FMR_PLOT_MARKER_POINTS,\n            marker_radius=1.5,\n            show_legend=True,\n            series_labels=labels,\n            series_colors=colors,\n        )\n        self._label_field_at_zero_current(canvas, series)\n'),

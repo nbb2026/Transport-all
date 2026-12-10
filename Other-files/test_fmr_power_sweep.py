@@ -96,12 +96,17 @@ class ThePage(unittest.TestCase):
         # The builder makes no Tk variable (tests run it without Tk): the two new ones are made with the page's others.
         self.assertNotIn("stfmr_fmr_power_stop_var = tk.StringVar", source)
         made = inspect.getsource(app.CombinedControlApp.__init__).replace("'", '"')
-        self.assertIn('self.stfmr_fmr_power_stop_var = tk.StringVar(value=f"{STFMR_PNA_DEFAULT_POWER_DBM:g}")', made)
+        self.assertIn('self.stfmr_fmr_power_stop_var = tk.StringVar(value=f"{STFMR_FMR_DEFAULT_POWER_STOP_DBM:g}")', made)
         self.assertIn('self.stfmr_fmr_power_step_var = tk.StringVar(value=f"{STFMR_FMR_DEFAULT_POWER_STEP_DB:g}")', made)
 
-    def test_the_page_opens_with_one_power(self):
-        self.assertEqual(levels(f"{app.STFMR_PNA_DEFAULT_POWER_DBM:g}", f"{app.STFMR_PNA_DEFAULT_POWER_DBM:g}",
-                                f"{app.STFMR_FMR_DEFAULT_POWER_STEP_DB:g}"), (-10.0,))
+    def test_the_page_opens_with_2_to_12_ghz_and_minus_10_to_0_dbm(self):
+        """User, 2026-12-10: "default 2GHz to 12GHz, step 1GHz; -10 to 0 dBm, step 2 dBm"."""
+        made = inspect.getsource(app.CombinedControlApp.__init__).replace("'", '"')
+        for line in ('self.stfmr_fmr_frequency_var = tk.StringVar(value="2")', 'self.stfmr_fmr_frequency_stop_var = tk.StringVar(value="12")',
+                     'self.stfmr_fmr_frequency_step_var = tk.StringVar(value="1")'):
+            self.assertIn(line, made)
+        self.assertEqual((app.STFMR_PNA_DEFAULT_POWER_DBM, app.STFMR_FMR_DEFAULT_POWER_STOP_DBM, app.STFMR_FMR_DEFAULT_POWER_STEP_DB), (-10.0, 0.0, 2.0))
+        self.assertEqual(levels("-10", "0", "2"), (-10.0, -8.0, -6.0, -4.0, -2.0, 0.0))
 
     def test_the_boxes_are_read_from_p_start_as_the_scan_read_it(self):
         a = fmr_run.bare_app()

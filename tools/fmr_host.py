@@ -395,8 +395,12 @@ SOURCE_REPLACE = (
     # frequency row and the current row, as on the STFMR page; "PNA power dBm" was the first of them.
     ("        self.stfmr_fmr_power_var = tk.StringVar(value=f'{STFMR_PNA_DEFAULT_POWER_DBM:g}')\n",
      "        self.stfmr_fmr_power_var = tk.StringVar(value=f'{STFMR_PNA_DEFAULT_POWER_DBM:g}')\n"
-     "        self.stfmr_fmr_power_stop_var = tk.StringVar(value=f'{STFMR_PNA_DEFAULT_POWER_DBM:g}')\n"
+     "        self.stfmr_fmr_power_stop_var = tk.StringVar(value=f'{STFMR_FMR_DEFAULT_POWER_STOP_DBM:g}')\n"
      "        self.stfmr_fmr_power_step_var = tk.StringVar(value=f'{STFMR_FMR_DEFAULT_POWER_STEP_DB:g}')\n"),
+    # The page's start values (user, 2026-12-10: "default 2GHz to 12GHz, step 1GHz; -10 to 0 dBm, step 2 dBm"): the
+    # FMR scan's frequencies 2 to 12 GHz in 1 GHz (were 5 to 5), and the powers above.
+    ('        self.stfmr_fmr_frequency_var = tk.StringVar(value="5")\n        self.stfmr_fmr_frequency_stop_var = tk.StringVar(value="5")\n',
+     '        self.stfmr_fmr_frequency_var = tk.StringVar(value="2")\n        self.stfmr_fmr_frequency_stop_var = tk.StringVar(value="12")\n'),
     ('            ("PNA power dBm:", self.stfmr_fmr_power_var),\n', ''),
     ('        for row, fields in enumerate((frequency_fields, current_fields)):\n',
      '        power_fields = (("P start dBm:", self.stfmr_fmr_power_var), ("P stop dBm:", self.stfmr_fmr_power_stop_var), ("P step dB:", self.stfmr_fmr_power_step_var))\n'
@@ -476,14 +480,15 @@ STFMR_FMR_CONTINUOUS_MAX_POINTS = 100_000   # as the stepped scan's limit
 STFMR_FMR_PLOT_MARKER_POINTS = 300          # a series longer than this is drawn as its line alone
 # ---- The FMR page's power sweep ----
 # User, 2026-12-10: "add P start end step in FMR module like STFMR pls".  The scan box's one "PNA power dBm" is three
-# boxes, P start dBm, P stop dBm and P step dB, as on the STFMR page.  With P start = P stop (as the page opens: -10,
-# -10) the scan is the one it was.  Otherwise the whole f x A sweep is made at each power, in the order typed (P stop
+# boxes, P start dBm, P stop dBm and P step dB, as on the STFMR page.  With P start = P stop the scan is the one it
+# was.  Otherwise the whole f x A sweep is made at each power, in the order typed (P stop
 # is always the last power; the step before it may be shorter), in the stepped scan and in the continuous one, into the
 # same run files: every row has its power in pna_power_dbm, as before, and no column is new.
 # Nothing new is sent to an instrument: the power is the argument configure_cw gets before every frequency's field
 # sweep anyway (SOUR1:POW<port>, read back), and the magnet goes to 0 A between two sweeps as between two frequencies.
 # The fixed-field frequency sweep has no power sweep: it uses P start.
-STFMR_FMR_DEFAULT_POWER_STEP_DB = 3.0       # as the STFMR page's P step
+STFMR_FMR_DEFAULT_POWER_STOP_DBM = 0.0      # the page opens with -10 to 0 dBm in 2 dB: 6 powers (user, 2026-12-10)
+STFMR_FMR_DEFAULT_POWER_STEP_DB = 2.0
 STFMR_FMR_MAX_POWERS = 1000                 # as the STFMR page
 STFMR_PNA_POWER_RESOLUTION_DIGITS = 2       # the list's values are rounded to 0.01 dB
 

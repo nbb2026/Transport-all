@@ -79,7 +79,9 @@ the LS648 is held to ±40 A by the program, as the LS643; the supply's own LIMIT
 **FMR page, power sweep** (2026-12-10, user: "add P start end step in FMR module like STFMR pls"): the scan
 box's one *PNA power dBm* is three boxes, **P start dBm**, **P stop dBm** and **P step dB**, a row of their own as
 on the STFMR page.
-- With P start = P stop (the page opens with -10 and -10) the scan is the one it was.
+- With P start = P stop the scan is the one it was.
+- The page opens with 2 to 12 GHz in 1 GHz steps and -10 to 0 dBm in 2 dB steps: 11 frequencies at 6 powers
+  (user, 2026-12-10: "default 2GHz to 12GHz, step 1GHz; -10 to 0 dBm, step 2 dBm").
 - Otherwise the whole f × A sweep runs at each power, in the order typed; P stop is always the last power (the
   step before it may be shorter). This holds for the stepped scan and for the continuous one (*Sweep A/s* above 0).
 - One run, one CSV: every row has its power in `pna_power_dbm`, as before, and no column is new. The log's settings

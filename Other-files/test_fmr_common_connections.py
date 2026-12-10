@@ -55,12 +55,15 @@ class TheSharing(unittest.TestCase):
         self.assertIn("values=STFMR_LOCKIN_MAGNET_CHOICES", fmr)
 
     def test_columns(self):
-        columns = app.fmr_connection_columns
-        self.assertEqual(columns(0, 400, 16, 7), 2, "before the window has a width")
-        self.assertEqual(columns(1060, 420, 16, 7), 2)
-        self.assertEqual(columns(1960, 420, 16, 7), 3, "three at most")
-        self.assertEqual(columns(400, 420, 16, 7), 1, "never fewer than one")
-        self.assertEqual(columns(5000, 420, 16, 2), 2, "never more than there are rows")
+        plan = app.fmr_connection_plan
+        self.assertEqual(plan(0, 657, 120, 25, 16, 7), (2, False), "before the window has a width")
+        self.assertEqual(plan(1964, 657, 120, 25, 16, 7), (3, False), "the lab's 2000 px window: the address boxes give a little")
+        self.assertEqual(plan(1964, 700, 120, 25, 16, 7), (2, False))
+        self.assertEqual(plan(1065, 657, 120, 25, 16, 7), (2, True), "the 1101 px window: two columns, lamps without the state texts")
+        self.assertEqual(plan(1065, 500, 120, 25, 16, 7), (2, False))
+        self.assertEqual(plan(700, 657, 120, 25, 16, 7), (1, False), "one column keeps the state texts")
+        self.assertEqual(plan(5000, 420, 100, 20, 16, 2), (2, False), "never more columns than rows")
+        self.assertEqual(plan(5000, 420, 100, 20, 16, 1), (1, False))
 
 
 class Busy(unittest.TestCase):

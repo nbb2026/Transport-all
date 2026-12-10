@@ -6624,7 +6624,8 @@ class CombinedControlApp:
         self.fmr_connection_frame = ttk.LabelFrame(self.root, text="Instrument connections", padding=self._ui_px(6, 4))
         self.fmr_connection_frame.grid(row=0, column=0, sticky="ew", padx=notebook_pad + self._ui_px(8, 5), pady=(notebook_pad, 0))
         self.fmr_connection_rows = ttk.Frame(self.fmr_connection_frame)
-        self.fmr_connection_rows.grid(row=0, column=0, sticky="w")
+        self.fmr_connection_rows.grid(row=0, column=0, sticky="ew")
+        self.fmr_connection_frame.columnconfigure(0, weight=1)
         self.fmr_connection_unshown = ttk.Frame(self.fmr_connection_frame)
         self.notebook = ttk.Notebook(self.root, padding=(notebook_pad, notebook_pad, notebook_pad, 0))
         self.notebook.grid(row=1, column=0, sticky="nsew")
@@ -7339,7 +7340,7 @@ class CombinedControlApp:
                                                    status_cells["voltage"].winfo_reqwidth(),
                                                    max(t.winfo_reqwidth() for _lamp, t in status_cells["lamps"]))
         def wide_need() -> int:
-            connections = self._pair_inset(instruments) + 2 * max((f.winfo_reqwidth() for f in row_frames)) + row_gap + status_gap + status_width()
+            connections = status_gap + status_width()
             sweep = self._pair_inset(controls) + table_width() + 4 + self._pair_inset(field_output) + panel_width()
             actions = button_row.winfo_reqwidth() + 24 + readback_row.winfo_reqwidth() + 12 + stage_controls.winfo_reqwidth()
             return max(connections, sweep, actions)
@@ -10854,6 +10855,7 @@ class CombinedControlApp:
         self._stfmr_show_magnet_choice()
         self._stfmr_lockin_show_magnet_choice()
         self._update_stfmr_lockin_ui()
+        self._fmr_flow_connections(force=True)
     def _stfmr_show_magnet_choice(self) -> None:
         self._show_stfmr_magnet_temperature()
         lakeshore = self._stfmr_lakeshore_chosen()
@@ -13124,27 +13126,48 @@ class CombinedControlApp:
                 self.executor.shutdown(wait=False, cancel_futures=True)
                 self.post_ui(finish_window_close)
         threading.Thread(target=close_everything, name="fmr-safe-shutdown", daemon=True).start()
-    def _fmr_flow_connections(self, _event=None) -> None:
-        """The rows in as many columns as the window has room for (three at most), filled top to bottom."""
-        rows = list(self.fmr_connection_rows.winfo_children())
+    def _fmr_flow_connections(self, _event=None, force: bool = False) -> None:
+        """The rows in as many columns as the window has room for (see fmr_connection_plan), filled top to bottom."""
+        state = self.__dict__
+        frame = state.get("fmr_connection_rows")
+        if frame is None:
+            return
+        rows = list(frame.winfo_children())
         if not rows:
             return
         gap = self._ui_px(16, 10)
+        hidden = state.setdefault("fmr_connection_hidden", [])
         try:
             first = max(cell.winfo_reqwidth() for row in rows for cell in row.grid_slaves(row=0, column=0))
             for row in rows:
                 row.columnconfigure(0, minsize=first)
-            widest = max(row.winfo_reqwidth() for row in rows)
+            shown = [cell for row in rows for cell in row.grid_slaves(row=0, column=5)]
+            status = max((cell.winfo_reqwidth() for cell in (*shown, *hidden)), default=0)
+            widest = max(row.winfo_reqwidth() for row in rows) + (status if hidden else 0)
+            give = min(cell.winfo_reqwidth() for row in rows for cell in row.grid_slaves(row=0, column=1)) // 6
             available = self.fmr_connection_frame.winfo_width() - self._pair_inset(self.fmr_connection_frame)
+            columns, compact = fmr_connection_plan(available, widest, status, give, gap, len(rows))
+            if state.get("fmr_connection_columns") == (columns, len(rows)) and state.get("fmr_connection_compact") == compact and not force:
+                return
+            self.fmr_connection_columns, self.fmr_connection_compact = (columns, len(rows)), compact
+            if compact:
+                for cell in shown:
+                    cell.grid_remove()
+                    hidden.append(cell)
+            else:
+                supplies = state.get("stfmr_supply_widgets") or {}
+                other = (supplies.get("kepco" if self._stfmr_lakeshore_chosen() else "lakeshore") or (None,) * 5)[4]
+                for cell in hidden:
+                    if cell is not other:
+                        cell.grid()
+                hidden.clear()
+            per_column = -(-len(rows) // columns)
+            for index, row in enumerate(rows):
+                row.grid_configure(row=index % per_column, column=index // per_column, padx=(0 if index < per_column else gap, 0), pady=1, sticky="ew")
+            for column in range(FMR_CONNECTION_MAX_COLUMNS):
+                frame.columnconfigure(column, weight=1 if column < columns else 0, uniform="fmr_rows" if column < columns else "")
         except (tk.TclError, ValueError, AttributeError):
             return
-        columns = fmr_connection_columns(available, widest, gap, len(rows))
-        if self.__dict__.get("fmr_connection_columns") == (columns, len(rows)):
-            return
-        self.fmr_connection_columns = (columns, len(rows))
-        per_column = -(-len(rows) // columns)
-        for index, row in enumerate(rows):
-            row.grid_configure(row=index % per_column, column=index // per_column, padx=(0 if index < per_column else gap, 0), pady=1, sticky="w")
     def _fmr_page_busy(self, page: str) -> bool:
         """Whether that page ("fmr" or "stfmr") is using the magnet supply or the LS475 now."""
         state = self.__dict__
@@ -14820,11 +14843,18 @@ def lakeshore_temperature_show(variable, widget, controller, chosen: bool) -> st
     return level
 FMR_SHARED_INSTRUMENTS = ("kepco", "gauss", "lakeshore")
 FMR_CONNECTION_MAX_COLUMNS = 3
-def fmr_connection_columns(available: int, widest: int, gap: int, rows: int) -> int:
-    """How many columns of connection rows fit in the panel (two before the window has a width)."""
+def fmr_connection_plan(available: int, widest: int, status: int, give: int, gap: int, rows: int) -> tuple[int, bool]:
+    """(columns, compact) for the connection rows: three or two columns when the rows fit with their address boxes
+    `give` px narrower at most; else two columns without the state texts (the lamps stay), when that fits; else one
+    column.  Two columns before the window has a width."""
     if available <= 1 or widest <= 0:
-        return min(2, max(1, rows))
-    return max(1, min(FMR_CONNECTION_MAX_COLUMNS, rows, (available + gap) // (widest + gap)))
+        return min(2, max(1, rows)), False
+    for columns in range(min(FMR_CONNECTION_MAX_COLUMNS, rows), 1, -1):
+        if columns * (widest - give) + (columns - 1) * gap <= available:
+            return columns, False
+    if rows >= 2 and 2 * (widest - status - give) + gap <= available:
+        return 2, True
+    return 1, False
 class FmrClosedInstrument:
     """Stands in, at closing, for a shared instrument the other page has already zeroed and disconnected."""
     connected = False

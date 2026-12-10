@@ -173,9 +173,17 @@ class FieldOutputTests(unittest.TestCase):
                                     if w.winfo_ismapped() and w.winfo_class() in ("TButton", "TLabel") and w.winfo_width() < w.winfo_reqwidth()]
                         self.assertEqual(squeezed, [])
                         columns = {int(row.grid_info()["column"]) for row in rows}
-                        print(f"connections at {width} px: {len(columns)} column(s), panel {panel.winfo_width()}x{panel.winfo_height()} px, "
-                              f"widest row {max(row.winfo_reqwidth() for row in rows)} px")
+                        entries = [cell for row in rows for cell in row.grid_slaves(row=0, column=1)]
+                        print(f"connections at {width} px: {len(columns)} column(s), compact {a.fmr_connection_compact}, panel "
+                              f"{panel.winfo_width()}x{panel.winfo_height()} px, rows want {sorted(row.winfo_reqwidth() for row in rows)} px, "
+                              f"get {sorted(row.winfo_width() for row in rows)} px; address boxes "
+                              f"{sorted(cell.winfo_width() for cell in entries)} of {sorted(cell.winfo_reqwidth() for cell in entries)} px; "
+                              f"state texts {sorted(cell.winfo_reqwidth() for cell in a.fmr_connection_hidden)} px hidden")
                         self.assertLessEqual(len(rows) / len(columns), 4, "at most four rows high")
+                        for cell in entries:
+                            self.assertGreaterEqual(cell.winfo_width(), 0.8 * cell.winfo_reqwidth(), "an address box is cut short")
+                        states = [cell for row in rows for cell in row.grid_slaves(row=0, column=5)]
+                        self.assertEqual(len(states), 0 if a.fmr_connection_compact else 7, "one state text per row, or none")
         finally:
             self.arranged(LAB_WIDE, "STFMR", a.stfmr_lockin_resource_widgets)
         for tab in (a.stfmr_tab, a.stfmr_frequency_tab, a.stfmr_lockin_tab):
@@ -280,11 +288,11 @@ class FieldOutputTests(unittest.TestCase):
                     self.assertEqual(self.connection_rows(), order)
                     columns, count = a.fmr_connection_columns
                     self.assertEqual(count, 7)
-                    self.assertIn(columns, (2, 3))
+                    self.assertEqual(columns, 2 if width == self.LAB_DEFAULT else 3)
                     per_column = -(-7 // columns)
                     self.assertEqual([(int(f.grid_info()["row"]), int(f.grid_info()["column"])) for f in order],
                                      [(index % per_column, index // per_column) for index in range(7)])
-            self.assertEqual(a.fmr_connection_columns[0], 3, "three columns in the 2000 px window")
+            self.assertFalse(a.fmr_connection_compact, "the state texts are shown in the 2000 px window")
         finally:
             self.arranged(LAB_WIDE, "STFMR", a.stfmr_lockin_resource_widgets)
         self.assertIs(motor.master, a.fmr_connection_rows)
@@ -325,7 +333,9 @@ class FieldOutputTests(unittest.TestCase):
         self.assertEqual(self.start_up["choice"], "LS648")
         self.assertEqual(self.start_up["shown"], app.STFMR_LOCKIN_MAGNET_CHOICES[2])
         self.assertEqual(self.start_up["panel"], "Lake Shore 648 field output")
-        self.assertEqual(self.start_up["rows"], {"kepco": [False] * 5, "lakeshore": [True] * 5})
+        # The state text (the fifth) is hidden where the rows are in two narrow columns.
+        self.assertEqual({key: shown[:4] for key, shown in self.start_up["rows"].items()}, {"kepco": [False] * 4, "lakeshore": [True] * 4})
+        self.assertFalse(self.start_up["rows"]["kepco"][4])
         self.assertEqual(tuple(a.stfmr_magnet_choice_combo.cget("values")), app.STFMR_LOCKIN_MAGNET_CHOICES)
         try:
             for shown, title in ((app.STFMR_LOCKIN_MAGNET_CHOICES[1], "Lake Shore 643 field output"),
@@ -384,7 +394,10 @@ class FieldOutputTests(unittest.TestCase):
                 width = history[-1]
                 with self.subTest(history=history):
                     self.assertEqual((getattr(table.master, "_pair_side_by_side", None),
-                                      getattr(line, "_stage_controls_beside", None)), expected[width])
+                                      getattr(line, "_stage_controls_beside", None)), expected[width],
+                                     f"wide layout {a.stfmr_lockin_wide_layout}, box {table.master.winfo_width()} px mapped "
+                                     f"{table.master.winfo_ismapped()}, guard {getattr(table.master, '_pair_flip_guard', None)}, "
+                                     f"need {getattr(table.master, '_pair_wide_need', None)}")
                     tab = a.stfmr_lockin_tab
                     right = tab.winfo_rootx() + tab.winfo_width()
                     beside = expected[width][1]

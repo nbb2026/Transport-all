@@ -86,7 +86,8 @@ on the STFMR page.
   -1 to 1 A in 0.05). The page opens on the LS648; with the 4886 chosen the scan refuses more than its 10 A.
 - **One connections panel above the tabs** (user, 2026-12-10: "make the connections panel common like RT &
   PPMS-magnon pls"; each instrument once): magnet supply (KEPCO 4886, LS643 or LS648, one choice for all tabs,
-  starting on the LS648), LS475 (one row, GPIB0::12), PNA, SMB100A, SR830, MFLI, Motor. The supply and the LS475 are
+  starting on the LS648), LS475 (one row, GPIB0::12), PNA, SMB100A, SR830, MFLI, Motor; three columns in the 2000 px
+  window, two in the 1101 px one (there the lamps without the state texts). The supply and the LS475 are
   connected once and used by the FMR, FMR frequency and STFMR tabs. While one tab uses the magnet (scan, ramp, field
   held, stage job) the other tab's magnet buttons wait; Zero / OFF on either tab acts on the tab that is using it;
   at closing the supply is zeroed and disconnected once. Reviewed independently (four findings fixed); not run on

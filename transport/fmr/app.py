@@ -6740,7 +6740,7 @@ class CombinedControlApp:
             device.columnconfigure(1, weight=1)
             device.columnconfigure(6, weight=1000)
             if key == "kepco":
-                choice = ttk.Combobox(device, textvariable=self.stfmr_magnet_choice_var, values=STFMR_LOCKIN_MAGNET_CHOICES, state='readonly', width=10)
+                choice = ttk.Combobox(device, textvariable=self.stfmr_magnet_choice_var, values=STFMR_LOCKIN_MAGNET_CHOICES, state='readonly', width=9)
                 choice.grid(row=0, column=0, sticky="e")
                 choice.bind("<<ComboboxSelected>>", self._stfmr_magnet_choice_changed, add="+")
                 self.stfmr_magnet_choice_combo = choice
@@ -13135,7 +13135,7 @@ class CombinedControlApp:
         rows = list(frame.winfo_children())
         if not rows:
             return
-        gap = self._ui_px(16, 10)
+        gap, narrow_gap = self._ui_px(16, 10), self._ui_px(6, 4)
         hidden = state.setdefault("fmr_connection_hidden", [])
         try:
             first = max(cell.winfo_reqwidth() for row in rows for cell in row.grid_slaves(row=0, column=0))
@@ -13144,9 +13144,9 @@ class CombinedControlApp:
             shown = [cell for row in rows for cell in row.grid_slaves(row=0, column=5)]
             status = max((cell.winfo_reqwidth() for cell in (*shown, *hidden)), default=0)
             widest = max(row.winfo_reqwidth() for row in rows) + (status if hidden else 0)
-            give = min(cell.winfo_reqwidth() for row in rows for cell in row.grid_slaves(row=0, column=1)) // 6
+            squeeze = min(cell.winfo_reqwidth() for row in rows for cell in row.grid_slaves(row=0, column=1)) // 14
             available = self.fmr_connection_frame.winfo_width() - self._pair_inset(self.fmr_connection_frame)
-            columns, compact = fmr_connection_plan(available, widest, status, give, gap, len(rows))
+            columns, compact = fmr_connection_plan(available, widest, status, status // 4, squeeze, gap, narrow_gap, len(rows))
             if state.get("fmr_connection_columns") == (columns, len(rows)) and state.get("fmr_connection_compact") == compact and not force:
                 return
             self.fmr_connection_columns, self.fmr_connection_compact = (columns, len(rows)), compact
@@ -13163,9 +13163,14 @@ class CombinedControlApp:
                 hidden.clear()
             per_column = -(-len(rows) // columns)
             for index, row in enumerate(rows):
-                row.grid_configure(row=index % per_column, column=index // per_column, padx=(0 if index < per_column else gap, 0), pady=1, sticky="ew")
+                row.grid_configure(row=index % per_column, column=2 * (index // per_column), padx=0, pady=1, sticky="ew")
+                row.columnconfigure(1, weight=1 if compact else 0)
+                row.columnconfigure(5, weight=0 if compact else 1)
             for column in range(FMR_CONNECTION_MAX_COLUMNS):
-                frame.columnconfigure(column, weight=1 if column < columns else 0, uniform="fmr_rows" if column < columns else "")
+                used = column < columns
+                frame.columnconfigure(2 * column, weight=1 if used else 0, uniform="fmr_rows" if used else "")
+                if column:
+                    frame.columnconfigure(2 * column - 1, weight=0, minsize=(narrow_gap if compact else gap) if used else 0)
         except (tk.TclError, ValueError, AttributeError):
             return
     def _fmr_page_busy(self, page: str) -> bool:
@@ -14843,16 +14848,17 @@ def lakeshore_temperature_show(variable, widget, controller, chosen: bool) -> st
     return level
 FMR_SHARED_INSTRUMENTS = ("kepco", "gauss", "lakeshore")
 FMR_CONNECTION_MAX_COLUMNS = 3
-def fmr_connection_plan(available: int, widest: int, status: int, give: int, gap: int, rows: int) -> tuple[int, bool]:
-    """(columns, compact) for the connection rows: three or two columns when the rows fit with their address boxes
-    `give` px narrower at most; else two columns without the state texts (the lamps stay), when that fits; else one
-    column.  Two columns before the window has a width."""
+def fmr_connection_plan(available: int, widest: int, status: int, give: int, squeeze: int, gap: int, narrow_gap: int, rows: int) -> tuple[int, bool]:
+    """(columns, compact) for the connection rows: three or two columns when the rows fit with their state texts'
+    cells `give` px narrower at most (the texts are shorter than the cells); else two columns without the state texts
+    (the lamps stay), `narrow_gap` apart and the address boxes `squeeze` px narrower at most; else one column.  Two
+    columns before the window has a width."""
     if available <= 1 or widest <= 0:
         return min(2, max(1, rows)), False
     for columns in range(min(FMR_CONNECTION_MAX_COLUMNS, rows), 1, -1):
         if columns * (widest - give) + (columns - 1) * gap <= available:
             return columns, False
-    if rows >= 2 and 2 * (widest - status - give) + gap <= available:
+    if rows >= 2 and 2 * (widest - status - squeeze) + narrow_gap <= available:
         return 2, True
     return 1, False
 class FmrClosedInstrument:

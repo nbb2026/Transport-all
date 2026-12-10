@@ -181,7 +181,12 @@ class FieldOutputTests(unittest.TestCase):
                               f"state texts {sorted(cell.winfo_reqwidth() for cell in a.fmr_connection_hidden)} px hidden")
                         self.assertLessEqual(len(rows) / len(columns), 4, "at most four rows high")
                         for cell in entries:
-                            self.assertGreaterEqual(cell.winfo_width(), 0.8 * cell.winfo_reqwidth(), "an address box is cut short")
+                            self.assertGreaterEqual(cell.winfo_width(), 0.92 * cell.winfo_reqwidth(), "an address box is cut short")
+                        self.assertEqual(len({row.winfo_width() for row in rows}), 1, "columns of one width")
+                        font = tkinter.font.nametofont("TkDefaultFont")
+                        for row in rows:
+                            for cell in row.grid_slaves(row=0, column=5):
+                                self.assertGreaterEqual(cell.winfo_width(), font.measure("Disconnecting…") + 2, "a state text is cut")
                         states = [cell for row in rows for cell in row.grid_slaves(row=0, column=5)]
                         self.assertEqual(len(states), 0 if a.fmr_connection_compact else 7, "one state text per row, or none")
         finally:
@@ -291,7 +296,7 @@ class FieldOutputTests(unittest.TestCase):
                     self.assertEqual(columns, 2 if width == self.LAB_DEFAULT else 3)
                     per_column = -(-7 // columns)
                     self.assertEqual([(int(f.grid_info()["row"]), int(f.grid_info()["column"])) for f in order],
-                                     [(index % per_column, index // per_column) for index in range(7)])
+                                     [(index % per_column, 2 * (index // per_column)) for index in range(7)])
             self.assertFalse(a.fmr_connection_compact, "the state texts are shown in the 2000 px window")
         finally:
             self.arranged(LAB_WIDE, "STFMR", a.stfmr_lockin_resource_widgets)
@@ -450,6 +455,8 @@ class FieldOutputTests(unittest.TestCase):
 
     def arranged(self, width, tab_name, widgets):
         """Show a page at a window width; the width is checked, not assumed."""
+        # The tests change the window's width many times a second: the pair's flip guard is for a person's window.
+        self.a.stfmr_lockin_meter_combo.master.master.__dict__.pop("_pair_flip_guard", None)
         self.root.geometry(f"{width}x{self.LAB_HEIGHT}+0+0")
         notebook = next(w for w in self.a.__dict__.values() if isinstance(w, tk.ttk.Notebook))
         for index in range(notebook.index("end")):

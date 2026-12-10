@@ -55,15 +55,16 @@ class TheSharing(unittest.TestCase):
         self.assertIn("values=STFMR_LOCKIN_MAGNET_CHOICES", fmr)
 
     def test_columns(self):
+        """With the widths GitHub's Windows machine measured (rows 669 px, state texts 121 px, panels 1964 and 1065 px)."""
         plan = app.fmr_connection_plan
-        self.assertEqual(plan(0, 657, 120, 25, 16, 7), (2, False), "before the window has a width")
-        self.assertEqual(plan(1964, 657, 120, 25, 16, 7), (3, False), "the lab's 2000 px window: the address boxes give a little")
-        self.assertEqual(plan(1964, 700, 120, 25, 16, 7), (2, False))
-        self.assertEqual(plan(1065, 657, 120, 25, 16, 7), (2, True), "the 1101 px window: two columns, lamps without the state texts")
-        self.assertEqual(plan(1065, 500, 120, 25, 16, 7), (2, False))
-        self.assertEqual(plan(700, 657, 120, 25, 16, 7), (1, False), "one column keeps the state texts")
-        self.assertEqual(plan(5000, 420, 100, 20, 16, 2), (2, False), "never more columns than rows")
-        self.assertEqual(plan(5000, 420, 100, 20, 16, 1), (1, False))
+        self.assertEqual(plan(0, 661, 121, 30, 12, 19, 7, 7), (2, False), "before the window has a width")
+        self.assertEqual(plan(1964, 661, 121, 30, 12, 19, 7, 7), (3, False), "the lab's 2000 px window: the state texts' cells give a little")
+        self.assertEqual(plan(1964, 700, 121, 30, 12, 19, 7, 7), (2, False))
+        self.assertEqual(plan(1065, 661, 121, 30, 12, 19, 7, 7), (2, True), "the 1101 px window: two columns, lamps without the state texts")
+        self.assertEqual(plan(1065, 500, 121, 30, 12, 19, 7, 7), (2, False))
+        self.assertEqual(plan(700, 661, 121, 30, 12, 19, 7, 7), (1, False), "one column keeps the state texts")
+        self.assertEqual(plan(5000, 420, 100, 25, 12, 19, 7, 2), (2, False), "never more columns than rows")
+        self.assertEqual(plan(5000, 420, 100, 25, 12, 19, 7, 1), (1, False))
 
 
 class Busy(unittest.TestCase):

@@ -6348,8 +6348,8 @@ class CombinedControlApp:
         self.stfmr_fmr_run_directory: Path | None = None
         self.stfmr_frequency_recorder: ScanRunRecorder | None = None
         self.stfmr_frequency_run_directory: Path | None = None
-        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=True) for name in STFMR_S_PARAMETERS}
-        self.stfmr_fmr_port_var = tk.StringVar(value=STFMR_FMR_PORT_CHOICES[-1])
+        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name in STFMR_FMR_PORT_PARAMETERS['Port 2']) for name in STFMR_S_PARAMETERS}
+        self.stfmr_fmr_port_var = tk.StringVar(value='Port 2')
         self.stfmr_fmr_status_var = tk.StringVar(value="Not scanned yet")
         self.stfmr_fmr_progress = None
         self.stfmr_fmr_rows: list[dict[str, object]] = []

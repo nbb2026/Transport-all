@@ -107,9 +107,10 @@ on the STFMR page.
   includes the connections panel's instruments.
 - **Output port** beside the S-parameter ticks (FMR and FMR frequency tabs; user, 2026-12-10: "add a selection for
   port 1 output or port2. if port 1 output then measure the S11 and S21"): Port 1 ticks S11 and S21, Port 2 ticks S22
-  and S12, Port 1 + 2 ticks all four (as the page opens). The PNA drives only the port the ticked S-parameters
+  and S12, Port 1 + 2 ticks all four. The PNA drives only the port the ticked S-parameters
   need; the ticks can still be changed by hand.
-- The page opens with all four S-parameters ticked (user, 2026-12-10: "default click them all").
+- The pages open on Output port "Port 2", S22 and S12 ticked (user, 2026-12-10 night: "default use port 2";
+  earlier that day all four, "default click them all").
 - The fixed-field frequency sweep is on its own tab, **FMR frequency**, with its plot (user, 2026-12-10: "move
   fixed-field frequency sweep to another individual module"). Its box also shows what the sweep reads from the FMR
   tab (the safety tick, the S-parameters, P start / P stop / P step, Comp. V: the same boxes, shown twice) and has a

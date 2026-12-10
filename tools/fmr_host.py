@@ -566,11 +566,11 @@ SOURCE_REPLACE = (
      '        plot.grid(row=0, column=0, sticky="nsew")\n        plot.rowconfigure(0, weight=1)\n        plot.columnconfigure(0, weight=1)\n        self.stfmr_fmr_canvas'),
     ('        frequency_plot = ttk.LabelFrame(plots, text=\'S-parameter magnitude (dB) vs Frequency (GHz)\', padding=5)\n        frequency_plot.grid(row=0, column=1, sticky="nsew", padx=(3, 0))\n',
      '        frequency_plot = ttk.LabelFrame(frequency_page, text=\'S-parameter magnitude (dB) vs Frequency (GHz)\', padding=5)\n        frequency_plot.grid(row=1, column=0, sticky="nsew")\n'),
-    # The FMR page opens with all four S-parameters ticked (user, 2026-12-10: "default click them all"; that morning
-    # "default use S12", before that S21 alone).
+    # The FMR pages open on Output port "Port 2", S22 and S12 ticked (user, 2026-12-10 night: "default use port 2";
+    # earlier that day all four, "default click them all", that morning "default use S12", before that S21 alone).
     ("        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name == 'S21') for name in STFMR_S_PARAMETERS}\n",
-     "        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=True) for name in STFMR_S_PARAMETERS}\n"
-     "        self.stfmr_fmr_port_var = tk.StringVar(value=STFMR_FMR_PORT_CHOICES[-1])\n"),
+     "        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name in STFMR_FMR_PORT_PARAMETERS['Port 2']) for name in STFMR_S_PARAMETERS}\n"
+     "        self.stfmr_fmr_port_var = tk.StringVar(value='Port 2')\n"),
     # The plot: one curve for each (power, frequency, S-parameter); the power is in the legend when there is more than one.
     ("        frequencies = sorted({float(row['pna_frequency_hz']) for row in rows})\n        series_count = max(1, len(frequencies) * max(1, len(selected)))\n",
      "        frequencies = sorted({float(row['pna_frequency_hz']) for row in rows})\n"

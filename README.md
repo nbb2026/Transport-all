@@ -77,8 +77,9 @@ beside the exe. Tests: `test_update_bat.py`.
 the LS648 is held to ±40 A by the program, as the LS643; the supply's own LIMIT? current still applies below it.
 
 **Magnet supply temperature** (2026-12-09, user: "add a temperature status show of LS643 & LS648 in RT & FMR
-program correspondingly", then "warning if it exceed 35 degree"): right of **Set field**, on the FMR and the STFMR page, is a line for the Lake
-Shore supply's temperature state, e.g. `LS648 temp < 40 °C`.
+program correspondingly", then "warning if it exceed 35 degree"): the Lake Shore supply's box has a line for the
+supply's temperature state, e.g. `Temp < 40 °C`. On the FMR page it is right of **Set field**; on the STFMR page
+under **Zero / OFF** (in a window wide enough for the wide layout, right of **Set field**).
 - The 643 and the 648 send **no temperature over GPIB** (no such query in their manuals' command lists or in Lake
   Shore's own driver; the number is on the front panel only), so a warning at 35 °C cannot be made by the program.
 - What they report is two bits of `ERST?`, which the program reads already (every half second while idle, and at every poll of a ramp): *temperature high*, cold plate above 40 °C, where the supply sets its output to 0 A and takes no

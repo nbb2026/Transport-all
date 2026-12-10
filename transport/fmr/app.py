@@ -6822,8 +6822,6 @@ class CombinedControlApp:
         ttk.Entry(field_row, textvariable=self.stfmr_lockin_field_tolerance_var, width=4).grid(row=0, column=3, padx=3)
         self.stfmr_lockin_set_field_button = ttk.Button(field_row, text='Set field', width=8, command=self.set_stfmr_lockin_field, state='disabled')
         self.stfmr_lockin_set_field_button.grid(row=0, column=4, padx=(3, 0))
-        self.stfmr_lockin_magnet_temperature_label = ttk.Label(field_row, textvariable=self.stfmr_lockin_magnet_temperature_var, width=LAKESHORE_TEMPERATURE_LABEL_CHARS)
-        self.stfmr_lockin_magnet_temperature_label.grid(row=0, column=5, padx=(8, 0))
         mode_label = ttk.Label(field_output, text="Output mode:")
         mode_label.grid(row=1, column=0, sticky="e")
         manual_mode = ttk.Combobox(field_output, textvariable=self.stfmr_lockin_manual_mode_var, values=('Current', 'Voltage'), state='readonly', width=8)
@@ -6865,6 +6863,8 @@ class CombinedControlApp:
             readout.grid(row=2, column=column, columnspan=2, sticky='ew', padx=padx, pady=(4, 0))
             readouts.append(readout)
         state_readout = readouts[3]
+        self.stfmr_lockin_magnet_temperature_label = ttk.Label(field_output, textvariable=self.stfmr_lockin_magnet_temperature_var, anchor='e')
+        self.stfmr_lockin_magnet_temperature_label.grid(row=2, column=6, columnspan=7, sticky='e', padx=(0, 2), pady=(4, 0))
         instruments = ttk.LabelFrame(top, text="STFMR instrument connections", padding=6)
         instruments.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
         labels = {'kepco': 'KEPCO4886', 'gauss': 'LS475', 'smb': 'SMB100A', '830': 'SR830', 'mfli': 'MFLI'}
@@ -7239,6 +7239,10 @@ class CombinedControlApp:
                 button.grid(in_=panel['button_line'], row=0, column=column, padx=(8, 2) if button is zero_button else (0, 4))
             panel['state'].grid(in_=panel['button_line'], row=0, column=3, columnspan=1, sticky='w', padx=(8, 0), pady=0)
             panel['field_row'].grid(in_=field_output, row=4, column=0, columnspan=13, sticky='w', padx=0, pady=(4, 0))
+            temperature = self.__dict__.get('stfmr_lockin_magnet_temperature_label')
+            if temperature is not None:
+                temperature.grid(in_=panel['field_row'], row=0, column=5, columnspan=1, sticky='w', padx=(8, 0), pady=0)
+                self._stfmr_lockin_raise(temperature, panel['field_row'])
             for panel_row in range(5):
                 field_output.rowconfigure(panel_row, weight=1)
             for text, (cell, field, _row, _pair) in table_cells.items():
@@ -7268,6 +7272,10 @@ class CombinedControlApp:
             panel['state'].grid(in_=field_output, row=2, column=6, columnspan=2, sticky='ew', padx=(2, 2), pady=(4, 0))
             panel["button_line"].grid_forget()
             panel['field_row'].grid(in_=panel['tick'], row=0, column=1, columnspan=1, sticky='e', padx=(12, 0), pady=0)
+            temperature = self.__dict__.get('stfmr_lockin_magnet_temperature_label')
+            if temperature is not None:
+                temperature.grid(in_=field_output, row=2, column=6, columnspan=7, sticky='e', padx=(0, 2), pady=(4, 0))
+                self._stfmr_lockin_raise(temperature, panel['state'])
             for panel_row in range(5):
                 field_output.rowconfigure(panel_row, weight=1 if panel_row < 3 else 0)
             for text, (cell, field, row, pair) in table_cells.items():
@@ -14038,16 +14046,17 @@ LAKESHORE_TEMPERATURE_HIGH_BIT = 2      # ERST? operational errors: "temperature
 LAKESHORE_TEMPERATURE_FAULT_BIT = 4     # ERST? hardware errors: "temperature fault"
 LAKESHORE_TEMPERATURE_HIGH_C = 40       # the 643 and 648 manuals: "Cold plate temperature is over 40 °C"
 LAKESHORE_TEMPERATURE_FAULT_C = 45      # ... "over 45 °C"
-LAKESHORE_TEMPERATURE_LABEL_CHARS = 18  # "LS648 temp < 40 °C"
+LAKESHORE_TEMPERATURE_NAME = "Temp"     # the line's first word: the box's title names the supply
+LAKESHORE_TEMPERATURE_LABEL_CHARS = 12  # "Temp < 40 °C"
 def lakeshore_temperature_status(reading, label: str) -> tuple[str, str]:
     """The line and its level ("unknown", "ok", "high" or "fault") from a supply reading's two ERST? numbers."""
     if not reading:
-        return f"{label} temp --", "unknown"
+        return f"{label} --", "unknown"
     if int(reading.get("hardware_errors", 0)) >> LAKESHORE_TEMPERATURE_FAULT_BIT & 1:
-        return f"{label} temp > {LAKESHORE_TEMPERATURE_FAULT_C} °C", "fault"
+        return f"{label} > {LAKESHORE_TEMPERATURE_FAULT_C} °C", "fault"
     if int(reading.get("operational_errors", 0)) >> LAKESHORE_TEMPERATURE_HIGH_BIT & 1:
-        return f"{label} temp > {LAKESHORE_TEMPERATURE_HIGH_C} °C", "high"
-    return f"{label} temp < {LAKESHORE_TEMPERATURE_HIGH_C} °C", "ok"
+        return f"{label} > {LAKESHORE_TEMPERATURE_HIGH_C} °C", "high"
+    return f"{label} < {LAKESHORE_TEMPERATURE_HIGH_C} °C", "ok"
 def lakeshore_temperature_warning(label: str, level: str) -> str:
     if level == "fault":
         return (f"WARNING: {label} temperature fault, its cold plate is above {LAKESHORE_TEMPERATURE_FAULT_C} °C: it sets its "
@@ -14059,7 +14068,7 @@ def lakeshore_temperature_show(variable, widget, controller, chosen: bool) -> st
     if controller is None or not chosen:
         text, level = "", "off"
     else:
-        text, level = lakeshore_temperature_status(controller.reading if controller.connected else None, controller.short_label)
+        text, level = lakeshore_temperature_status(controller.reading if controller.connected else None, LAKESHORE_TEMPERATURE_NAME)
     variable.set(text)
     if widget is not None:
         try:

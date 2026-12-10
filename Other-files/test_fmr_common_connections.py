@@ -67,6 +67,32 @@ class TheSharing(unittest.TestCase):
         self.assertEqual(plan(5000, 420, 100, 17, 12, 19, 7, 1), (1, False))
 
 
+class TabRow(unittest.TestCase):
+    """User, 2026-12-10: "move the status of field, V, ref, MFLI to the right of log, the same row of instruments
+    connected in STFMR"."""
+
+    def test_the_readouts_are_built_on_the_tab_row_and_not_gridded_in_the_page(self):
+        ui = inspect.getsource(App.build_ui).replace("'", '"')
+        self.assertLess(ui.index('self.fmr_status_strip = ttk.Frame(self.root, style="Overview.TFrame")'), ui.index("self.build_stfmr_lockin_ui()"))
+        self.assertIn("self._fmr_build_status_strip()", ui)
+        page = inspect.getsource(App.build_stfmr_lockin_ui) + inspect.getsource(App._stfmr_lockin_page_layout)
+        self.assertEqual(page.count("status.grid(in_="), 3)
+        self.assertEqual(page.count('if self.__dict__.get("fmr_status_strip") is None else None'), 3)
+        strip = inspect.getsource(App._fmr_build_status_strip)
+        for variable in ("stfmr_lockin_field_var", "stfmr_lockin_voltage_var", "stfmr_lockin_reference_status_var", "stfmr_lockin_overload_var"):
+            self.assertIn(f"self.{variable}", strip)
+        self.assertIn("self.stfmr_lockin_reference_indicator = cell(", strip)
+        self.assertIn("self.stfmr_lockin_overload_indicator = cell(", strip)
+        self.assertIn('!= "STFMR"', inspect.getsource(App._fmr_place_status_strip))
+
+    def test_the_panels_lamps_are_counted_on_the_tab_row(self):
+        counted = inspect.getsource(app.ConnectionOverview.pages)
+        self.assertIn("if FMR_UNSHOWN_ROWS not in path:", counted)
+        self.assertIn("pages.setdefault(FMR_CONNECTIONS_PAGE, [])", counted)
+        self.assertIn('name="fmr_unshown"', inspect.getsource(App.build_ui).replace("'", '"'))
+        self.assertEqual(app.FMR_UNSHOWN_ROWS, ".fmr_unshown.")
+
+
 class Busy(unittest.TestCase):
     FMR = ("stfmr_fmr_running", "stfmr_frequency_running", "stfmr_fmr_ending", "stfmr_field_running")
     STFMR = ("stfmr_lockin_running", "stfmr_lockin_starting", "stfmr_lockin_motor_check_pending", "stfmr_lockin_motor_busy",

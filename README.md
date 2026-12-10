@@ -92,6 +92,11 @@ on the STFMR page.
   held, stage job) the other tab's magnet buttons wait; Zero / OFF on either tab acts on the tab that is using it;
   at closing the supply is zeroed and disconnected once. Reviewed independently (four findings fixed); not run on
   the instruments.
+- The STFMR tab's live values (B, V, the Ref lamp, the MFLI Overload lamp) are on the tab row, right of the Log tab
+  and left of "N of M instruments connected", while the STFMR tab is shown (user, 2026-12-10: "move the status of
+  field, V, ref, MFLI to the right of log, the same row of instruments connected in STFMR"). One line: a dual lock-in
+  reading's two lines are joined by " | "; cut at the right where the window is too narrow. The count on that row
+  includes the connections panel's instruments.
 - **Output port** beside the S-parameter ticks (FMR and FMR frequency tabs; user, 2026-12-10: "add a selection for
   port 1 output or port2. if port 1 output then measure the S11 and S21"): Port 1 ticks S11 and S21, Port 2 ticks S22
   and S12, Port 1 + 2 ticks all four (as the page opens). The PNA drives only the port the ticked S-parameters

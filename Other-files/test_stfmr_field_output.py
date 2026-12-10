@@ -240,9 +240,8 @@ class FieldOutputTests(unittest.TestCase):
                   f"table box {sweep.winfo_width()}x{sweep.winfo_height()}, panel "
                   f"{panel.winfo_width()}x{panel.winfo_height()} px")
             self.assertGreater(wide, narrow, "the wide layout gives the plots more height")
-            # The connections are in the panel above the tabs since 2026-12-10; the readouts stay in the top row.
-            field = self.label_showing(a.stfmr_lockin_field_var)
-            self.assertLess(field.winfo_rooty(), sweep.winfo_rooty())
+            # The connections are in the panel above the tabs and the readouts on the tab row since 2026-12-10.
+            self.assertLess(a.fmr_status_labels[0].winfo_rooty(), sweep.winfo_rooty())
             # The panel right of the sweep table, in the same row.
             self.assertIs(self.root.nametowidget(panel.grid_info()["in"]), sweep.master)
             self.assertGreaterEqual(panel.winfo_rootx(), sweep.winfo_rootx() + sweep.winfo_width())
@@ -613,66 +612,66 @@ class FieldOutputTests(unittest.TestCase):
         return next(w for w in descendants(self.root)
                     if w.winfo_class() == "TLabel" and str(w.cget("textvariable")) == str(variable))
 
-    def test_live_readouts_fit_their_longest_text_without_resizing_the_column(self):
-        """Dual MFLI + SR830 lines and SR830 autorange messages were cut."""
-        self.arranged(LAB_WIDE, "STFMR", self.a.stfmr_lockin_resource_widgets)
-        column = self.a.stfmr_lockin_start_button.master.master
-        width_before = column.winfo_reqwidth()
-        font = tkinter.font.nametofont("TkDefaultFont")
+    def test_live_readouts_are_on_the_tab_row_while_the_stfmr_tab_is_shown(self):
+        """User, 2026-12-10: "move the status of field, V, ref, MFLI to the right of log, the same row of instruments
+        connected in STFMR".  One line right of the Log tab, left of "N of M instruments connected": field, voltage,
+        the reference lamp and text, the overload lamp and text; nothing of them left in the page; not on the other
+        tabs; a dual lock-in reading's two lines joined into one; the page's layout is not moved by a long reading."""
+        a = self.a
+        strip, labels = a.fmr_status_strip, a.fmr_status_labels
+        old = [w for w in descendants(a.stfmr_lockin_tab) if w.winfo_class() == "TLabel" and str(w.cget("textvariable")) in
+               {str(v) for v in (a.stfmr_lockin_field_var, a.stfmr_lockin_voltage_var, a.stfmr_lockin_reference_status_var,
+                                 a.stfmr_lockin_overload_var)}]
         dual = ("MFLI X=+1.2346e-05 Y=-1.2346e-05 V θ=+123.456°\n"
                 "SR830 X=+1.2346e-05 Y=-1.2346e-05 V θ=+123.456°")
-        autorange = "Ref: 1234.5 Hz; autorange SENS 20->21 (overload/high)"
         try:
-            self.a.stfmr_lockin_voltage_var.set(dual)
-            self.a.stfmr_lockin_reference_status_var.set(autorange)
+            for width in (self.LAB_DEFAULT, LAB_WIDE):
+                with self.subTest(width=width):
+                    self.arranged(width, "STFMR", a.stfmr_lockin_resource_widgets)
+                    self.root.update()
+                    self.assertTrue(strip.winfo_ismapped())
+                    self.assertFalse(any(w.winfo_ismapped() for w in old), "the readouts left the page")
+                    notebook, overview = a.notebook, a.connection_overview.frame
+                    log_edge = max(x for x in range(0, notebook.winfo_width(), 2)
+                                   if str(notebook.tk.call(str(notebook), "index", f"@{x},{strip.winfo_height() // 2}")) != "")
+                    self.assertGreater(strip.winfo_rootx(), notebook.winfo_rootx() + log_edge, "right of the Log tab")
+                    self.assertEqual(strip.winfo_rooty(), notebook.winfo_rooty())
+                    self.assertLess(strip.winfo_rooty() + strip.winfo_height(), a.stfmr_lockin_tab.winfo_rooty() + 4, "on the tab row")
+                    if overview.winfo_ismapped():
+                        self.assertLessEqual(strip.winfo_rootx() + strip.winfo_width(), overview.winfo_rootx())
+                    xs = [w.winfo_rootx() for w in labels]
+                    self.assertEqual(xs, sorted(xs), "field, voltage, reference, overload from the left")
+                    for (canvas, _item), text in ((a.stfmr_lockin_reference_indicator, labels[2]), (a.stfmr_lockin_overload_indicator, labels[3])):
+                        self.assertIs(canvas.master, strip)
+                        self.assertLess(canvas.winfo_rootx(), text.winfo_rootx(), "dot left of its text")
+                        self.assertLessEqual(abs(canvas.winfo_rooty() + canvas.winfo_height() / 2 - text.winfo_rooty() - text.winfo_height() / 2), 2)
+                    print(f"status strip at {width} px: {strip.winfo_width()} of {strip.winfo_reqwidth()} px, from x {strip.winfo_x()}")
+            self.arranged(LAB_WIDE, "STFMR", a.stfmr_lockin_resource_widgets)
+            self.assertGreaterEqual(strip.winfo_width(), strip.winfo_reqwidth(), "whole in the 2000 px window")
+            column = a.stfmr_lockin_start_button.master.master
+            before = (column.winfo_reqwidth(), strip.winfo_height())
+            a.stfmr_lockin_voltage_var.set(dual)
+            a.stfmr_lockin_reference_status_var.set("MFLI: 317.3 Hz LOCK\nSR830: 317.3 Hz WARNING")
             self.root.update()
-            voltage = self.label_showing(self.a.stfmr_lockin_voltage_var)
-            reference = self.label_showing(self.a.stfmr_lockin_reference_status_var)
-            self.assertGreaterEqual(voltage.winfo_width(), max(map(font.measure, dual.splitlines())))
-            self.assertGreaterEqual(reference.winfo_width(), font.measure(autorange))
-            self.assertEqual(column.winfo_reqwidth(), width_before, "readings must not resize the column")
-        finally:
-            self.a.stfmr_lockin_voltage_var.set("-- V")
-            self.a.stfmr_lockin_reference_status_var.set("Ref: --")
-
-    def test_status_readouts_and_lamps_are_aligned(self):
-        """Texts share a left edge, boxes a right edge, lamps one column.
-
-        Before, the texts started at 0, 18 and 22 px, the boxes ended at 464,
-        414 and 126 px, and the two dots were 2 px apart and 4 px off level.
-        """
-        self.arranged(LAB_WIDE, "STFMR", self.a.stfmr_lockin_resource_widgets)
-        field, voltage, reference, overload = (self.label_showing(v) for v in (
-            self.a.stfmr_lockin_field_var, self.a.stfmr_lockin_voltage_var,
-            self.a.stfmr_lockin_reference_status_var, self.a.stfmr_lockin_overload_var))
-        single_line = field.winfo_height()
-        try:
-            for voltage_text, reference_text in (
-                    ("V: +1.79187e-06 V", "Ref: 317.3 Hz WARNING"),
-                    ("MFLI X=+1.2346e-05 Y=-1.2346e-05 V θ=+123.456°\n"
-                     "SR830 X=+1.2346e-05 Y=-1.2346e-05 V θ=+123.456°",
-                     "MFLI: 317.3 Hz LOCK\nSR830: 317.3 Hz WARNING")):
-                self.a.stfmr_lockin_voltage_var.set(voltage_text)
-                self.a.stfmr_lockin_reference_status_var.set(reference_text)
+            self.assertEqual(str(labels[1].cget("text")), dual.replace("\n", app.FMR_STATUS_LINE_JOIN))
+            self.assertEqual(str(labels[2].cget("text")), "MFLI: 317.3 Hz LOCK" + app.FMR_STATUS_LINE_JOIN + "SR830: 317.3 Hz WARNING")
+            self.assertEqual((column.winfo_reqwidth(), strip.winfo_height()), before, "a long reading moves nothing in the page")
+            for tab_name in ("FMR", "FMR frequency", "Log"):
+                self.arranged(LAB_WIDE, tab_name, a.stfmr_lockin_resource_widgets)
                 self.root.update()
-                self.assertEqual({w.winfo_rootx() for w in (field, reference, overload)},
-                                 {field.winfo_rootx()}, "texts must start at one x")
-                self.assertEqual({w.winfo_rootx() + w.winfo_width() for w in (voltage, reference, overload)},
-                                 {voltage.winfo_rootx() + voltage.winfo_width()},
-                                 "boxes must end at one x")
-                dots = []
-                for (canvas, item), text in ((self.a.stfmr_lockin_reference_indicator, reference),
-                                             (self.a.stfmr_lockin_overload_indicator, overload)):
-                    x0, y0, x1, y1 = canvas.coords(item)
-                    dots.append(canvas.winfo_rootx() + (x0 + x1) / 2)
-                    self.assertLess(canvas.winfo_rootx() + x1, text.winfo_rootx(), "dot left of its text")
-                    # Level with the first line of text, even when there are two.
-                    self.assertLessEqual(
-                        abs(canvas.winfo_rooty() + (y0 + y1) / 2 - (text.winfo_rooty() + single_line / 2)), 1)
-                self.assertEqual(dots[0], dots[1], "both dots in one column")
+                self.assertFalse(strip.winfo_ismapped(), f"not on the {tab_name} tab")
         finally:
-            self.a.stfmr_lockin_voltage_var.set("-- V")
-            self.a.stfmr_lockin_reference_status_var.set("Ref: --")
+            a.stfmr_lockin_voltage_var.set("-- V")
+            a.stfmr_lockin_reference_status_var.set("Ref: --")
+            self.arranged(LAB_WIDE, "STFMR", a.stfmr_lockin_resource_widgets)
+
+    def test_the_tab_row_counts_the_panels_instruments(self):
+        """The lamps of the connections panel are counted (they are in no tab since 2026-12-10); the STFMR page's
+        never-shown twins of the magnet and LS475 rows are not."""
+        pages = self.a.connection_overview.pages()
+        self.assertEqual(len(pages[app.FMR_CONNECTIONS_PAGE]), 8, "KEPCO, Lake Shore, LS475, PNA, SMB100A, SR830, MFLI, Motor")
+        self.assertEqual([len(pages[name]) for name in ("FMR", "FMR frequency", "STFMR")], [0, 0, 0])
+        self.assertIn("of 8 instruments connected", self.a.connection_overview.texts[1])
 
     def test_kepco_readouts_line_up_with_the_controls_above(self):
         """Mode, I, V and OUTP each fill the control group above them."""
@@ -954,8 +953,6 @@ class FieldOutputTests(unittest.TestCase):
             self.assertTrue(read.winfo_rooty() <= middle <= read.winfo_rooty() + read.winfo_height())
             self.assertLess(read.winfo_rootx(), continuous.winfo_rootx())
             self.assertGreaterEqual(read.winfo_rooty(), start.winfo_rooty() + start.winfo_height())
-            field = self.label_showing(self.a.stfmr_lockin_field_var)
-            self.assertGreaterEqual(field.winfo_rooty(), read.winfo_rooty() + read.winfo_height())
         finally:
             self.arranged(LAB_WIDE, "STFMR", self.a.stfmr_lockin_resource_widgets)
 

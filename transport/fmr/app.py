@@ -1125,6 +1125,9 @@ class ConnectionOverview:
                 if path.startswith(tab + "."):
                     pages[name].append(getattr(canvas, "_lamp_state", "off"))
                     break
+            else:
+                if FMR_UNSHOWN_ROWS not in path:
+                    pages.setdefault(FMR_CONNECTIONS_PAGE, []).append(getattr(canvas, "_lamp_state", "off"))
         self.root._look_lamps = alive
         return pages
     def schedule(self) -> None:
@@ -6626,7 +6629,7 @@ class CombinedControlApp:
         self.fmr_connection_rows = ttk.Frame(self.fmr_connection_frame)
         self.fmr_connection_rows.grid(row=0, column=0, sticky="ew")
         self.fmr_connection_frame.columnconfigure(0, weight=1)
-        self.fmr_connection_unshown = ttk.Frame(self.fmr_connection_frame)
+        self.fmr_connection_unshown = ttk.Frame(self.fmr_connection_frame, name="fmr_unshown")
         self.notebook = ttk.Notebook(self.root, padding=(notebook_pad, notebook_pad, notebook_pad, 0))
         self.notebook.grid(row=1, column=0, sticky="nsew")
         self.stfmr_tab = ttk.Frame(self.notebook)
@@ -6642,8 +6645,10 @@ class CombinedControlApp:
         self.notebook.add(self.log_tab, text="Log")
         self.log_tab.rowconfigure(0, weight=1)
         self.log_tab.columnconfigure(0, weight=1)
+        self.fmr_status_strip = ttk.Frame(self.root, style="Overview.TFrame")
         self.build_stfmr_ui()
         self.build_stfmr_lockin_ui()
+        self._fmr_build_status_strip()
         self.fmr_connection_frame.bind("<Configure>", self._fmr_flow_connections, add="+")
         self._fmr_flow_connections()
         self.notebook.bind("<<NotebookTabChanged>>", self._fmr_show_magnet_on_shown_page, add="+")
@@ -7168,7 +7173,7 @@ class CombinedControlApp:
         self.stfmr_lockin_motor_zero_button = ttk.Button(stage_controls, text='Set motor 0°', command=self.set_stfmr_lockin_motor_zero, state='disabled')
         self.stfmr_lockin_motor_zero_button.pack(side="left", padx=(2, 0))
         status = ttk.Frame(outer)
-        status.grid(in_=sweep_actions, row=2, column=0, sticky="w", pady=(4, 0))
+        status.grid(in_=sweep_actions, row=2, column=0, sticky="w", pady=(4, 0)) if self.__dict__.get("fmr_status_strip") is None else None
         field_readout = ttk.Label(status, textvariable=self.stfmr_lockin_field_var, width=16, anchor='nw')
         field_readout.grid(row=0, column=1, sticky="nw", padx=(0, 8))
         voltage_readout = ttk.Label(status, textvariable=self.stfmr_lockin_voltage_var, width=48, anchor='nw', justify='left')
@@ -7349,7 +7354,7 @@ class CombinedControlApp:
                 del container._pair_side_by_side
         def to_wide() -> None:
             self.stfmr_lockin_wide_layout = True
-            status.grid(in_=top, row=0, column=1, columnspan=1, sticky="nw", padx=(status_gap, 0), pady=0)
+            status.grid(in_=top, row=0, column=1, columnspan=1, sticky="nw", padx=(status_gap, 0), pady=0) if self.__dict__.get("fmr_status_strip") is None else None
             status_cells["voltage"].grid_configure(row=1, column=1, columnspan=2, pady=(2, 0))
             for row, (lamp, text) in enumerate(status_cells["lamps"], start=2):
                 lamp.grid_configure(row=row)
@@ -7407,7 +7412,7 @@ class CombinedControlApp:
                 cell.grid_configure(padx=(12, 0) if field is None else (0 if pair == 0 else 12, 3))
             sweep_actions.grid(in_=controls, row=0, column=1, columnspan=1, sticky="nw", padx=0, pady=0)
             readback_line.grid_configure(row=1, column=0, padx=0, pady=(4, 0))
-            status.grid(in_=sweep_actions, row=2, column=0, columnspan=1, sticky="w", padx=0, pady=(4, 0))
+            status.grid(in_=sweep_actions, row=2, column=0, columnspan=1, sticky="w", padx=0, pady=(4, 0)) if self.__dict__.get("fmr_status_strip") is None else None
             status_cells["voltage"].grid_configure(row=0, column=2, columnspan=1, pady=0)
             for row, (lamp, text) in enumerate(status_cells["lamps"], start=1):
                 lamp.grid_configure(row=row)
@@ -13174,6 +13179,66 @@ class CombinedControlApp:
                     frame.columnconfigure(2 * column - 1, weight=0, minsize=(narrow_gap if compact else gap) if used else 0)
         except (tk.TclError, ValueError, AttributeError):
             return
+    def _fmr_build_status_strip(self) -> None:
+        strip, pad = self.fmr_status_strip, self._ui_px(6, 4)
+        self.fmr_status_labels = []
+        self.fmr_status_pending = None
+        def cell(column: int, source, lamp: bool):
+            shown = tk.StringVar(value=FMR_STATUS_LINE_JOIN.join(str(source.get()).splitlines()))
+            def changed(*_args) -> None:
+                shown.set(FMR_STATUS_LINE_JOIN.join(str(source.get()).splitlines()))
+                self._fmr_schedule_status_strip()
+            source.trace_add("write", changed)
+            indicator = None
+            if lamp:
+                indicator = create_lamp(strip, kind="status", background=THEME_COLORS["page"])
+                indicator[0].grid(row=0, column=column, padx=(2 * pad, 3))
+            label = ttk.Label(strip, textvariable=shown, style="Overview.TLabel")
+            label.grid(row=0, column=column + 1, padx=(0 if lamp else 2 * pad, 0))
+            self.fmr_status_labels.append(label)
+            return indicator
+        strip.rowconfigure(0, weight=1)
+        cell(0, self.stfmr_lockin_field_var, False)
+        cell(2, self.stfmr_lockin_voltage_var, False)
+        self.stfmr_lockin_reference_indicator = cell(4, self.stfmr_lockin_reference_status_var, True)
+        self.stfmr_lockin_overload_indicator = cell(6, self.stfmr_lockin_overload_var, True)
+        self.notebook.bind("<Configure>", self._fmr_schedule_status_strip, add="+")
+        self.notebook.bind("<<NotebookTabChanged>>", self._fmr_schedule_status_strip, add="+")
+        self._fmr_schedule_status_strip()
+    def _fmr_schedule_status_strip(self, _event=None) -> None:
+        if self.__dict__.get("fmr_status_pending") is None and not self.__dict__.get("closing", False):
+            try:
+                self.fmr_status_pending = self.root.after_idle(self._fmr_place_status_strip)
+            except tk.TclError:
+                self.fmr_status_pending = None
+    def _fmr_place_status_strip(self) -> None:
+        self.fmr_status_pending = None
+        strip, notebook = self.fmr_status_strip, self.notebook
+        try:
+            strip.place_forget()
+            if self.__dict__.get("closing", False) or str(notebook.tab(notebook.select(), "text")) != "STFMR":
+                return
+            def tab_at(x: int, y: int) -> bool:
+                return str(notebook.tk.call(str(notebook), "index", f"@{x},{y}")) != ""
+            width, height = notebook.winfo_width(), 0
+            for y in range(0, 80, 2):
+                if tab_at(12, y):
+                    height = y + 2
+                elif height:
+                    break
+            if width <= 1 or height < LAMP_SIZE_PX:
+                return
+            edge = max((x + 4 for x in range(0, width, 4) if tab_at(x, height // 2)), default=0)
+            pad = self._ui_px(6, 4)
+            overview = self.__dict__.get("connection_overview")
+            reserved = (overview.frame.winfo_reqwidth() + 2 * pad) if overview is not None else 0
+            room = width - edge - pad - reserved
+            if room < 40:
+                return
+            strip.place(in_=notebook, x=edge + pad, y=0, anchor="nw", height=height, width=min(room, strip.winfo_reqwidth()))
+            strip.lift()
+        except tk.TclError:
+            pass
     def _fmr_page_busy(self, page: str) -> bool:
         """Whether that page ("fmr" or "stfmr") is using the magnet supply or the LS475 now."""
         state = self.__dict__
@@ -14849,6 +14914,9 @@ def lakeshore_temperature_show(variable, widget, controller, chosen: bool) -> st
     return level
 FMR_SHARED_INSTRUMENTS = ("kepco", "gauss", "lakeshore")
 FMR_CONNECTION_MAX_COLUMNS = 3
+FMR_CONNECTIONS_PAGE = "Connections"
+FMR_UNSHOWN_ROWS = ".fmr_unshown."
+FMR_STATUS_LINE_JOIN = "  |  "
 def fmr_connection_plan(available: int, widest: int, status: int, give: int, squeeze: int, gap: int, narrow_gap: int, rows: int) -> tuple[int, bool]:
     """(columns, compact) for the connection rows: three or two columns when the rows fit `give` px narrower at most
     (two thirds from the address box, a third from the state text's cell); else two columns without the state texts

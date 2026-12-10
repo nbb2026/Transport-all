@@ -293,14 +293,20 @@ class StfmrLs648ChoiceTests(unittest.TestCase):
         a.stfmr_lockin_closed = False
         a.root = None
         a.thread_log = lambda _message: None
-        a.stfmr_lockin_controllers = {
+        # One magnet supply for the FMR and STFMR pages since 2026-12-10 (the connections panel above the tabs):
+        # the same controllers, address box and choice on both.
+        a.stfmr_closed = False
+        a.stfmr_controllers = {
             "kepco": mock.Mock(connected=False, output_owned=False),
-            "lakeshore": app.LakeShoreMagnetSupplyController(lambda _m: None, "643", owner_scope="STFMR")}
-        a.stfmr_lockin_magnet_choice = "LS643"
+            "lakeshore": app.LakeShoreMagnetSupplyController(lambda _m: None, "643", owner_scope="FMR")}
+        a.stfmr_lockin_controllers = dict(a.stfmr_controllers)
+        a.stfmr_magnet_choice = a.stfmr_lockin_magnet_choice = "LS643"
+        a.stfmr_magnet_choice_var = Variable("LS643")
         a.stfmr_lockin_magnet_choice_var = Variable("LS643")
-        a.stfmr_lockin_resource_vars = {"lakeshore": Variable("GPIB0::12::INSTR")}
-        a.stfmr_lockin_connection_vars = {"lakeshore": Variable("Not connected")}
+        a.stfmr_resource_vars = a.stfmr_lockin_resource_vars = {"lakeshore": Variable("GPIB0::12::INSTR")}
+        a.stfmr_device_connection_vars = a.stfmr_lockin_connection_vars = {"lakeshore": Variable("Not connected")}
         a.stfmr_lockin_lakeshore_resources = {m: i["resource"] for m, i in app.LAKESHORE_MAGNET_MODELS.items()}
+        a._stfmr_show_magnet_choice = lambda: None
         for name in ("_stfmr_lockin_show_magnet_choice", "_update_stfmr_lockin_ui"):
             setattr(a, name, lambda: None)
         a._stfmr_lockin_rows_locked = lambda: False
@@ -326,7 +332,7 @@ class StfmrLs648ChoiceTests(unittest.TestCase):
         ls = a.stfmr_lockin_controllers["lakeshore"]
         self.assertIsNot(ls, old)
         self.assertEqual((ls.model, ls.short_label, ls.program_max_a, ls.owner_scope),
-                         ("648", "LS648", 40.0, "STFMR"))  # LS648 40 A in Transport_FMR since 2026-12-09 (user: "For the FMR program, the max magnet current is 40A also.")
+                         ("648", "LS648", 40.0, "FMR"))  # LS648 40 A in Transport_FMR since 2026-12-09 (user: "For the FMR program, the max magnet current is 40A also.")
         self.assertFalse(ls.connected)
         self.assertEqual(a.stfmr_lockin_magnet_choice, "LS648")
         self.assertTrue(a._stfmr_lockin_lakeshore_chosen())

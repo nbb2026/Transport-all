@@ -79,13 +79,13 @@ class FieldOutputTests(unittest.TestCase):
             choice=a.stfmr_lockin_magnet_choice, shown=a.stfmr_lockin_magnet_choice_var.get(),
             panel=str(a.stfmr_lockin_field_output_frame.cget("text")),
             rows={key: [bool(w.winfo_ismapped()) for w in widgets]
-                  for key, widgets in a.stfmr_lockin_supply_widgets.items()})
+                  for key, widgets in a.stfmr_supply_widgets.items()})
         cls.choose_supply(app.STFMR_LOCKIN_MAGNET_CHOICES[0])
         # The FMR page starts on the Lake Shore 648 since 2026-11-13 (user's
         # picture of its connections): its KEPCO 4886 tests here choose the
         # KEPCO too, as its combobox does.  test_panel_defaults checks the
         # start-up choice and the LS648's row.
-        a.stfmr_magnet_choice_var.set(app.STFMR_FMR_MAGNET_CHOICES[0])
+        a.stfmr_magnet_choice_var.set(app.STFMR_LOCKIN_MAGNET_CHOICES[0])
         a._stfmr_magnet_choice_changed()
         cls.root.update()
 
@@ -145,32 +145,50 @@ class FieldOutputTests(unittest.TestCase):
     def page_frames(self, tab):
         return {w.cget("text"): w for w in descendants(tab) if isinstance(w, tk.ttk.LabelFrame)}
 
-    def test_connections_are_left_of_the_output_panel(self):
-        self.arranged(LAB_WIDE, "FMR", self.a.stfmr_device_resource_widgets)
-        frames = self.page_frames(self.a.stfmr_tab)
-        panel = frames["KEPCO 4886 BOP 20-10 field output"]
-        connections = frames["FMR instrument connections"]
-        self.assertIs(panel.master, connections.master, "they share one top row")
-        self.assertEqual(int(panel.master.grid_info()["row"]), 0)
-        self.assertEqual((int(connections.grid_info()["column"]), int(panel.grid_info()["column"])), (0, 1))
-        self.assertLess(connections.winfo_rootx(), panel.winfo_rootx())
-        self.assertEqual(int(panel.master.columnconfigure(1)["weight"]), 1,
-                         "the panel takes the spare width; the list stays compact")
-        # ST-FMR in the 1101 px window: the panel in the top row, stacked
-        # under the connections, as before.
+    def connection_rows(self):
+        return [row for row in self.a.fmr_connection_rows.winfo_children() if row.winfo_manager() == "grid"]
+
+    def test_the_connections_panel_is_above_the_tabs(self):
+        """User, 2026-12-10: "make the connections panel common like RT & PPMS-magnon pls" (each instrument once):
+        one panel above the tabs with the magnet supply, LS475, PNA, SMB100A, SR830, MFLI and Motor rows, whole at
+        the 1101 px and 2000 px windows; no connection box left in a tab."""
+        a = self.a
+        panel = a.fmr_connection_frame
+        self.assertIs(panel.master, self.root)
+        self.assertEqual(str(panel.cget("text")), "Instrument connections")
         try:
-            self.arranged(self.LAB_DEFAULT, "STFMR", self.a.stfmr_lockin_resource_widgets)
-            frames = self.page_frames(self.a.stfmr_lockin_tab)
-            panel = frames["KEPCO 4886 BOP 20-10 field output"]
-            connections = frames["STFMR instrument connections"]
-            self.assertFalse(self.a.stfmr_lockin_wide_layout)
-            self.assertIs(self.root.nametowidget(panel.grid_info()["in"]), connections.master)
-            self.assertGreaterEqual(panel.winfo_rooty(), connections.winfo_rooty() + connections.winfo_height())
+            for width in (self.LAB_DEFAULT, LAB_WIDE):
+                for tab_name in ("FMR", "FMR frequency", "STFMR"):
+                    with self.subTest(width=width, tab=tab_name):
+                        self.arranged(width, tab_name, a.stfmr_lockin_resource_widgets)
+                        self.assertTrue(panel.winfo_ismapped())
+                        self.assertLessEqual(panel.winfo_rooty() + panel.winfo_height(), a.notebook.winfo_rooty())
+                        rows = self.connection_rows()
+                        self.assertEqual(len(rows), 7)
+                        self.assertTrue(all(row.winfo_ismapped() for row in rows))
+                        right = panel.winfo_rootx() + panel.winfo_width()
+                        over = [w for w in descendants(panel) if w.winfo_ismapped() and w.winfo_rootx() + w.winfo_width() > right]
+                        self.assertEqual(over, [], "rows past the panel's right edge")
+                        squeezed = [w for row in rows for w in row.winfo_children()
+                                    if w.winfo_ismapped() and w.winfo_class() in ("TButton", "TLabel") and w.winfo_width() < w.winfo_reqwidth()]
+                        self.assertEqual(squeezed, [])
+                        columns = {int(row.grid_info()["column"]) for row in rows}
+                        print(f"connections at {width} px: {len(columns)} column(s), panel {panel.winfo_width()}x{panel.winfo_height()} px, "
+                              f"widest row {max(row.winfo_reqwidth() for row in rows)} px")
+                        self.assertLessEqual(len(rows) / len(columns), 4, "at most four rows high")
         finally:
-            self.arranged(LAB_WIDE, "STFMR", self.a.stfmr_lockin_resource_widgets)
-        frames = self.page_frames(self.a.stfmr_lockin_tab)
+            self.arranged(LAB_WIDE, "STFMR", a.stfmr_lockin_resource_widgets)
+        for tab in (a.stfmr_tab, a.stfmr_frequency_tab, a.stfmr_lockin_tab):
+            self.assertFalse([text for text in self.page_frames(tab) if "instrument connections" in str(text)])
+        # The STFMR page's own magnet and LS475 rows are built but never shown: the panel's are the ones used.
+        for key in ("kepco", "gauss"):
+            self.assertFalse(a.stfmr_lockin_resource_widgets[key].winfo_ismapped())
+            self.assertIs(a.stfmr_lockin_controllers[key], a.stfmr_controllers[key])
+        self.assertIs(a.stfmr_lockin_controllers["lakeshore"], a.stfmr_controllers["lakeshore"])
+        self.assertIs(a.stfmr_lockin_resource_vars["gauss"], a.stfmr_resource_vars["gauss"])
+        frames = self.page_frames(a.stfmr_lockin_tab)
         sweep = frames["STFMR field-sweep parameters"]
-        page = frames["STFMR instrument connections"].master.master
+        page = sweep.master.master
         self.assertEqual(int(sweep.master.grid_info()["row"]), 1)
         self.assertEqual(int(page.rowconfigure(4)["weight"]), 1, "plots keep the spare height")
         self.assertEqual(max(int(w.grid_info()["row"]) for w in page.winfo_children() if w.winfo_manager()), 4)
@@ -189,7 +207,6 @@ class FieldOutputTests(unittest.TestCase):
         frames = self.page_frames(a.stfmr_lockin_tab)
         panel = frames["KEPCO 4886 BOP 20-10 field output"]
         sweep = frames["STFMR field-sweep parameters"]
-        connections = frames["STFMR instrument connections"]
         canvases = (a.stfmr_lockin_x_canvas, a.stfmr_lockin_y_canvas, a.stfmr_lockin_theta_canvas,
                     a.stfmr_lockin_canvas)
         try:
@@ -201,18 +218,13 @@ class FieldOutputTests(unittest.TestCase):
             self.assertTrue(a.stfmr_lockin_wide_layout)
             wide = min(c.winfo_height() for c in canvases)
             print(f"STFMR plots: {narrow} px at {self.LAB_DEFAULT} px, {wide} px in the wide layout at "
-                  f"{LAB_WIDE} px; connections {connections.winfo_width()}x{connections.winfo_height()}, "
+                  f"{LAB_WIDE} px; "
                   f"table box {sweep.winfo_width()}x{sweep.winfo_height()}, panel "
                   f"{panel.winfo_width()}x{panel.winfo_height()} px")
             self.assertGreater(wide, narrow, "the wide layout gives the plots more height")
-            # Connections: two columns of three rows.
-            rows = [frame for frame in connections.winfo_children() if frame.winfo_manager() == "grid"]
-            self.assertEqual(sorted((int(f.grid_info()["row"]), int(f.grid_info()["column"])) for f in rows),
-                             [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (2, 1)])
-            # The readouts right of the connections, in the same row.
+            # The connections are in the panel above the tabs since 2026-12-10; the readouts stay in the top row.
             field = self.label_showing(a.stfmr_lockin_field_var)
-            self.assertGreater(field.winfo_rootx(), connections.winfo_rootx() + connections.winfo_width())
-            self.assertLess(field.winfo_rooty(), connections.winfo_rooty() + connections.winfo_height())
+            self.assertLess(field.winfo_rooty(), sweep.winfo_rooty())
             # The panel right of the sweep table, in the same row.
             self.assertIs(self.root.nametowidget(panel.grid_info()["in"]), sweep.master)
             self.assertGreaterEqual(panel.winfo_rootx(), sweep.winfo_rootx() + sweep.winfo_width())
@@ -253,116 +265,98 @@ class FieldOutputTests(unittest.TestCase):
         finally:
             self.arranged(LAB_WIDE, "STFMR", a.stfmr_lockin_resource_widgets)
 
-    def test_connections_are_one_compact_column(self):
-        """One column of six rows in the 1101 px window; two columns of three
-        in the wide layout (user, 2026-11-20)."""
-        motor = self.a.stfmr_lockin_motor_widgets[0].master
+    def test_connection_rows_fill_columns_top_to_bottom(self):
+        """The panel's rows in as many columns as fit (three at most), in the order magnet supply, LS475, PNA,
+        SMB100A, SR830, MFLI, Motor."""
+        a = self.a
+        motor = a.stfmr_lockin_motor_widgets[0].master
+        order = [a.stfmr_device_resource_widgets["kepco"].master, a.stfmr_device_resource_widgets["gauss"].master,
+                 a.stfmr_device_resource_widgets["vna"].master, a.stfmr_lockin_resource_widgets["smb"].master,
+                 a.stfmr_lockin_resource_widgets["830"].master, a.stfmr_lockin_resource_widgets["mfli"].master, motor]
         try:
-            for width, expected in (
-                    (self.LAB_DEFAULT, {"kepco": (0, 0), "gauss": (1, 0), "smb": (2, 0), "830": (3, 0),
-                                        "mfli": (4, 0), "motor": (5, 0)}),
-                    (LAB_WIDE, {"kepco": (0, 0), "gauss": (1, 0), "smb": (2, 0), "830": (0, 1),
-                                "mfli": (1, 1), "motor": (2, 1)})):
+            for width in (self.LAB_DEFAULT, LAB_WIDE):
                 with self.subTest(width=width):
-                    self.arranged(width, "STFMR", self.a.stfmr_lockin_resource_widgets)
-                    frames = {key: entry.master for key, entry in self.a.stfmr_lockin_resource_widgets.items()}
-                    # The Motor row, the sixth (user, 2026-10-17).
-                    frames["motor"] = motor
-                    self.assertEqual({key: (int(f.grid_info()["row"]), int(f.grid_info()["column"]))
-                                      for key, f in frames.items()}, expected)
+                    self.arranged(width, "STFMR", a.stfmr_lockin_resource_widgets)
+                    self.assertEqual(self.connection_rows(), order)
+                    columns, count = a.fmr_connection_columns
+                    self.assertEqual(count, 7)
+                    self.assertIn(columns, (2, 3))
+                    per_column = -(-7 // columns)
+                    self.assertEqual([(int(f.grid_info()["row"]), int(f.grid_info()["column"])) for f in order],
+                                     [(index % per_column, index // per_column) for index in range(7)])
+            self.assertEqual(a.fmr_connection_columns[0], 3, "three columns in the 2000 px window")
         finally:
-            self.arranged(LAB_WIDE, "STFMR", self.a.stfmr_lockin_resource_widgets)
-        self.assertIs(motor.master, self.a.stfmr_lockin_resource_widgets["kepco"].master.master)
+            self.arranged(LAB_WIDE, "STFMR", a.stfmr_lockin_resource_widgets)
+        self.assertIs(motor.master, a.fmr_connection_rows)
 
     def test_the_motor_row_lines_up_with_the_other_rows(self):
-        """User, 2026-10-17: "add the connection button for Motor in RT-E and
-        ST-FMR modules": a row laid out as the five above, its label, its
-        18-character "auto" field, Connect, Disconnect, lamp and 13-character
-        status in the same columns, in the 1101 px and 2000 px windows."""
+        """User, 2026-10-17: "add the connection button for Motor in RT-E and ST-FMR modules": a row laid out as
+        the others, its label, its 18-character "auto" field, Connect, Disconnect, lamp and 13-character status at
+        the same offsets within its row (the rows are in the panel above the tabs since 2026-12-10)."""
         entry, connect, disconnect = self.a.stfmr_lockin_motor_widgets
-        kepco = self.a.stfmr_lockin_resource_widgets["kepco"]
         try:
             for width in (self.LAB_DEFAULT, LAB_WIDE):
                 with self.subTest(width=width):
                     self.arranged(width, "STFMR", self.a.stfmr_lockin_resource_widgets)
-                    # The rows of its own column: the KEPCO's in one column,
-                    # the SR830's in the wide layout's second (2026-11-20).
-                    key = "830" if self.a.stfmr_lockin_wide_layout else "kepco"
-                    for mine, theirs in ((entry, self.a.stfmr_lockin_resource_widgets[key]),
-                                         (connect, self.a.stfmr_lockin_connect_buttons[key]),
-                                         (disconnect, self.a.stfmr_lockin_disconnect_buttons[key])):
-                        self.assertEqual((mine.winfo_rootx(), mine.winfo_width()),
-                                         (theirs.winfo_rootx(), theirs.winfo_width()))
-                    # The labels as the LS475 row's (the SR830's in the wide
-                    # layout): the KEPCO row's label is the magnet-supply
-                    # choice since 2026-10-21 (user), a Combobox whose column
-                    # every row shares.
-                    labels = {}
-                    gauss = self.a.stfmr_lockin_resource_widgets["830" if self.a.stfmr_lockin_wide_layout
-                                                                 else "gauss"]
-                    for frame, key in ((entry.master, "motor"), (gauss.master, "gauss")):
-                        labels[key] = [w for w in frame.winfo_children() if w.winfo_class() == "TLabel"]
-                    self.assertEqual([str(w.cget("text")) for w in labels["motor"]][0], "Motor:")
-                    self.assertEqual([(w.winfo_rootx(), w.winfo_width()) for w in labels["motor"]],
-                                     [(w.winfo_rootx(), w.winfo_width()) for w in labels["gauss"]])
-                    choice = self.a.stfmr_lockin_magnet_choice_combo
-                    self.assertIs(choice.master, kepco.master)
-                    self.assertLessEqual(choice.winfo_rootx() + choice.winfo_width(), kepco.winfo_rootx())
+                    for key, theirs_entry, theirs_connect, theirs_disconnect in (
+                            ("smb", self.a.stfmr_lockin_resource_widgets["smb"], self.a.stfmr_lockin_connect_buttons["smb"],
+                             self.a.stfmr_lockin_disconnect_buttons["smb"]),
+                            ("gauss", self.a.stfmr_device_resource_widgets["gauss"], self.a.stfmr_device_connect_buttons["gauss"],
+                             self.a.stfmr_device_disconnect_buttons["gauss"])):
+                        for mine, theirs in ((entry, theirs_entry), (connect, theirs_connect), (disconnect, theirs_disconnect)):
+                            self.assertEqual((mine.winfo_x(), mine.winfo_width()), (theirs.winfo_x(), theirs.winfo_width()), key)
+                    labels = [w for w in entry.master.winfo_children() if w.winfo_class() == "TLabel"]
+                    self.assertEqual(str(labels[0].cget("text")), "Motor:")
+                    choice = self.a.stfmr_magnet_choice_combo
+                    supply = self.a.stfmr_supply_widgets["lakeshore" if self.a._stfmr_lakeshore_chosen() else "kepco"][0]
+                    self.assertIs(choice.master, supply.master)
+                    self.assertLessEqual(choice.winfo_x() + choice.winfo_width(), supply.winfo_x())
                     self.assertTrue(entry.winfo_ismapped() and connect.winfo_ismapped())
             self.assertEqual(self.a.stfmr_lockin_motor_resource_var.get(), "auto")
             self.assertEqual(int(entry.cget("width")), 18)
         finally:
             self.arranged(LAB_WIDE, "STFMR", self.a.stfmr_lockin_resource_widgets)
 
-    def test_the_page_starts_on_the_lake_shore_643(self):
-        """User, 2026-10-23: "change SHHV and STFMR to default use LS643".  The
-        page starts with the LS643 chosen: its row (address, Connect,
-        Disconnect, lamp, state) in the magnet supply's row, laid out as the
-        rows under it, and the field output panel its own, in the 1101 px
-        and 2000 px windows; the KEPCO 4886's row is kept, hidden, one
-        choice away."""
+    def test_the_program_starts_on_the_lake_shore_648(self):
+        """One magnet supply for every tab since 2026-12-10 (the connections panel above the tabs).  It starts on
+        the LS648, as the FMR page did (the STFMR page started on the LS643: user, 2026-10-23); the box offers the
+        KEPCO 4886, LS643 and LS648, and both pages' field output panels follow it."""
         a = self.a
-        self.assertEqual(self.start_up["choice"], "LS643")
-        self.assertEqual(self.start_up["shown"], app.STFMR_LOCKIN_MAGNET_CHOICES[1])
-        self.assertEqual(self.start_up["panel"], "Lake Shore 643 field output")
+        self.assertEqual(self.start_up["choice"], "LS648")
+        self.assertEqual(self.start_up["shown"], app.STFMR_LOCKIN_MAGNET_CHOICES[2])
+        self.assertEqual(self.start_up["panel"], "Lake Shore 648 field output")
         self.assertEqual(self.start_up["rows"], {"kepco": [False] * 5, "lakeshore": [True] * 5})
-        entry, connect, disconnect = a.stfmr_lockin_motor_widgets
+        self.assertEqual(tuple(a.stfmr_magnet_choice_combo.cget("values")), app.STFMR_LOCKIN_MAGNET_CHOICES)
         try:
-            self.choose_supply(app.STFMR_LOCKIN_MAGNET_CHOICES[1])
-            ls_entry, ls_connect, ls_disconnect, _lamp, _status = a.stfmr_lockin_supply_widgets["lakeshore"]
-            gauss = a.stfmr_lockin_resource_widgets["gauss"]
-            for width in (self.LAB_DEFAULT, LAB_WIDE):
-                with self.subTest(width=width):
-                    self.arranged(width, "STFMR", a.stfmr_lockin_resource_widgets)
-                    self.assertEqual(str(a.stfmr_lockin_field_output_frame.cget("text")),
-                                     "Lake Shore 643 field output")
-                    for mine, theirs, other in ((ls_entry, entry, gauss),
-                                                (ls_connect, connect, a.stfmr_lockin_connect_buttons["gauss"]),
-                                                (ls_disconnect, disconnect,
-                                                 a.stfmr_lockin_disconnect_buttons["gauss"])):
-                        self.assertTrue(mine.winfo_ismapped())
-                        # The Motor row is in the wide layout's second column
-                        # (2026-11-20); the LS475's is under the LS643's in both.
-                        if not a.stfmr_lockin_wide_layout:
-                            self.assertEqual((mine.winfo_rootx(), mine.winfo_width()),
-                                             (theirs.winfo_rootx(), theirs.winfo_width()))
-                        self.assertEqual((mine.winfo_rootx(), mine.winfo_width()),
-                                         (other.winfo_rootx(), other.winfo_width()))
-                    self.assertFalse(any(w.winfo_ismapped() for w in a.stfmr_lockin_supply_widgets["kepco"]))
-                    choice = a.stfmr_lockin_magnet_choice_combo
-                    self.assertLessEqual(choice.winfo_rootx() + choice.winfo_width(), ls_entry.winfo_rootx())
-                    tab = a.stfmr_lockin_tab
-                    right = tab.winfo_rootx() + tab.winfo_width()
-                    over = [w for w in descendants(tab)
-                            if w.winfo_ismapped() and w.winfo_rootx() + w.winfo_width() > right + 1]
-                    self.assertEqual(over, [], "widgets past the right edge")
-                    button = a.stfmr_lockin_zero_output_button
-                    self.assertGreaterEqual(button.winfo_width(), button.winfo_reqwidth(), "the button is squeezed")
-                    self.assertLessEqual(button.winfo_x() + button.winfo_width(), button.master.winfo_width() - 2)
+            for shown, title in ((app.STFMR_LOCKIN_MAGNET_CHOICES[1], "Lake Shore 643 field output"),
+                                 (app.STFMR_LOCKIN_MAGNET_CHOICES[2], "Lake Shore 648 field output")):
+                self.choose_supply(shown)
+                ls_entry, ls_connect, ls_disconnect, _lamp, _status = a.stfmr_supply_widgets["lakeshore"]
+                gauss = a.stfmr_device_resource_widgets["gauss"]
+                for width in (self.LAB_DEFAULT, LAB_WIDE):
+                    with self.subTest(width=width, shown=shown):
+                        self.arranged(width, "STFMR", a.stfmr_lockin_resource_widgets)
+                        self.assertEqual((a.stfmr_magnet_choice, a.stfmr_lockin_magnet_choice), (shown, shown))
+                        self.assertEqual(str(a.stfmr_lockin_field_output_frame.cget("text")), title)
+                        self.assertEqual(str(a.stfmr_field_output_frame.cget("text")), title)
+                        self.assertEqual(a.stfmr_controllers["lakeshore"].short_label, shown)
+                        for mine, other in ((ls_entry, gauss), (ls_connect, a.stfmr_device_connect_buttons["gauss"]),
+                                            (ls_disconnect, a.stfmr_device_disconnect_buttons["gauss"])):
+                            self.assertTrue(mine.winfo_ismapped())
+                            self.assertEqual((mine.winfo_x(), mine.winfo_width()), (other.winfo_x(), other.winfo_width()))
+                        self.assertFalse(any(w.winfo_ismapped() for w in a.stfmr_supply_widgets["kepco"]))
+                        tab = a.stfmr_lockin_tab
+                        right = tab.winfo_rootx() + tab.winfo_width()
+                        over = [w for w in descendants(tab)
+                                if w.winfo_ismapped() and w.winfo_rootx() + w.winfo_width() > right + 1]
+                        self.assertEqual(over, [], "widgets past the right edge")
+                        button = a.stfmr_lockin_zero_output_button
+                        self.assertGreaterEqual(button.winfo_width(), button.winfo_reqwidth(), "the button is squeezed")
+                        self.assertLessEqual(button.winfo_x() + button.winfo_width(), button.master.winfo_width() - 2)
         finally:
             self.choose_supply(app.STFMR_LOCKIN_MAGNET_CHOICES[0])
             self.arranged(LAB_WIDE, "STFMR", a.stfmr_lockin_resource_widgets)
-        self.assertEqual(a.stfmr_lockin_magnet_choice, app.MAGNET_SUPPLY_KEPCO)
+        self.assertEqual((a.stfmr_lockin_magnet_choice, a.stfmr_magnet_choice), (app.MAGNET_SUPPLY_KEPCO, app.MAGNET_SUPPLY_KEPCO))
 
     def test_the_stage_controls_share_the_read_ls475_line(self):
         """User, 2026-10-17: Set motor 0° and Move stage on the STFMR page.
@@ -453,22 +447,12 @@ class FieldOutputTests(unittest.TestCase):
         self.assertEqual(self.root.winfo_width(), width, "the window did not take this width")
         return getattr(widgets["kepco"].master.master.master, "_pair_side_by_side", None)
 
-    def test_top_row_stacks_when_the_window_is_narrow(self):
-        """Stacked in the 1101 px window the program opens, side by side at 2000 px."""
+    def test_the_stfmr_page_is_narrow_at_1101_px_and_wide_at_2000_px(self):
         try:
-            for tab_name, widgets in (("STFMR", self.a.stfmr_lockin_resource_widgets),
-                                      ("FMR", self.a.stfmr_device_resource_widgets)):
-                with self.subTest(page=tab_name):
-                    self.assertFalse(self.arranged(self.LAB_DEFAULT, tab_name, widgets), "narrow: stacked")
-                    connections = widgets["kepco"].master.master
-                    self.assertEqual(int(connections.grid_info()["row"]), 0, "stacked: connections first")
-                    side = self.arranged(LAB_WIDE, tab_name, widgets)
-                    if tab_name == "STFMR":
-                        # The wide layout (2026-11-20): the panel is beside
-                        # the sweep table, so the top row's pair is not used.
-                        self.assertTrue(self.a.stfmr_lockin_wide_layout, "wide layout")
-                    else:
-                        self.assertTrue(side, "wide: side by side")
+            self.arranged(self.LAB_DEFAULT, "STFMR", self.a.stfmr_lockin_resource_widgets)
+            self.assertFalse(self.a.stfmr_lockin_wide_layout, "narrow layout in the window the program opens")
+            self.arranged(LAB_WIDE, "STFMR", self.a.stfmr_lockin_resource_widgets)
+            self.assertTrue(self.a.stfmr_lockin_wide_layout, "wide layout")
         finally:
             self.arranged(LAB_WIDE, "STFMR", self.a.stfmr_lockin_resource_widgets)
 
@@ -1077,28 +1061,9 @@ class FieldOutputTests(unittest.TestCase):
         text = [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"]
         self.assertEqual(text, ["Field at 0 A: +255.0 to +270.0 G"])
 
-    def test_tab_visits_connections_before_the_output_panel(self):
-        connections = self.a.stfmr_device_resource_widgets["kepco"].master.master
-        top = connections.master
-        order = top.winfo_children()
-        panel = next(w for w in order if w is not connections)
-        self.assertLess(order.index(connections), order.index(panel))
-        # ST-FMR's panel is the page's child since the wide layout
-        # (2026-11-20): it follows the connections' row in the stacking
-        # order Tab follows, and in the narrow layout precedes the sweep box.
-        panel = self.a.stfmr_lockin_field_output_frame
-        top = self.a.stfmr_lockin_resource_widgets["kepco"].master.master.master
-        sweep = self.a.stfmr_lockin_meter_combo.master.master.master
-        try:
-            for width in (self.LAB_DEFAULT, LAB_WIDE):
-                with self.subTest(width=width):
-                    self.arranged(width, "STFMR", self.a.stfmr_lockin_resource_widgets)
-                    order = list(self.root.tk.splitlist(self.root.tk.call("winfo", "children", str(panel.master))))
-                    self.assertLess(order.index(str(top)), order.index(str(panel)))
-                    if not self.a.stfmr_lockin_wide_layout:
-                        self.assertLess(order.index(str(panel)), order.index(str(sweep)))
-        finally:
-            self.arranged(LAB_WIDE, "STFMR", self.a.stfmr_lockin_resource_widgets)
+    def test_tab_visits_connections_before_the_pages(self):
+        order = self.root.winfo_children()
+        self.assertLess(order.index(self.a.fmr_connection_frame), order.index(self.a.notebook))
 
     def test_zero_field_label_never_lands_on_other_text_in_a_narrow_plot(self):
         """Narrow plot, three disagreeing frequencies: no free spot on the canvas."""
@@ -1141,7 +1106,7 @@ class FieldOutputTests(unittest.TestCase):
                     if entry.winfo_class() == "TCombobox":
                         # The Zurich chooser: as wide on screen as an address field.
                         self.root.update()
-                        self.assertEqual(entry.winfo_width(), widgets["kepco"].winfo_width())
+                        self.assertEqual(entry.winfo_width(), widgets["smb"].winfo_width())
                     else:
                         self.assertEqual(int(entry.cget("width")), 18)
                     self.assertNotIn("e", entry.grid_info()["sticky"], "field must not stretch")

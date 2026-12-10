@@ -70,6 +70,10 @@ EXTRA_IMPORTS = (
 # the run's own name, <stem>_copy.csv, in the run folder; the program log is named after this program.  The names of
 # the files a scan makes, of the CSV's columns and of the log's fields are as they were: the analysis scripts read them.
 SOURCE_REPLACE = (
+    ("        if not self.stfmr_controllers['gauss'].connected or self.stfmr_poll_inflight or self.stfmr_fmr_running or self.stfmr_frequency_running:\n",
+     "        if not self.stfmr_controllers['gauss'].connected or self.stfmr_poll_inflight or self.stfmr_fmr_running or self.stfmr_frequency_running or self._fmr_page_busy('stfmr'):\n"),
+    ("        if self.stfmr_lockin_running or self.stfmr_lockin_gauss_busy or (not self._stfmr_lockin_connected('gauss')):\n",
+     "        if self.stfmr_lockin_running or self.stfmr_lockin_gauss_busy or (not self._stfmr_lockin_connected('gauss')) or self._fmr_page_busy('fmr'):\n"),
     # The LS648's program cap is 40 A in Transport_FMR, as the LS643's (user, 2026-12-09: "For the FMR program, the max
     # magnet current is 40A also.").  The 648's own LIMIT? current still applies below it.
     ('"648": {"label": "Lake Shore 648", "short": "LS648", "model": "MODEL648", "max_current_a": 100.0,',
@@ -463,6 +467,54 @@ SOURCE_REPLACE = (
     # -1 to 1 in 0.05).  The page opens on the LS648; with the 4886 chosen the scan refuses more than its 10 A, as before.
     ('        self.stfmr_fmr_start_current_var = tk.StringVar(value="-1")\n        self.stfmr_fmr_stop_current_var = tk.StringVar(value="1")\n        self.stfmr_fmr_step_current_var = tk.StringVar(value="0.05")\n',
      '        self.stfmr_fmr_start_current_var = tk.StringVar(value="-15")\n        self.stfmr_fmr_stop_current_var = tk.StringVar(value="15")\n        self.stfmr_fmr_step_current_var = tk.StringVar(value="0.1")\n'),
+    # ---- One connections panel above the tabs (user, 2026-12-10: "make the connections panel common like RT &
+    # PPMS-magnon pls"; by dialog: each instrument once, and the two LS475 rows were the same gaussmeter) ----
+    # The magnet supply (KEPCO 4886 / LS643 / LS648) and the LS475 are connected once and used by FMR, FMR frequency
+    # and STFMR: the STFMR page's controllers and address boxes for them are the FMR page's.  Its own rows for them
+    # are still built, in a frame that is never shown, so its code finds the widgets it sets.  The pair starts on the
+    # LS648, as the FMR page did (the STFMR page started on the LS643).  While one page uses the magnet (a scan, a
+    # ramp, a field held, the stage turning) the other's magnet buttons, scan starts and idle readings wait, and either
+    # page's Zero / OFF acts on the page that is using it.
+    ('            "kepco": STFMRKepco4886Controller(self.thread_log),\n            "gauss": STFMRGauss475Controller(self.thread_log),\n            "smb": STFMRSMB100AController(self.thread_log),\n            "830": STFMRSR830Controller(self.thread_log),\n            "lakeshore": LakeShoreMagnetSupplyController(self.thread_log, "643", owner_scope="STFMR"),\n',
+     '            **{key: self.stfmr_controllers[key] for key in FMR_SHARED_INSTRUMENTS},\n            "smb": STFMRSMB100AController(self.thread_log),\n            "830": STFMRSR830Controller(self.thread_log),\n'),
+    ('        self.stfmr_lockin_magnet_choice = "LS643"\n        self.stfmr_lockin_magnet_choice_var = tk.StringVar(value=STFMR_LOCKIN_MAGNET_CHOICES[1])\n',
+     '        self.stfmr_lockin_magnet_choice = self.stfmr_magnet_choice\n        self.stfmr_lockin_magnet_choice_var = tk.StringVar(value=self.stfmr_magnet_choice_var.get())\n'),
+    ("        self.stfmr_lockin_lakeshore_resources = {model: info['resource'] for model, info in LAKESHORE_MAGNET_MODELS.items()}\n",
+     "        self.stfmr_lockin_lakeshore_resources = {model: info['resource'] for model, info in LAKESHORE_MAGNET_MODELS.items()}\n        self.stfmr_lockin_resource_vars.update({key: self.stfmr_resource_vars[key] for key in FMR_SHARED_INSTRUMENTS})\n"),
+    ('        instruments = ttk.LabelFrame(top, text=\'FMR instrument connections\', padding=self._ui_px(6, 4))\n        instruments.grid(row=0, column=0, sticky="nsew", padx=(0, 4))\n',
+     '        instruments = self.__dict__.get("fmr_connection_rows") or ttk.Frame(top)\n'),
+    ("                choice = ttk.Combobox(device, textvariable=self.stfmr_magnet_choice_var, values=STFMR_FMR_MAGNET_CHOICES, state='readonly', width=10)\n",
+     "                choice = ttk.Combobox(device, textvariable=self.stfmr_magnet_choice_var, values=STFMR_LOCKIN_MAGNET_CHOICES, state='readonly', width=10)\n"),
+    ('        self._arrange_pair_by_width(top, instruments, output)\n        instruments.lower(output)\n',
+     ''),
+    ('        instruments = ttk.LabelFrame(top, text="STFMR instrument connections", padding=6)\n        instruments.grid(row=0, column=0, sticky="nsew", padx=(0, 4))\n',
+     '        instruments = self.__dict__.get("fmr_connection_rows") or ttk.Frame(top)\n'),
+    ('            frame = ttk.Frame(instruments)\n            frame.grid(row=row, column=0, sticky="ew", pady=1)\n            frame.columnconfigure(1, weight=1)\n            frame.columnconfigure(6, weight=1000)\n            if key == "kepco":\n                choice = ttk.Combobox(frame, textvariable=self.stfmr_lockin_magnet_choice_var',
+     '            frame = ttk.Frame((self.__dict__.get("fmr_connection_unshown") or instruments) if key in FMR_SHARED_INSTRUMENTS else instruments)\n            frame.grid(row=row, column=0, sticky="ew", pady=1)\n            frame.columnconfigure(1, weight=1)\n            frame.columnconfigure(6, weight=1000)\n            if key == "kepco":\n                choice = ttk.Combobox(frame, textvariable=self.stfmr_lockin_magnet_choice_var'),
+    ('        arrange_top = self._arrange_pair_by_width(top, instruments, field_output, enabled=lambda: not wide_layout())\n',
+     '        arrange_top = None\n'),
+    ('            instruments.grid_configure(row=0, column=0, columnspan=1, padx=0, pady=0)\n            for index, frame in enumerate(row_frames):\n                frame.grid_configure(row=index % 3, column=index // 3, padx=(0, row_gap) if index < 3 else 0)\n',
+     ''),
+    ('            for index, frame in enumerate(row_frames):\n                frame.grid_configure(row=index, column=0, padx=0)\n',
+     ''),
+    ('    def zero_stfmr_kepco_output(self) -> None:\n        field_stop = self.__dict__.get("stfmr_field_stop_event")\n',
+     '    def zero_stfmr_kepco_output(self) -> None:\n        if self._fmr_page_busy("stfmr") and not self._fmr_page_busy("fmr"):\n            self.zero_stfmr_lockin_kepco_output()\n            return\n        field_stop = self.__dict__.get("stfmr_field_stop_event")\n'),
+    ('    def zero_stfmr_lockin_kepco_output(self, *, deferred: bool = False) -> None:\n        if self.closing:\n            return\n',
+     '    def zero_stfmr_lockin_kepco_output(self, *, deferred: bool = False) -> None:\n        if self.closing:\n            return\n        if self._fmr_page_busy("fmr"):\n            self.zero_stfmr_kepco_output()\n            return\n'),
+    ("        self.stfmr_lockin_start_button.configure(state='normal' if ready and (not self.stfmr_lockin_running) and (not self._stfmr_lockin_stage_job_pending()) else 'disabled')\n",
+     "        self.stfmr_lockin_start_button.configure(state='normal' if ready and (not self.stfmr_lockin_running) and (not self._stfmr_lockin_stage_job_pending()) and (not self._fmr_page_busy('fmr')) else 'disabled')\n"),
+    ("            self.stfmr_lockin_zero_output_button.configure(state='normal' if kepco_connected else 'disabled')\n            self._show_stfmr_lockin_kepco_state()\n    def _update_stfmr_lockin_apply_button",
+     "            self.stfmr_lockin_zero_output_button.configure(state='normal' if kepco_connected else 'disabled')\n            self._show_stfmr_lockin_kepco_state()\n        self._fmr_follow_other_page('stfmr')\n    def _update_stfmr_lockin_apply_button"),
+    ("        self.stfmr_fmr_stop_button.configure(state='normal' if stop_busy else 'disabled')\n",
+     "        self.stfmr_fmr_stop_button.configure(state='normal' if stop_busy else 'disabled')\n        self._fmr_follow_other_page('fmr')\n"),
+    ('        if self.stfmr_lockin_running:\n            self.stfmr_lockin_live_after_id = self.root.after(500, self._stfmr_lockin_live_timer)\n            return\n        previous = self.stfmr_lockin_live_future\n',
+     "        if self.stfmr_lockin_running or self._fmr_page_busy('fmr'):\n            self.stfmr_lockin_live_after_id = self.root.after(500, self._stfmr_lockin_live_timer)\n            return\n        previous = self.stfmr_lockin_live_future\n"),
+    ('            frame.configure(text="Lake Shore 648 field output" if lakeshore else "KEPCO 4886 BOP 20-10 field output")\n',
+     '            frame.configure(text=f"{self.stfmr_controllers[\'lakeshore\'].label} field output" if lakeshore else "KEPCO 4886 BOP 20-10 field output")\n'),
+    ('    def connect_stfmr_device(self, key: str) -> None:\n        resource = self.stfmr_resource_vars[key].get().strip()\n',
+     '    def connect_stfmr_device(self, key: str) -> None:\n        if key in FMR_SHARED_INSTRUMENTS and self._fmr_page_busy("stfmr"):\n            return\n        resource = self.stfmr_resource_vars[key].get().strip()\n'),
+    ('    def disconnect_stfmr_device(self, key: str) -> None:\n        if key == "lakeshore" and (self._stfmr_scans_busy() or self._stfmr_magnet_jobs_pending()):\n            return\n',
+     '    def disconnect_stfmr_device(self, key: str) -> None:\n        if key in FMR_SHARED_INSTRUMENTS and self._fmr_page_busy("stfmr"):\n            return\n        if key == "lakeshore" and (self._stfmr_scans_busy() or self._stfmr_magnet_jobs_pending()):\n            return\n'),
     # The fixed-field frequency sweep has a tab of its own, "FMR frequency" (user, 2026-12-10: "move fixed-field frequency
     # sweep to another individual module"): its box and its plot are built there, and the FMR tab's scan box and plot take
     # the whole width.  What the sweep reads from the FMR tab is shown in its own box too, as the same variables: the
@@ -738,6 +790,31 @@ def stfmr_current_at(polls, when: float) -> float:
 
 
 MAIN_WINDOW_TITLE = "Transport_FMR_NH"
+# The instruments the FMR, FMR frequency and STFMR tabs connect once and all use (user, 2026-12-10).
+FMR_SHARED_INSTRUMENTS = ("kepco", "gauss", "lakeshore")
+FMR_CONNECTION_MAX_COLUMNS = 3
+
+
+def fmr_connection_columns(available: int, widest: int, gap: int, rows: int) -> int:
+    """How many columns of connection rows fit in the panel (two before the window has a width)."""
+    if available <= 1 or widest <= 0:
+        return min(2, max(1, rows))
+    return max(1, min(FMR_CONNECTION_MAX_COLUMNS, rows, (available + gap) // (widest + gap)))
+
+
+class FmrClosedInstrument:
+    """Stands in, at closing, for a shared instrument the other page has already zeroed and disconnected."""
+    connected = False
+    output_owned = False
+    output_on = False
+    last_command = ""
+
+    def zero_output(self, *args, **kwargs):
+        return None
+
+    def disconnect(self, *args, **kwargs):
+        return None
+
 STFMR_FREQUENCY_TAB_TEXT = "FMR frequency"   # the fixed-field frequency sweep's own tab (user, 2026-12-10)
 # Its own icon (Other-files/assets): the main program's picture in another colour, with the name on it.
 APPLICATION_ICON_BASENAME = "Transport_FMR"
@@ -749,8 +826,15 @@ class CombinedControlApp:
         self.root.columnconfigure(0, weight=1)
         self._configure_ui_styles()
         notebook_pad = self._ui_px(3, 2)
+        self.root.rowconfigure(0, weight=0)
+        self.root.rowconfigure(1, weight=1)
+        self.fmr_connection_frame = ttk.LabelFrame(self.root, text="Instrument connections", padding=self._ui_px(6, 4))
+        self.fmr_connection_frame.grid(row=0, column=0, sticky="ew", padx=notebook_pad + self._ui_px(8, 5), pady=(notebook_pad, 0))
+        self.fmr_connection_rows = ttk.Frame(self.fmr_connection_frame)
+        self.fmr_connection_rows.grid(row=0, column=0, sticky="w")
+        self.fmr_connection_unshown = ttk.Frame(self.fmr_connection_frame)
         self.notebook = ttk.Notebook(self.root, padding=(notebook_pad, notebook_pad, notebook_pad, 0))
-        self.notebook.grid(row=0, column=0, sticky="nsew")
+        self.notebook.grid(row=1, column=0, sticky="nsew")
         self.stfmr_tab = ttk.Frame(self.notebook)
         self.stfmr_frequency_tab = ttk.Frame(self.notebook)
         self.stfmr_lockin_tab = ttk.Frame(self.notebook)
@@ -766,6 +850,9 @@ class CombinedControlApp:
         self.log_tab.columnconfigure(0, weight=1)
         self.build_stfmr_ui()
         self.build_stfmr_lockin_ui()
+        self.fmr_connection_frame.bind("<Configure>", self._fmr_flow_connections, add="+")
+        self._fmr_flow_connections()
+        self.notebook.bind("<<NotebookTabChanged>>", self._fmr_show_magnet_on_shown_page, add="+")
         self.led_log_frame = ttk.LabelFrame(self.log_tab, text="Program communication log", padding=5)
         self.led_log_frame.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
         self.led_log_frame.rowconfigure(0, weight=1)
@@ -791,14 +878,168 @@ class CombinedControlApp:
         return
 
     def safe_close_hardware(self) -> None:
-        for label, operation in (("FMR", self.safe_close_stfmr), ("STFMR", self.safe_close_stfmr_lockin)):
+        """Both pages closed, the shared magnet supply and LS475 by one of them: the page with a scan running (its
+        end zeroes them and writes that in its run log), else the FMR page.  The other page then gets stand-ins."""
+        pages = [("FMR", self.safe_close_stfmr, "stfmr_lockin_controllers"), ("STFMR", self.safe_close_stfmr_lockin, "stfmr_controllers")]
+        if self.__dict__.get("stfmr_lockin_running", False):
+            pages.reverse()
+        for index, (label, operation, others) in enumerate(pages):
+            closed = True
             try:
                 operation()
             except BaseException as error:
+                closed = False
                 try:
                     self.append_log(f"{label} safe close incomplete: {error}")
                 except BaseException:
                     pass
+            if index == 0 and closed:
+                controllers = self.__dict__.get(others)
+                if isinstance(controllers, dict):
+                    controllers.pop("lakeshore", None)
+                    controllers.update({key: FmrClosedInstrument() for key in ("kepco", "gauss") if key in controllers})
+
+    # ---- the connections panel above the tabs ----
+    def _fmr_flow_connections(self, _event=None) -> None:
+        """The rows in as many columns as the window has room for (three at most), filled top to bottom."""
+        rows = list(self.fmr_connection_rows.winfo_children())
+        if not rows:
+            return
+        gap = self._ui_px(16, 10)
+        try:
+            first = max(cell.winfo_reqwidth() for row in rows for cell in row.grid_slaves(row=0, column=0))
+            for row in rows:
+                row.columnconfigure(0, minsize=first)
+            widest = max(row.winfo_reqwidth() for row in rows)
+            available = self.fmr_connection_frame.winfo_width() - self._pair_inset(self.fmr_connection_frame)
+        except (tk.TclError, ValueError, AttributeError):
+            return
+        columns = fmr_connection_columns(available, widest, gap, len(rows))
+        if self.__dict__.get("fmr_connection_columns") == (columns, len(rows)):
+            return
+        self.fmr_connection_columns = (columns, len(rows))
+        per_column = -(-len(rows) // columns)
+        for index, row in enumerate(rows):
+            row.grid_configure(row=index % per_column, column=index // per_column, padx=(0 if index < per_column else gap, 0), pady=1, sticky="w")
+
+    def _fmr_page_busy(self, page: str) -> bool:
+        """Whether that page ("fmr" or "stfmr") is using the magnet supply or the LS475 now."""
+        state = self.__dict__
+        if page == "fmr":
+            return bool(state.get("stfmr_fmr_running") or state.get("stfmr_frequency_running") or state.get("stfmr_fmr_ending")
+                        or state.get("stfmr_magnet_job_pending", 0) > 0 or state.get("stfmr_field_running"))
+        return bool(state.get("stfmr_lockin_running") or state.get("stfmr_lockin_starting") or state.get("stfmr_lockin_motor_check_pending")
+                    or state.get("stfmr_lockin_motor_busy") or state.get("stfmr_lockin_stage_prompt_open") or state.get("stfmr_lockin_stage_stop_pending")
+                    or state.get("stfmr_lockin_magnet_job_pending", 0) > 0 or state.get("stfmr_lockin_field_setting"))
+
+    def _stfmr_magnet_jobs_pending(self) -> bool:
+        return self.__dict__.get("stfmr_magnet_job_pending", 0) > 0 or self._fmr_page_busy("stfmr")
+
+    def _stfmr_lockin_magnet_jobs_pending(self) -> bool:
+        return self.__dict__.get("stfmr_lockin_magnet_job_pending", 0) > 0 or self._fmr_page_busy("fmr")
+
+    def _fmr_follow_other_page(self, changed: str) -> None:
+        """After one page set its buttons: the other page sets its own, once its busy state is seen to have changed."""
+        state = self.__dict__
+        if state.get("fmr_following") or not hasattr(self, "stfmr_lockin_start_button") or not hasattr(self, "stfmr_fmr_stop_button"):
+            return
+        busy = self._fmr_page_busy(changed)
+        if state.get(f"fmr_seen_busy_{changed}") == busy:
+            return
+        state[f"fmr_seen_busy_{changed}"] = busy
+        self.fmr_following = True
+        try:
+            if changed == "fmr":
+                self._update_stfmr_lockin_ui()
+            else:
+                self._set_stfmr_scan_busy(self._stfmr_scans_busy())
+                if not self._stfmr_lakeshore_chosen():
+                    self.read_stfmr_kepco_once()
+        finally:
+            self.fmr_following = False
+
+    def _fmr_show_magnet_on_shown_page(self, _event=None) -> None:
+        """A tab that comes to the front shows the shared supply as it is now (nothing is read from an instrument)."""
+        if self.closing or not hasattr(self, "stfmr_lockin_start_button"):
+            return
+        try:
+            self._show_stfmr_lockin_kepco_state()
+            if self._stfmr_lakeshore_chosen():
+                self._show_stfmr_lakeshore_state()
+            else:
+                self.read_stfmr_kepco_once()
+            self._update_stfmr_lockin_ui()
+            self._set_stfmr_scan_busy(self._stfmr_scans_busy())
+        except tk.TclError:
+            pass
+
+    def _set_stfmr_device_ui(self, key: str, connected: bool) -> None:
+        self._set_connection_indicator(f"stfmr_{key}", connected)
+        entry, connect_button, disconnect_button = self._stfmr_row(key)
+        connect_button.configure(state='disabled' if connected else 'normal')
+        disconnect_button.configure(state='normal' if connected else 'disabled')
+        entry.configure(state='disabled' if connected else 'normal')
+        if key == self._stfmr_magnet_key():
+            self.stfmr_apply_output_button.configure(state='normal' if connected else 'disabled')
+            self.stfmr_read_output_button.configure(state='normal' if connected else 'disabled')
+            self.stfmr_zero_output_button.configure(state='normal' if connected else 'disabled')
+        elif key == "gauss":
+            self.stfmr_read_gauss_button.configure(state='normal' if connected else 'disabled')
+        if hasattr(self, "stfmr_fmr_start_button"):
+            fmr_ready = all((self.stfmr_controllers[name].connected for name in (self._stfmr_magnet_key(), 'gauss', 'vna')))
+            self.stfmr_fmr_start_button.configure(state='normal' if fmr_ready and (not self.stfmr_fmr_running) and (not self.stfmr_frequency_running) else 'disabled')
+            self.stfmr_frequency_start_button.configure(state='normal' if fmr_ready and (not self.stfmr_fmr_running) and (not self.stfmr_frequency_running) else 'disabled')
+        # The STFMR page uses the same connection: it is told, and sets its own buttons.
+        if key in FMR_SHARED_INSTRUMENTS and hasattr(self, "stfmr_lockin_start_button") and key in self.stfmr_lockin_connection_vars:
+            self._set_stfmr_lockin_device_ui(key, connected)
+
+    def _stfmr_magnet_choice_changed(self, _event=None) -> None:
+        """The one magnet supply box, for all tabs: KEPCO 4886, LS643 or LS648 (the STFMR page's rules)."""
+        variable = self.stfmr_magnet_choice_var
+        shown = variable.get()
+        choice = shown if shown in STFMR_LOCKIN_MAGNET_CHOICES[1:] else MAGNET_SUPPLY_KEPCO
+        previous = self.__dict__.get("stfmr_magnet_choice", MAGNET_SUPPLY_KEPCO)
+        if choice == previous:
+            return
+        lakeshore = self.stfmr_controllers["lakeshore"]
+        model = LAKESHORE_MAGNET_MODELS["648" if choice == "LS648" else "643"]
+        swap = choice != MAGNET_SUPPLY_KEPCO and lakeshore.short_label != model["short"]
+        problem = None
+        if self.closing or self.stfmr_closed or self.stfmr_lockin_closed or self._fmr_page_busy("fmr") or self._fmr_page_busy("stfmr"):
+            problem = "The magnet supply is in use: it can be changed once FMR and STFMR are idle"
+        elif self._stfmr_supply().output_on:
+            problem = f'The {self._stfmr_supply_label()} output is on (or not confirmed at zero): zero it first (Zero / OFF), then change the magnet supply'
+        elif swap and lakeshore.output_on:
+            problem = f"The {lakeshore.short_label} was left with its output not confirmed at zero: choose {lakeshore.short_label}, connect and zero it (Zero / OFF), then choose {model['short']}"
+        elif swap and (lakeshore.connected or self.stfmr_device_connection_vars['lakeshore'].get() in ('Connecting…', 'Disconnecting…')):
+            problem = f"The {lakeshore.short_label} is still connected: choose {lakeshore.short_label}, Disconnect it, then choose {model['short']}"
+        if problem is not None:
+            variable.set(STFMR_LOCKIN_MAGNET_CHOICES[0] if previous == MAGNET_SUPPLY_KEPCO else previous)
+            self.stfmr_lockin_magnet_choice_var.set(variable.get())
+            messagebox.showerror("Magnet supply", problem, parent=self.root)
+            return
+        if swap:
+            self._stfmr_lockin_swap_lakeshore("648" if choice == "LS648" else "643")
+        self.stfmr_magnet_choice = self.stfmr_lockin_magnet_choice = choice
+        self.stfmr_lockin_magnet_choice_var.set(shown)
+        self.thread_log(f"Magnet supply: {choice}")
+        self._stfmr_show_magnet_choice()
+        self._stfmr_lockin_show_magnet_choice()
+        self._update_stfmr_lockin_ui()
+
+    def _stfmr_lockin_magnet_choice_changed(self, _event=None) -> None:
+        self.stfmr_magnet_choice_var.set(self.stfmr_lockin_magnet_choice_var.get())
+        self._stfmr_magnet_choice_changed()
+
+    def _stfmr_lockin_swap_lakeshore(self, model: str) -> None:
+        old = self.stfmr_controllers["lakeshore"]
+        addresses = self.__dict__.setdefault('stfmr_lockin_lakeshore_resources', {key: info['resource'] for key, info in LAKESHORE_MAGNET_MODELS.items()})
+        variable = self.stfmr_resource_vars["lakeshore"]
+        addresses[old.model] = variable.get().strip()
+        self.stfmr_controllers["lakeshore"] = self.stfmr_lockin_controllers["lakeshore"] = LakeShoreMagnetSupplyController(self.thread_log, model, owner_scope="FMR")
+        variable.set(addresses.get(model) or LAKESHORE_MAGNET_MODELS[model]["resource"])
+        if self._stfmr_row("lakeshore")[1] is not None:
+            self._set_stfmr_device_ui("lakeshore", False)
 
     def request_close(self) -> None:
         if self.closing:

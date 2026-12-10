@@ -6331,6 +6331,8 @@ class CombinedControlApp:
         self.stfmr_fmr_frequency_stop_var = tk.StringVar(value="5")
         self.stfmr_fmr_frequency_step_var = tk.StringVar(value="1")
         self.stfmr_fmr_power_var = tk.StringVar(value=f'{STFMR_PNA_DEFAULT_POWER_DBM:g}')
+        self.stfmr_fmr_power_stop_var = tk.StringVar(value=f'{STFMR_PNA_DEFAULT_POWER_DBM:g}')
+        self.stfmr_fmr_power_step_var = tk.StringVar(value=f'{STFMR_FMR_DEFAULT_POWER_STEP_DB:g}')
         self.stfmr_fmr_start_current_var = tk.StringVar(value="-1")
         self.stfmr_fmr_stop_current_var = tk.StringVar(value="1")
         self.stfmr_fmr_step_current_var = tk.StringVar(value="0.05")
@@ -6795,7 +6797,6 @@ class CombinedControlApp:
             ("f start GHz:", self.stfmr_fmr_frequency_var),
             ("f stop GHz:", self.stfmr_fmr_frequency_stop_var),
             ("f step GHz:", self.stfmr_fmr_frequency_step_var),
-            ("PNA power dBm:", self.stfmr_fmr_power_var),
             ("Acquire s:", self.stfmr_fmr_acquire_var),
         )
         current_fields = (
@@ -6805,7 +6806,8 @@ class CombinedControlApp:
             ("Comp. V:", self.stfmr_fmr_voltage_limit_var),
             ("Settle s:", self.stfmr_fmr_settle_var),
         )
-        for row, fields in enumerate((frequency_fields, current_fields)):
+        power_fields = (("P start dBm:", self.stfmr_fmr_power_var), ("P stop dBm:", self.stfmr_fmr_power_stop_var), ("P step dB:", self.stfmr_fmr_power_step_var))
+        for row, fields in enumerate((frequency_fields, power_fields, current_fields)):
             for index, (label, variable) in enumerate(fields):
                 column = 2 * index
                 ttk.Label(parameter_grid, text=label, width=max(12, len(label) + 1), anchor='e').grid(row=row, column=column, sticky='e', pady=1)
@@ -11147,21 +11149,22 @@ class CombinedControlApp:
             return
         try:
             selected, frequencies, power_dbm, currents, limit, settle, acquire = self._stfmr_fmr_inputs()
+            powers = self._stfmr_fmr_powers(power_dbm)
         except BaseException as error:
             messagebox.showerror("STFMR FMR", str(error), parent=self.root)
             return
-        total_points = len(frequencies) * len(currents)
+        total_points = len(powers) * len(frequencies) * len(currents)
         settle_poll = max(0.1, min(0.3, settle / 2.0))
         estimated = total_points * (max(settle, 0.4) + (STFMR_FIELD_SETTLE_REQUIRED_SAMPLES - 1) * settle_poll + 0.15 + acquire)
         supply = self._stfmr_supply()
-        ramp_s = len(frequencies) * lakeshore_scan_ramp_seconds([0.0, *currents, 0.0], supply.rate_a_s) if supply.lakeshore else 0.0
+        ramp_s = len(powers) * len(frequencies) * lakeshore_scan_ramp_seconds([0.0, *currents, 0.0], supply.rate_a_s) if supply.lakeshore else 0.0
         estimated += ramp_s
         name = self._stfmr_supply_label()
         mixed_source_ports = bool(set(selected) & {'S11', 'S21'} and set(selected) & {'S12', 'S22'})
         source_note = '\nMixed source-port parameters: the PNA switches the source port sequentially at each field point.' if mixed_source_ports else ''
         if not self._ask_scan_start("Start STFMR FMR scan", f"PNA: {frequencies[0] / 1e9:g} → "
                 f"{frequencies[-1] / 1e9:g} GHz, {len(frequencies)} frequencies\n"
-                f"PNA stimulus power: {power_dbm:g} dBm\n"
+                f"{fmr_power_text(powers)}\n"
                 f"Current: {currents[0]:g} → {currents[-1]:g} A, {len(currents)} points\n"
                 f"S-parameters: {', '.join(selected)}\n"
                 f"Settle s {settle:g}, then "
@@ -11174,7 +11177,7 @@ class CombinedControlApp:
                 + " and the PNA RF switched off. The run folder and file name are asked next.", f'at least {self._format_scan_duration(estimated)}', parent=self.root):
             return
         settings = self._stfmr_fmr_settings(
-            "fmr", selected, frequencies, power_dbm, limit,
+            "fmr", selected, frequencies, power_dbm, limit, **self._stfmr_fmr_power_settings(powers),
             currents_a=list(currents), current_start_a=currents[0], current_stop_a=currents[-1],
             current_step_a=self.stfmr_fmr_step_current_var.get(), wait_s=settle, acquire_s=acquire,
             total_points=total_points, estimated_s=estimated,
@@ -11186,7 +11189,7 @@ class CombinedControlApp:
         self.stfmr_fmr_selected = selected
         self.stfmr_fmr_power_dbm = power_dbm
         self.stfmr_fmr_actual_power_by_port.clear()
-        self.stfmr_fmr_frequencies = frequencies
+        self.stfmr_fmr_frequencies, self.stfmr_fmr_powers = fmr_power_passes(powers, frequencies)
         self.stfmr_fmr_currents = currents
         self.stfmr_fmr_voltage_limit_v = limit
         self.stfmr_fmr_settle_s = settle
@@ -11223,6 +11226,7 @@ class CombinedControlApp:
             self._finish_stfmr_fmr_scan()
             return
         frequency_hz = self.stfmr_fmr_frequencies[self.stfmr_fmr_frequency_index]
+        self.stfmr_fmr_power_dbm = self._stfmr_fmr_pass_power()
         self.stfmr_fmr_future = self.stfmr_executor.submit(self.stfmr_controllers['vna'].configure_cw, frequency_hz, self.stfmr_fmr_selected, self.stfmr_fmr_power_dbm)
         def configured() -> None:
             future = self.stfmr_fmr_future
@@ -11235,7 +11239,7 @@ class CombinedControlApp:
                     actual_powers = future.result()
                     self.stfmr_fmr_actual_power_by_port = dict(actual_powers)
                 self._stfmr_fmr_scan_log(
-                    "fmr", "pna_configured", frequency_hz=frequency_hz,
+                    "fmr", "pna_configured", frequency_hz=frequency_hz, power_dbm=self.stfmr_fmr_power_dbm,
                     frequency_index=self.stfmr_fmr_frequency_index + 1,
                     actual_power_dbm={str(port): actual for port, actual in
                                       self.stfmr_fmr_actual_power_by_port.items()},
@@ -11776,7 +11780,8 @@ class CombinedControlApp:
         rows = self.stfmr_fmr_rows
         selected = self.stfmr_fmr_selected or tuple((name for name in STFMR_S_PARAMETERS if self.stfmr_fmr_sparam_vars[name].get()))
         frequencies = sorted({float(row['pna_frequency_hz']) for row in rows})
-        series_count = max(1, len(frequencies) * max(1, len(selected)))
+        powers = list(dict.fromkeys(row.get('pna_power_dbm') for row in rows)) or [None]
+        series_count = max(1, len(powers) * len(frequencies) * max(1, len(selected)))
         legend_rows = int(math.ceil(series_count / 4.0))
         left, right = 78, width - 24
         top = min(max(28, 18 + 14 * legend_rows), max(28, height // 3))
@@ -11803,8 +11808,8 @@ class CombinedControlApp:
             canvas.create_line(left, py, right, py, fill=THEME_COLORS["plot_grid"])
             canvas.create_text(left - 8, py, text=format_nice_tick(tick, y_step), anchor='e')
         palette = ('#0072b2', '#d55e00', '#009e73', '#cc79a7', '#e69f00', '#56b4e9', '#7b3294', '#1b9e77', '#d73027', '#4575b4', '#66a61e', '#e7298a')
-        series = [(frequency_hz, name) for frequency_hz in frequencies for name in selected]
-        for legend_index, (frequency_hz, name) in enumerate(series):
+        series = [(power_dbm, frequency_hz, name) for power_dbm in powers for frequency_hz in frequencies for name in selected]
+        for legend_index, (power_dbm, frequency_hz, name) in enumerate(series):
             color = palette[legend_index % len(palette)]
             points = [
                 (
@@ -11819,6 +11824,7 @@ class CombinedControlApp:
                     abs_tol=0.5,
                 )
                 and math.isfinite(float(row[name]))
+                and row.get('pna_power_dbm') == power_dbm
             ]
             flat = [coordinate for point in points for coordinate in point]
             if len(points) >= 2:
@@ -11831,7 +11837,7 @@ class CombinedControlApp:
             legend_x = left + legend_column * max(115, (right - left) / legend_columns)
             legend_y = 13 + legend_row * 14
             canvas.create_line(legend_x, legend_y, legend_x + 15, legend_y, fill=color, width=2)
-            canvas.create_text(legend_x + 19, legend_y, text=f'{name} {frequency_hz / 1000000000.0:g} GHz', anchor='w', font=('TkDefaultFont', 8))
+            canvas.create_text(legend_x + 19, legend_y, text=f'{name} {frequency_hz / 1000000000.0:g} GHz' + (f' {power_dbm:g} dBm' if len(powers) > 1 and power_dbm is not None else ''), anchor='w', font=('TkDefaultFont', 8))
         canvas.create_rectangle(left, top, right, bottom, outline="#303840")
         canvas.create_text((left + right) / 2, height - 18, text='Measured magnetic field (G)')
         canvas.create_text(18, (top + bottom) / 2, text='S parameter magnitude (dB)', angle=90)
@@ -13114,6 +13120,23 @@ class CombinedControlApp:
             self._start_stfmr_fmr_continuous_scan(rate)
         else:
             self._start_stfmr_fmr_stepped_scan()
+    def _stfmr_fmr_powers(self, start_dbm: float) -> tuple[float, ...]:
+        """The scan's PNA powers: from P start (as _stfmr_fmr_inputs read it) to P stop in P step; P start alone on a page without those two boxes."""
+        state = self.__dict__
+        stop, step = state.get("stfmr_fmr_power_stop_var"), state.get("stfmr_fmr_power_step_var")
+        if stop is None or step is None:
+            return (float(start_dbm),)
+        return fmr_power_levels(start_dbm, stop.get(), step.get())
+    def _stfmr_fmr_power_settings(self, powers) -> dict:
+        """For the run's settings: the powers, beside pna_power_dbm (P start), and what was typed."""
+        state = self.__dict__
+        typed = {key: str(state[name].get()).strip() for key, name in (("pna_power_stop_dbm", "stfmr_fmr_power_stop_var"), ("pna_power_step_db", "stfmr_fmr_power_step_var"))
+                 if state.get(name) is not None}
+        return dict(pna_powers_dbm=[float(power) for power in powers], **typed)
+    def _stfmr_fmr_pass_power(self) -> float:
+        """The power of the field sweep about to start (the scan's one power when it has no list)."""
+        powers, index = self.__dict__.get("stfmr_fmr_powers") or (), self.stfmr_fmr_frequency_index
+        return float(powers[index]) if len(powers) == len(self.stfmr_fmr_frequencies) and index < len(powers) else self.stfmr_fmr_power_dbm
     def _stfmr_fmr_sweep_rate(self) -> float:
         variable = self.__dict__.get("stfmr_fmr_sweep_rate_var")
         if variable is None or not self._stfmr_lakeshore_chosen():
@@ -13132,9 +13155,10 @@ class CombinedControlApp:
     def _start_stfmr_fmr_continuous_scan(self, sweep_rate: float) -> None:
         try:
             selected, frequencies, power_dbm, currents, limit, _settle, _acquire = self._stfmr_fmr_inputs()
+            powers = self._stfmr_fmr_powers(power_dbm)
             start_a, end_a = currents[0], currents[-1]
             supply = self._stfmr_supply()
-            name, travel_rate, count = self._stfmr_supply_label(), supply.rate_a_s, len(frequencies)
+            name, travel_rate, count = self._stfmr_supply_label(), supply.rate_a_s, len(powers) * len(frequencies)   # count: the field sweeps
             sweep_s = abs(end_a - start_a) / sweep_rate
             planned = count * max(1, int(round(sweep_s / STFMR_FMR_CONTINUOUS_POINT_S)))
             if start_a == end_a:
@@ -13149,7 +13173,7 @@ class CombinedControlApp:
         estimated = count * (sweep_s + STFMR_FMR_CONTINUOUS_OVERHEAD_S) + travel_s
         if not self._ask_scan_start("Start STFMR FMR scan", f"PNA: {frequencies[0] / 1e9:g} → "
                 f"{frequencies[-1] / 1e9:g} GHz, {len(frequencies)} frequencies\n"
-                f"PNA stimulus power: {power_dbm:g} dBm\n"
+                f"{fmr_power_text(powers)}\n"
                 f"Current: {start_a:g} → {end_a:g} A in one continuous ramp at {sweep_rate:g} A/s for each frequency "
                 f"({sweep_s:.0f} s); the {name} goes to {start_a:g} A, and to 0 A at the end, at {travel_rate:g} A/s\n"
                 f"S-parameters: {', '.join(selected)}\n"
@@ -13160,7 +13184,7 @@ class CombinedControlApp:
                 "off. The run folder and file name are asked next.", f'at least {self._format_scan_duration(estimated)}', parent=self.root):
             return
         settings = self._stfmr_fmr_settings(
-            "fmr", selected, frequencies, power_dbm, limit, sweep="continuous", current_start_a=start_a, current_stop_a=end_a,
+            "fmr", selected, frequencies, power_dbm, limit, **self._stfmr_fmr_power_settings(powers), sweep="continuous", current_start_a=start_a, current_stop_a=end_a,
             sweep_rate_a_s=sweep_rate, travel_rate_a_s=travel_rate, read_wait_s=STFMR_FMR_CONTINUOUS_WAIT_S,
             gauss475_dc_resolution_in_sweep=GAUSS475_FAST_DC_RESOLUTION, gauss475_time_constant_s=GAUSS475_FAST_TIME_CONSTANT_S,
             level_db="20 log10 |S| of the Re, Im read (CALC1:DATA? SDATA)",
@@ -13172,7 +13196,7 @@ class CombinedControlApp:
         self.stfmr_fmr_selected = selected
         self.stfmr_fmr_power_dbm = power_dbm
         self.stfmr_fmr_actual_power_by_port.clear()
-        self.stfmr_fmr_frequencies = frequencies
+        self.stfmr_fmr_frequencies, self.stfmr_fmr_powers = fmr_power_passes(powers, frequencies)
         self.stfmr_fmr_currents = [start_a, end_a]
         self.stfmr_fmr_voltage_limit_v = limit
         self.stfmr_fmr_settle_s = self.stfmr_fmr_acquire_s = 0.0
@@ -13182,7 +13206,9 @@ class CombinedControlApp:
         self.stfmr_fmr_started = time.monotonic()
         self.stfmr_scan_supply_label, self.stfmr_scan_supply_name = name, supply.name
         supply.lakeshore_controller.clear_stop_request()
-        self.stfmr_fmr_continuous = dict(rate_a_s=sweep_rate, pending=queue.SimpleQueue(), error=None, after_id=None)
+        # estimated_s: the whole scan's time, for the status line's time left (user, 2026-12-10: "add the remain time here
+        # and update it in situ pls"); after each finished sweep it is worked out again from the time the sweeps really took.
+        self.stfmr_fmr_continuous = dict(rate_a_s=sweep_rate, pending=queue.SimpleQueue(), error=None, after_id=None, estimated_s=estimated)
         self.stfmr_fmr_planned_points = planned
         self.stfmr_fmr_running = True
         self.stfmr_fmr_stop_event.clear()
@@ -13207,6 +13233,7 @@ class CombinedControlApp:
             self._finish_stfmr_fmr_scan()
             return
         frequency_hz = self.stfmr_fmr_frequencies[self.stfmr_fmr_frequency_index]
+        self.stfmr_fmr_power_dbm = self._stfmr_fmr_pass_power()   # every reading of the last sweep is saved by now (_stfmr_fmr_continuous_done)
         self.stfmr_fmr_status_var.set(f"{frequency_hz / 1e9:g} GHz: configuring the PNA")
         self._stfmr_fmr_continuous_timer()
         try:
@@ -13341,7 +13368,9 @@ class CombinedControlApp:
             count = self.stfmr_fmr_index = len(self.stfmr_fmr_rows)
             self._set_stfmr_progress(self.stfmr_fmr_progress, count, max(count, self.stfmr_fmr_planned_points))
             self.stfmr_gauss_field_var.set(f"{row['field_raw']:+.8g} {row['field_raw_unit']}")
-            self.stfmr_fmr_status_var.set(f"{row['pna_frequency_hz'] / 1e9:g} GHz: {row['measured_field_g']:+.6g} G; {count} readings saved")
+            left = state.get("estimated_s")
+            self.stfmr_fmr_status_var.set(f"{row['pna_frequency_hz'] / 1e9:g} GHz: {row['measured_field_g']:+.6g} G; {count} readings saved"
+                                          + ("" if left is None else f"; {self._format_scan_duration(max(0.0, left - (time.monotonic() - self.stfmr_fmr_started)))} left"))
             began = time.monotonic()
             if redraw or began >= state.get("redraw_after", began):
                 self._redraw_stfmr_fmr_plot()
@@ -13364,7 +13393,7 @@ class CombinedControlApp:
             result = future.result()
             self.stfmr_fmr_actual_power_by_port = dict(result["powers"])
             self._stfmr_fmr_scan_log(
-                "fmr", "sweep_saved", frequency_hz=frequency_hz, frequency_index=self.stfmr_fmr_frequency_index + 1,
+                "fmr", "sweep_saved", frequency_hz=frequency_hz, power_dbm=self.stfmr_fmr_power_dbm, frequency_index=self.stfmr_fmr_frequency_index + 1,
                 points_saved=len(self.stfmr_fmr_rows), pna=result["pna"], ramp=result["ramp"],
                 actual_power_dbm={str(port): actual for port, actual in self.stfmr_fmr_actual_power_by_port.items()})
             self._show_stfmr_lakeshore_state()
@@ -13375,6 +13404,8 @@ class CombinedControlApp:
             self._finish_stfmr_fmr_scan(error=error)
             return
         self.stfmr_fmr_frequency_index += 1
+        if state.get("estimated_s") is not None:
+            state["estimated_s"] = (time.monotonic() - self.stfmr_fmr_started) * len(self.stfmr_fmr_frequencies) / self.stfmr_fmr_frequency_index
         self._stfmr_fmr_continuous_next()
     def _stfmr_lockin_sweep_rate(self) -> float:
         """Sweep A/s; 0 = the stepped scan (also with the 4886 chosen, and on a page that has no such box)."""
@@ -14596,6 +14627,50 @@ def main() -> None:
     finally:
         app.safe_close_hardware()
         app.executor.shutdown(wait=False, cancel_futures=True)
+STFMR_FMR_DEFAULT_POWER_STEP_DB = 3.0       # as the STFMR page's P step
+STFMR_FMR_MAX_POWERS = 1000                 # as the STFMR page
+STFMR_PNA_POWER_RESOLUTION_DIGITS = 2       # the list's values are rounded to 0.01 dB
+def fmr_power_levels(start_dbm, stop_dbm, step_db) -> tuple[float, ...]:
+    """The PNA powers of a scan, P start first and P stop last; one power when the two are equal (P step is then not read)."""
+    try:
+        start, stop = (float(str(value).strip()) for value in (start_dbm, stop_dbm))
+    except (TypeError, ValueError):
+        raise ValueError("P start dBm and P stop dBm must be numbers") from None
+    if not (math.isfinite(start) and math.isfinite(stop)):
+        raise ValueError("P start dBm and P stop dBm must be finite numbers")
+    if max(start, stop) > STFMR_PNA_MAX_POWER_DBM:
+        raise ValueError(f"PNA stimulus power must not exceed {STFMR_PNA_MAX_POWER_DBM:g} dBm (P start {start:g}, P stop {stop:g} dBm)")
+    if start == stop:
+        return (start,)
+    try:
+        step = abs(float(str(step_db).strip()))
+    except (TypeError, ValueError):
+        raise ValueError("P step dB must be a number (P start and P stop differ)") from None
+    if not math.isfinite(step) or step <= 0.0:
+        raise ValueError("P step dB must be greater than 0 dB (P start and P stop differ)")
+    intervals = abs(stop - start) / step
+    if intervals > STFMR_FMR_MAX_POWERS - 1 + 1e-9:
+        raise ValueError(f"P start {start:g} to P stop {stop:g} dBm in {step:g} dB steps gives more than {STFMR_FMR_MAX_POWERS} powers "
+                         "(each power is a whole f × A sweep); increase P step")
+    direction = 1.0 if stop > start else -1.0
+    levels: list[float] = []
+    for value in [start + direction * step * index for index in range(max(1, int(math.ceil(intervals - 1e-9))))] + [stop]:
+        value = round(value, STFMR_PNA_POWER_RESOLUTION_DIGITS) + 0.0
+        if not levels or value != levels[-1]:
+            levels.append(value)
+    return tuple(levels)
+def fmr_power_text(powers) -> str:
+    """The start window's power line: as it always was for one power."""
+    shown = [f"{float(value):g}" for value in powers]
+    if len(shown) == 1:
+        return f"PNA stimulus power: {shown[0]} dBm"
+    count = len(shown)
+    if count > 12:
+        shown = shown[:5] + ["…"] + shown[-2:]
+    return f"PNA stimulus power: {', '.join(shown)} dBm ({count} powers); the whole f × A sweep runs at each, in this order"
+def fmr_power_passes(powers, frequencies) -> tuple[list[float], list[float]]:
+    """One entry for each field sweep of the scan, all frequencies at the first power first: its frequency, and its power."""
+    return [frequency for _power in powers for frequency in frequencies], [float(power) for power in powers for _frequency in frequencies]
 LAKESHORE_TEMPERATURE_HIGH_BIT = 2      # ERST? operational errors: "temperature high"
 LAKESHORE_TEMPERATURE_FAULT_BIT = 4     # ERST? hardware errors: "temperature fault"
 LAKESHORE_TEMPERATURE_HIGH_C = 40       # the 643 and 648 manuals: "Cold plate temperature is over 40 °C"

@@ -76,6 +76,22 @@ beside the exe. Tests: `test_update_bat.py`.
 **Magnet current cap** (2026-12-09, user: "For the FMR program, the max magnet current is 40A also."):
 the LS648 is held to ±40 A by the program, as the LS643; the supply's own LIMIT? current still applies below it.
 
+**FMR page, power sweep** (2026-12-10, user: "add P start end step in FMR module like STFMR pls"): the scan
+box's one *PNA power dBm* is three boxes, **P start dBm**, **P stop dBm** and **P step dB**, a row of their own as
+on the STFMR page.
+- With P start = P stop (the page opens with -10 and -10) the scan is the one it was.
+- Otherwise the whole f × A sweep runs at each power, in the order typed; P stop is always the last power (the
+  step before it may be shorter). This holds for the stepped scan and for the continuous one (*Sweep A/s* above 0).
+- One run, one CSV: every row has its power in `pna_power_dbm`, as before, and no column is new. The log's settings
+  have the list in `pna_powers_dbm` (`pna_power_dbm` is P start). The plot draws one curve for each power and
+  frequency.
+- Nothing new is sent to an instrument: the power is what the PNA is given before every frequency's field sweep
+  anyway, at most 0 dBm, and the magnet goes to 0 A between two sweeps as between two frequencies.
+- The fixed-field frequency sweep has no power sweep: it uses P start.
+- The continuous sweep's status line shows the time left (2026-12-10, user: "add the remain time here and update it
+  in situ pls"), e.g. `4 GHz: -110 G; 4335 readings saved; 12 min 31 s left`; it is worked out again after each
+  finished sweep from the time the sweeps really took.
+
 **Magnet supply temperature** (2026-12-09, user: "add a temperature status show of LS643 & LS648 in RT & FMR
 program correspondingly", then "warning if it exceed 35 degree"): the Lake Shore supply's box has a line for the
 supply's temperature state, e.g. `Temp < 40 °C`. On the FMR page it is right of **Set field**; on the STFMR page

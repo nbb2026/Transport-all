@@ -390,6 +390,55 @@ SOURCE_REPLACE = (
      '            markers=not self.__dict__.get("stfmr_lockin_continuous") or max(map(len, series.values()), default=0) <= STFMR_FMR_PLOT_MARKER_POINTS,\n            marker_radius=1.5,\n            show_legend=True,\n            series_labels=labels,\n            series_colors=colors,\n        )\n        self._label_field_at_zero_current(canvas, series)\n'),
     ('            markers=True,\n            marker_radius=1.5,\n            auto_voltage_unit=auto_voltage_unit,\n',
      '            markers=not self.__dict__.get("stfmr_lockin_continuous") or max(map(len, series.values()), default=0) <= STFMR_FMR_PLOT_MARKER_POINTS,\n            marker_radius=1.5,\n            auto_voltage_unit=auto_voltage_unit,\n'),
+    # The FMR page's power sweep (user, 2026-12-10: "add P start end step in FMR module like STFMR pls"): what it
+    # is and why is above STFMR_FMR_DEFAULT_POWER_STEP_DB.  Its three boxes are a row of their own between the
+    # frequency row and the current row, as on the STFMR page; "PNA power dBm" was the first of them.
+    ("        self.stfmr_fmr_power_var = tk.StringVar(value=f'{STFMR_PNA_DEFAULT_POWER_DBM:g}')\n",
+     "        self.stfmr_fmr_power_var = tk.StringVar(value=f'{STFMR_PNA_DEFAULT_POWER_DBM:g}')\n"
+     "        self.stfmr_fmr_power_stop_var = tk.StringVar(value=f'{STFMR_PNA_DEFAULT_POWER_DBM:g}')\n"
+     "        self.stfmr_fmr_power_step_var = tk.StringVar(value=f'{STFMR_FMR_DEFAULT_POWER_STEP_DB:g}')\n"),
+    ('            ("PNA power dBm:", self.stfmr_fmr_power_var),\n', ''),
+    ('        for row, fields in enumerate((frequency_fields, current_fields)):\n',
+     '        power_fields = (("P start dBm:", self.stfmr_fmr_power_var), ("P stop dBm:", self.stfmr_fmr_power_stop_var), ("P step dB:", self.stfmr_fmr_power_step_var))\n'
+     '        for row, fields in enumerate((frequency_fields, power_fields, current_fields)):\n'),
+    # The stepped scan: every power is a whole f x A sweep.  The scan's list of frequencies holds one entry for each
+    # (power, frequency), and stfmr_fmr_powers the power of each; the rest of the scan goes through that list as before.
+    ('            selected, frequencies, power_dbm, currents, limit, settle, acquire = self._stfmr_fmr_inputs()\n'
+     '        except BaseException as error:\n'
+     '            messagebox.showerror("STFMR FMR", str(error), parent=self.root)\n'
+     '            return\n'
+     '        total_points = len(frequencies) * len(currents)\n',
+     '            selected, frequencies, power_dbm, currents, limit, settle, acquire = self._stfmr_fmr_inputs()\n'
+     '            powers = self._stfmr_fmr_powers(power_dbm)\n'
+     '        except BaseException as error:\n'
+     '            messagebox.showerror("STFMR FMR", str(error), parent=self.root)\n'
+     '            return\n'
+     '        total_points = len(powers) * len(frequencies) * len(currents)\n'),
+    ('        ramp_s = len(frequencies) * lakeshore_scan_ramp_seconds([0.0, *currents, 0.0], supply.rate_a_s) if supply.lakeshore else 0.0\n',
+     '        ramp_s = len(powers) * len(frequencies) * lakeshore_scan_ramp_seconds([0.0, *currents, 0.0], supply.rate_a_s) if supply.lakeshore else 0.0\n'),
+    ('                f"PNA stimulus power: {power_dbm:g} dBm\\n"\n'
+     '                f"Current: {currents[0]:g} → {currents[-1]:g} A, {len(currents)} points\\n"\n',
+     '                f"{fmr_power_text(powers)}\\n"\n'
+     '                f"Current: {currents[0]:g} → {currents[-1]:g} A, {len(currents)} points\\n"\n'),
+    ('            "fmr", selected, frequencies, power_dbm, limit,\n            currents_a=list(currents),',
+     '            "fmr", selected, frequencies, power_dbm, limit, **self._stfmr_fmr_power_settings(powers),\n            currents_a=list(currents),'),
+    ('        self.stfmr_fmr_frequencies = frequencies\n        self.stfmr_fmr_currents = currents\n',
+     '        self.stfmr_fmr_frequencies, self.stfmr_fmr_powers = fmr_power_passes(powers, frequencies)\n        self.stfmr_fmr_currents = currents\n'),
+    ("        frequency_hz = self.stfmr_fmr_frequencies[self.stfmr_fmr_frequency_index]\n        self.stfmr_fmr_future = self.stfmr_executor.submit(self.stfmr_controllers['vna'].configure_cw,",
+     "        frequency_hz = self.stfmr_fmr_frequencies[self.stfmr_fmr_frequency_index]\n        self.stfmr_fmr_power_dbm = self._stfmr_fmr_pass_power()\n        self.stfmr_fmr_future = self.stfmr_executor.submit(self.stfmr_controllers['vna'].configure_cw,"),
+    ('                    "fmr", "pna_configured", frequency_hz=frequency_hz,\n',
+     '                    "fmr", "pna_configured", frequency_hz=frequency_hz, power_dbm=self.stfmr_fmr_power_dbm,\n'),
+    # The plot: one curve for each (power, frequency, S-parameter); the power is in the legend when there is more than one.
+    ("        frequencies = sorted({float(row['pna_frequency_hz']) for row in rows})\n        series_count = max(1, len(frequencies) * max(1, len(selected)))\n",
+     "        frequencies = sorted({float(row['pna_frequency_hz']) for row in rows})\n"
+     "        powers = list(dict.fromkeys(row.get('pna_power_dbm') for row in rows)) or [None]\n"
+     "        series_count = max(1, len(powers) * len(frequencies) * max(1, len(selected)))\n"),
+    ("        series = [(frequency_hz, name) for frequency_hz in frequencies for name in selected]\n        for legend_index, (frequency_hz, name) in enumerate(series):\n",
+     "        series = [(power_dbm, frequency_hz, name) for power_dbm in powers for frequency_hz in frequencies for name in selected]\n        for legend_index, (power_dbm, frequency_hz, name) in enumerate(series):\n"),
+    ("                and math.isfinite(float(row[name]))\n            ]\n            flat = [coordinate for point in points for coordinate in point]\n",
+     "                and math.isfinite(float(row[name]))\n                and row.get('pna_power_dbm') == power_dbm\n            ]\n            flat = [coordinate for point in points for coordinate in point]\n"),
+    ("            canvas.create_text(legend_x + 19, legend_y, text=f'{name} {frequency_hz / 1000000000.0:g} GHz', anchor='w', font=('TkDefaultFont', 8))\n",
+     "            canvas.create_text(legend_x + 19, legend_y, text=f'{name} {frequency_hz / 1000000000.0:g} GHz' + (f' {power_dbm:g} dBm' if len(powers) > 1 and power_dbm is not None else ''), anchor='w', font=('TkDefaultFont', 8))\n"),
 )
 REPLACE = {
     "'NH.ProfChen.MagnetoElectroOpticalMicrowaveTransport'": "'NH.ProfChen.TransportFMR'",
@@ -425,6 +474,65 @@ STFMR_FMR_CONTINUOUS_DRAIN_BUDGET_S = 0.1   # ... and for how long at most, so t
 STFMR_FMR_CONTINUOUS_JOIN_S = 30.0          # waited for the reading thread after a ramp (the PNA's time-out is 20 s)
 STFMR_FMR_CONTINUOUS_MAX_POINTS = 100_000   # as the stepped scan's limit
 STFMR_FMR_PLOT_MARKER_POINTS = 300          # a series longer than this is drawn as its line alone
+# ---- The FMR page's power sweep ----
+# User, 2026-12-10: "add P start end step in FMR module like STFMR pls".  The scan box's one "PNA power dBm" is three
+# boxes, P start dBm, P stop dBm and P step dB, as on the STFMR page.  With P start = P stop (as the page opens: -10,
+# -10) the scan is the one it was.  Otherwise the whole f x A sweep is made at each power, in the order typed (P stop
+# is always the last power; the step before it may be shorter), in the stepped scan and in the continuous one, into the
+# same run files: every row has its power in pna_power_dbm, as before, and no column is new.
+# Nothing new is sent to an instrument: the power is the argument configure_cw gets before every frequency's field
+# sweep anyway (SOUR1:POW<port>, read back), and the magnet goes to 0 A between two sweeps as between two frequencies.
+# The fixed-field frequency sweep has no power sweep: it uses P start.
+STFMR_FMR_DEFAULT_POWER_STEP_DB = 3.0       # as the STFMR page's P step
+STFMR_FMR_MAX_POWERS = 1000                 # as the STFMR page
+STFMR_PNA_POWER_RESOLUTION_DIGITS = 2       # the list's values are rounded to 0.01 dB
+
+
+def fmr_power_levels(start_dbm, stop_dbm, step_db) -> tuple[float, ...]:
+    """The PNA powers of a scan, P start first and P stop last; one power when the two are equal (P step is then not read)."""
+    try:
+        start, stop = (float(str(value).strip()) for value in (start_dbm, stop_dbm))
+    except (TypeError, ValueError):
+        raise ValueError("P start dBm and P stop dBm must be numbers") from None
+    if not (math.isfinite(start) and math.isfinite(stop)):
+        raise ValueError("P start dBm and P stop dBm must be finite numbers")
+    if max(start, stop) > STFMR_PNA_MAX_POWER_DBM:
+        raise ValueError(f"PNA stimulus power must not exceed {STFMR_PNA_MAX_POWER_DBM:g} dBm (P start {start:g}, P stop {stop:g} dBm)")
+    if start == stop:
+        return (start,)
+    try:
+        step = abs(float(str(step_db).strip()))
+    except (TypeError, ValueError):
+        raise ValueError("P step dB must be a number (P start and P stop differ)") from None
+    if not math.isfinite(step) or step <= 0.0:
+        raise ValueError("P step dB must be greater than 0 dB (P start and P stop differ)")
+    intervals = abs(stop - start) / step
+    if intervals > STFMR_FMR_MAX_POWERS - 1 + 1e-9:
+        raise ValueError(f"P start {start:g} to P stop {stop:g} dBm in {step:g} dB steps gives more than {STFMR_FMR_MAX_POWERS} powers "
+                         "(each power is a whole f × A sweep); increase P step")
+    direction = 1.0 if stop > start else -1.0
+    levels: list[float] = []
+    for value in [start + direction * step * index for index in range(max(1, int(math.ceil(intervals - 1e-9))))] + [stop]:
+        value = round(value, STFMR_PNA_POWER_RESOLUTION_DIGITS) + 0.0
+        if not levels or value != levels[-1]:
+            levels.append(value)
+    return tuple(levels)
+
+
+def fmr_power_text(powers) -> str:
+    """The start window's power line: as it always was for one power."""
+    shown = [f"{float(value):g}" for value in powers]
+    if len(shown) == 1:
+        return f"PNA stimulus power: {shown[0]} dBm"
+    count = len(shown)
+    if count > 12:
+        shown = shown[:5] + ["…"] + shown[-2:]
+    return f"PNA stimulus power: {', '.join(shown)} dBm ({count} powers); the whole f × A sweep runs at each, in this order"
+
+
+def fmr_power_passes(powers, frequencies) -> tuple[list[float], list[float]]:
+    """One entry for each field sweep of the scan, all frequencies at the first power first: its frequency, and its power."""
+    return [frequency for _power in powers for frequency in frequencies], [float(power) for power in powers for _frequency in frequencies]
 STFMR_FMR_PLOT_REST_FACTOR = 4.0            # after a redraw the plot rests this many times as long as the redraw took
 
 
@@ -684,6 +792,26 @@ class CombinedControlApp:
         else:
             self._start_stfmr_fmr_stepped_scan()
 
+    def _stfmr_fmr_powers(self, start_dbm: float) -> tuple[float, ...]:
+        """The scan's PNA powers: from P start (as _stfmr_fmr_inputs read it) to P stop in P step; P start alone on a page without those two boxes."""
+        state = self.__dict__
+        stop, step = state.get("stfmr_fmr_power_stop_var"), state.get("stfmr_fmr_power_step_var")
+        if stop is None or step is None:
+            return (float(start_dbm),)
+        return fmr_power_levels(start_dbm, stop.get(), step.get())
+
+    def _stfmr_fmr_power_settings(self, powers) -> dict:
+        """For the run's settings: the powers, beside pna_power_dbm (P start), and what was typed."""
+        state = self.__dict__
+        typed = {key: str(state[name].get()).strip() for key, name in (("pna_power_stop_dbm", "stfmr_fmr_power_stop_var"), ("pna_power_step_db", "stfmr_fmr_power_step_var"))
+                 if state.get(name) is not None}
+        return dict(pna_powers_dbm=[float(power) for power in powers], **typed)
+
+    def _stfmr_fmr_pass_power(self) -> float:
+        """The power of the field sweep about to start (the scan's one power when it has no list)."""
+        powers, index = self.__dict__.get("stfmr_fmr_powers") or (), self.stfmr_fmr_frequency_index
+        return float(powers[index]) if len(powers) == len(self.stfmr_fmr_frequencies) and index < len(powers) else self.stfmr_fmr_power_dbm
+
     def _stfmr_fmr_sweep_rate(self) -> float:
         variable = self.__dict__.get("stfmr_fmr_sweep_rate_var")
         if variable is None or not self._stfmr_lakeshore_chosen():
@@ -703,9 +831,10 @@ class CombinedControlApp:
     def _start_stfmr_fmr_continuous_scan(self, sweep_rate: float) -> None:
         try:
             selected, frequencies, power_dbm, currents, limit, _settle, _acquire = self._stfmr_fmr_inputs()
+            powers = self._stfmr_fmr_powers(power_dbm)
             start_a, end_a = currents[0], currents[-1]
             supply = self._stfmr_supply()
-            name, travel_rate, count = self._stfmr_supply_label(), supply.rate_a_s, len(frequencies)
+            name, travel_rate, count = self._stfmr_supply_label(), supply.rate_a_s, len(powers) * len(frequencies)   # count: the field sweeps
             sweep_s = abs(end_a - start_a) / sweep_rate
             planned = count * max(1, int(round(sweep_s / STFMR_FMR_CONTINUOUS_POINT_S)))
             if start_a == end_a:
@@ -720,7 +849,7 @@ class CombinedControlApp:
         estimated = count * (sweep_s + STFMR_FMR_CONTINUOUS_OVERHEAD_S) + travel_s
         if not self._ask_scan_start("Start STFMR FMR scan", f"PNA: {frequencies[0] / 1e9:g} → "
                 f"{frequencies[-1] / 1e9:g} GHz, {len(frequencies)} frequencies\n"
-                f"PNA stimulus power: {power_dbm:g} dBm\n"
+                f"{fmr_power_text(powers)}\n"
                 f"Current: {start_a:g} → {end_a:g} A in one continuous ramp at {sweep_rate:g} A/s for each frequency "
                 f"({sweep_s:.0f} s); the {name} goes to {start_a:g} A, and to 0 A at the end, at {travel_rate:g} A/s\n"
                 f"S-parameters: {', '.join(selected)}\n"
@@ -731,7 +860,7 @@ class CombinedControlApp:
                 "off. The run folder and file name are asked next.", f'at least {self._format_scan_duration(estimated)}', parent=self.root):
             return
         settings = self._stfmr_fmr_settings(
-            "fmr", selected, frequencies, power_dbm, limit, sweep="continuous", current_start_a=start_a, current_stop_a=end_a,
+            "fmr", selected, frequencies, power_dbm, limit, **self._stfmr_fmr_power_settings(powers), sweep="continuous", current_start_a=start_a, current_stop_a=end_a,
             sweep_rate_a_s=sweep_rate, travel_rate_a_s=travel_rate, read_wait_s=STFMR_FMR_CONTINUOUS_WAIT_S,
             gauss475_dc_resolution_in_sweep=GAUSS475_FAST_DC_RESOLUTION, gauss475_time_constant_s=GAUSS475_FAST_TIME_CONSTANT_S,
             level_db="20 log10 |S| of the Re, Im read (CALC1:DATA? SDATA)",
@@ -743,7 +872,7 @@ class CombinedControlApp:
         self.stfmr_fmr_selected = selected
         self.stfmr_fmr_power_dbm = power_dbm
         self.stfmr_fmr_actual_power_by_port.clear()
-        self.stfmr_fmr_frequencies = frequencies
+        self.stfmr_fmr_frequencies, self.stfmr_fmr_powers = fmr_power_passes(powers, frequencies)
         self.stfmr_fmr_currents = [start_a, end_a]
         self.stfmr_fmr_voltage_limit_v = limit
         self.stfmr_fmr_settle_s = self.stfmr_fmr_acquire_s = 0.0
@@ -753,7 +882,9 @@ class CombinedControlApp:
         self.stfmr_fmr_started = time.monotonic()
         self.stfmr_scan_supply_label, self.stfmr_scan_supply_name = name, supply.name
         supply.lakeshore_controller.clear_stop_request()
-        self.stfmr_fmr_continuous = dict(rate_a_s=sweep_rate, pending=queue.SimpleQueue(), error=None, after_id=None)
+        # estimated_s: the whole scan's time, for the status line's time left (user, 2026-12-10: "add the remain time here
+        # and update it in situ pls"); after each finished sweep it is worked out again from the time the sweeps really took.
+        self.stfmr_fmr_continuous = dict(rate_a_s=sweep_rate, pending=queue.SimpleQueue(), error=None, after_id=None, estimated_s=estimated)
         self.stfmr_fmr_planned_points = planned
         self.stfmr_fmr_running = True
         self.stfmr_fmr_stop_event.clear()
@@ -779,6 +910,7 @@ class CombinedControlApp:
             self._finish_stfmr_fmr_scan()
             return
         frequency_hz = self.stfmr_fmr_frequencies[self.stfmr_fmr_frequency_index]
+        self.stfmr_fmr_power_dbm = self._stfmr_fmr_pass_power()   # every reading of the last sweep is saved by now (_stfmr_fmr_continuous_done)
         self.stfmr_fmr_status_var.set(f"{frequency_hz / 1e9:g} GHz: configuring the PNA")
         self._stfmr_fmr_continuous_timer()
         try:
@@ -917,7 +1049,9 @@ class CombinedControlApp:
             count = self.stfmr_fmr_index = len(self.stfmr_fmr_rows)
             self._set_stfmr_progress(self.stfmr_fmr_progress, count, max(count, self.stfmr_fmr_planned_points))
             self.stfmr_gauss_field_var.set(f"{row['field_raw']:+.8g} {row['field_raw_unit']}")
-            self.stfmr_fmr_status_var.set(f"{row['pna_frequency_hz'] / 1e9:g} GHz: {row['measured_field_g']:+.6g} G; {count} readings saved")
+            left = state.get("estimated_s")
+            self.stfmr_fmr_status_var.set(f"{row['pna_frequency_hz'] / 1e9:g} GHz: {row['measured_field_g']:+.6g} G; {count} readings saved"
+                                          + ("" if left is None else f"; {self._format_scan_duration(max(0.0, left - (time.monotonic() - self.stfmr_fmr_started)))} left"))
             began = time.monotonic()
             if redraw or began >= state.get("redraw_after", began):
                 self._redraw_stfmr_fmr_plot()
@@ -941,7 +1075,7 @@ class CombinedControlApp:
             result = future.result()
             self.stfmr_fmr_actual_power_by_port = dict(result["powers"])
             self._stfmr_fmr_scan_log(
-                "fmr", "sweep_saved", frequency_hz=frequency_hz, frequency_index=self.stfmr_fmr_frequency_index + 1,
+                "fmr", "sweep_saved", frequency_hz=frequency_hz, power_dbm=self.stfmr_fmr_power_dbm, frequency_index=self.stfmr_fmr_frequency_index + 1,
                 points_saved=len(self.stfmr_fmr_rows), pna=result["pna"], ramp=result["ramp"],
                 actual_power_dbm={str(port): actual for port, actual in self.stfmr_fmr_actual_power_by_port.items()})
             self._show_stfmr_lakeshore_state()
@@ -952,6 +1086,8 @@ class CombinedControlApp:
             self._finish_stfmr_fmr_scan(error=error)
             return
         self.stfmr_fmr_frequency_index += 1
+        if state.get("estimated_s") is not None:
+            state["estimated_s"] = (time.monotonic() - self.stfmr_fmr_started) * len(self.stfmr_fmr_frequencies) / self.stfmr_fmr_frequency_index
         self._stfmr_fmr_continuous_next()
 
     # ---- The STFMR page's continuous field sweep (what it is and why: above STFMR_LOCKIN_CONTINUOUS_SETTLE_TAUS) ----

@@ -82,6 +82,8 @@ on the STFMR page.
 - With P start = P stop the scan is the one it was.
 - The page opens with 2 to 12 GHz in 1 GHz steps and -10 to 0 dBm in 2 dB steps: 11 frequencies at 6 powers
   (user, 2026-12-10: "default 2GHz to 12GHz, step 1GHz; -10 to 0 dBm, step 2 dBm").
+- The scan's currents open at -15 to 15 A in 0.1 A steps (user, 2026-12-10: "default -15A to 15A, step 0.1A"; were
+  -1 to 1 A in 0.05). The page opens on the LS648; with the 4886 chosen the scan refuses more than its 10 A.
 - The page opens with **S12** ticked, not S21 (user, 2026-12-10: "default use S12").
 - Otherwise the whole f × A sweep runs at each power, in the order typed; P stop is always the last power (the
   step before it may be shorter). This holds for the stepped scan and for the continuous one (*Sweep A/s* above 0).

@@ -457,6 +457,10 @@ SOURCE_REPLACE = (
      "            points = [(x_pixel(float(row['pna_frequency_hz']) / 1000000000.0), y_pixel(float(row[name]))) for row in rows if row.get('pna_power_dbm') == power_dbm and math.isfinite(float(row[name]))]\n"),
     ("            legend_x = left + index * max(76, (right - left) / max(1, len(selected)))\n            legend_y = 13\n            canvas.create_line(legend_x, legend_y, legend_x + 15, legend_y, fill=color, width=2)\n            canvas.create_text(legend_x + 19, legend_y, text=name, anchor='w', font=('TkDefaultFont', 8))\n",
      "            legend_x = left + index * max(76, (right - left) / max(1, len(powers) * len(selected)))\n            legend_y = 13\n            canvas.create_line(legend_x, legend_y, legend_x + 15, legend_y, fill=color, width=2)\n            canvas.create_text(legend_x + 19, legend_y, text=name + (f' {power_dbm:g} dBm' if len(powers) > 1 and power_dbm is not None else ''), anchor='w', font=('TkDefaultFont', 8))\n"),
+    # The FMR scan's currents open at -15 to 15 A in 0.1 A (user, 2026-12-10: "default -15A to 15A, step 0.1A"; were
+    # -1 to 1 in 0.05).  The page opens on the LS648; with the 4886 chosen the scan refuses more than its 10 A, as before.
+    ('        self.stfmr_fmr_start_current_var = tk.StringVar(value="-1")\n        self.stfmr_fmr_stop_current_var = tk.StringVar(value="1")\n        self.stfmr_fmr_step_current_var = tk.StringVar(value="0.05")\n',
+     '        self.stfmr_fmr_start_current_var = tk.StringVar(value="-15")\n        self.stfmr_fmr_stop_current_var = tk.StringVar(value="15")\n        self.stfmr_fmr_step_current_var = tk.StringVar(value="0.1")\n'),
     # The FMR page opens with S12 ticked, not S21 (user, 2026-12-10: "default use S12").
     ("        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name == 'S21') for name in STFMR_S_PARAMETERS}\n",
      "        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name == 'S12') for name in STFMR_S_PARAMETERS}\n"),

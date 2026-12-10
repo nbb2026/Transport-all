@@ -110,6 +110,14 @@ class ThePage(unittest.TestCase):
         self.assertEqual((app.STFMR_PNA_DEFAULT_POWER_DBM, app.STFMR_FMR_DEFAULT_POWER_STOP_DBM, app.STFMR_FMR_DEFAULT_POWER_STEP_DB), (-10.0, 0.0, 2.0))
         self.assertEqual(levels("-10", "0", "2"), (-10.0, -8.0, -6.0, -4.0, -2.0, 0.0))
 
+    def test_the_page_opens_with_minus_15_to_15_a_in_tenths(self):
+        """User, 2026-12-10: "default -15A to 15A, step 0.1A"."""
+        made = inspect.getsource(app.CombinedControlApp.__init__).replace("'", '"')
+        for line in ('self.stfmr_fmr_start_current_var = tk.StringVar(value="-15")', 'self.stfmr_fmr_stop_current_var = tk.StringVar(value="15")',
+                     'self.stfmr_fmr_step_current_var = tk.StringVar(value="0.1")', 'self.stfmr_magnet_choice = "LS648"'):
+            self.assertIn(line, made)
+        self.assertGreaterEqual(app.LAKESHORE_MAGNET_MODELS["648"]["max_current_a"], 15.0)
+
     def test_the_page_opens_with_s12_ticked(self):
         """User, 2026-12-10: "default use S12"."""
         made = inspect.getsource(app.CombinedControlApp.__init__).replace("'", '"')

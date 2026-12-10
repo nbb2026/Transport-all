@@ -179,6 +179,51 @@ class ThePage(unittest.TestCase):
         self.assertEqual(a._stfmr_fmr_pass_power(), -20.0)
 
 
+class TwoPlots(unittest.TestCase):
+    """User, 2026-12-10: "default two figure for S vs magnetic field: S11 and S21; S22 and S12"."""
+
+    def draw(self, selected):
+        a = fmr_run.bare_app()
+        first, second = a.stfmr_fmr_canvas, a.stfmr_fmr_port2_canvas = mock.Mock(), mock.Mock()
+        for canvas in (first, second):
+            canvas.winfo_width.return_value, canvas.winfo_height.return_value = 600, 400
+        a.stfmr_fmr_selected = selected
+        a.stfmr_fmr_rows = [dict(pna_power_dbm=-5.0, pna_frequency_hz=3e9, measured_field_g=float(field), S11=-1.0, S12=-30.0 - field / 100.0, S21=-31.0, S22=-2.0)
+                            for field in range(-100, 101, 50)]
+        a._redraw_stfmr_fmr_plot()
+        def legend(canvas):
+            return sorted(str(call.kwargs["text"]).split()[0] for call in canvas.create_text.call_args_list if "GHz" in str(call.kwargs.get("text")))
+        def texts(canvas):
+            return [str(call.kwargs.get("text")) for call in canvas.create_text.call_args_list]
+        return legend(first), legend(second), texts(first), texts(second)
+
+    def test_port_1_left_port_2_right(self):
+        self.assertEqual(app.FMR_S_PLOTS, (("S11", "S21"), ("S22", "S12")))
+        left, right, _, _ = self.draw(("S11", "S12", "S21", "S22"))
+        self.assertEqual((left, right), (["S11", "S21"], ["S12", "S22"]))
+
+    def test_a_pair_not_measured_says_so(self):
+        left, right, _, waiting = self.draw(("S11", "S21"))
+        self.assertEqual((left, right), (["S11", "S21"], []))
+        self.assertIn("S22 and S12 are not measured in this scan", waiting)
+
+    def test_before_a_scan_both_wait(self):
+        a = fmr_run.bare_app()
+        first, second = a.stfmr_fmr_canvas, a.stfmr_fmr_port2_canvas = mock.Mock(), mock.Mock()
+        for canvas in (first, second):
+            canvas.winfo_width.return_value, canvas.winfo_height.return_value = 600, 400
+        a.stfmr_fmr_rows, a.stfmr_fmr_selected = [], ("S11", "S21")
+        a._redraw_stfmr_fmr_plot()
+        for canvas in (first, second):
+            self.assertIn("S-parameter vs field data is shown once an FMR scan starts", [str(c.kwargs.get("text")) for c in canvas.create_text.call_args_list])
+
+    def test_both_are_saved(self):
+        source = inspect.getsource(app.CombinedControlApp._end_stfmr_fmr_run).replace('"', "'")
+        self.assertIn("(('plot', self.__dict__.get(canvas)),) + ((('plot_port2', self.__dict__.get('stfmr_fmr_port2_canvas')),) if kind == 'fmr' else ())", source)
+        saved = inspect.getsource(app.CombinedControlApp.save_stfmr_fmr_results).replace('"', "'")
+        self.assertIn("self.save_plot_canvas_snapshot(self.stfmr_fmr_port2_canvas, png_path.with_name(png_path.stem + '_port2.png'))", saved)
+
+
 class ThePlot(unittest.TestCase):
     """One curve for each (power, frequency, S-parameter); the power is in the legend when there is more than one."""
 

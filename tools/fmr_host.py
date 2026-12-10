@@ -70,6 +70,10 @@ EXTRA_IMPORTS = (
 # the run's own name, <stem>_copy.csv, in the run folder; the program log is named after this program.  The names of
 # the files a scan makes, of the CSV's columns and of the log's fields are as they were: the analysis scripts read them.
 SOURCE_REPLACE = (
+    ("            self.save_scan_plot_snapshots(recorder, (('plot', self.__dict__.get(canvas)),), points=points, redraw=redraw)\n",
+     "            self.save_scan_plot_snapshots(recorder, (('plot', self.__dict__.get(canvas)),) + ((('plot_port2', self.__dict__.get('stfmr_fmr_port2_canvas')),) if kind == 'fmr' else ()), points=points, redraw=redraw)\n"),
+    ("            self.save_plot_canvas_snapshot(self.stfmr_fmr_canvas, png_path)\n",
+     "            self.save_plot_canvas_snapshot(self.stfmr_fmr_canvas, png_path)\n            if self.__dict__.get('stfmr_fmr_port2_canvas') is not None:\n                self.save_plot_canvas_snapshot(self.stfmr_fmr_port2_canvas, png_path.with_name(png_path.stem + '_port2.png'))\n"),
     # "Settle s" in the power row's empty fourth place: the FMR scan box four fields wide (user, 2026-12-10: "two column
     # for the field output, readback and scan setting. put scan setting in the left column").
     ('            ("Settle s:", self.stfmr_fmr_settle_var),\n', ''),
@@ -816,6 +820,10 @@ MAIN_WINDOW_TITLE = "Transport_FMR_NH"
 # The instruments the FMR, FMR frequency and STFMR tabs connect once and all use (user, 2026-12-10).
 FMR_SHARED_INSTRUMENTS = ("kepco", "gauss", "lakeshore")
 FMR_CONNECTION_MAX_COLUMNS = 3
+# The FMR tab's S vs field plots: what port 1 drives, what port 2 drives (user, 2026-12-10).  The second plot is saved
+# beside the first: <stem>_plot_port2_snapshot.png at a scan's end, <name>_port2.png with Save CSV + PNG.
+FMR_S_PLOTS = (("S11", "S21"), ("S22", "S12"))
+FMR_S_PLOT_TITLES = ("S11 and S21 (port 1 drives) vs measured field (G)", "S22 and S12 (port 2 drives) vs measured field (G)")
 # The lamps of the panel above the tabs are counted by the tab row's "N of M instruments connected" under this name;
 # the STFMR page's never-shown twins of the shared rows are not counted.
 FMR_CONNECTIONS_PAGE = "Connections"
@@ -891,6 +899,7 @@ class CombinedControlApp:
         self.fmr_status_strip = ttk.Frame(self.root, style="Overview.TFrame")
         self.build_stfmr_ui()
         self._fmr_scan_beside_the_field_output()
+        self._fmr_two_s_plots()
         self.build_stfmr_lockin_ui()
         self._fmr_build_status_strip()
         self.fmr_connection_frame.bind("<Configure>", self._fmr_flow_connections, add="+")
@@ -1016,6 +1025,102 @@ class CombinedControlApp:
         gauss.lift(output)
         self.fmr_scan_pair = (upper, scans, right)
         self._arrange_pair_by_width(upper, scans, right, gap=self._ui_px(6, 4), stack_gap=self._ui_px(4, 3))
+
+    def _redraw_stfmr_fmr_plot(self) -> None:
+        """Two plots on the FMR tab (user, 2026-12-10: "default two figure for S vs magnetic field: S11 and S21; S22 and
+        S12"): what port 1 drives on the left, what port 2 drives on the right."""
+        for canvas, names in zip((self.__dict__.get("stfmr_fmr_canvas"), self.__dict__.get("stfmr_fmr_port2_canvas")), FMR_S_PLOTS):
+            if canvas is not None:
+                self._fmr_draw_s_plot(canvas, names)
+
+    def _fmr_draw_s_plot(self, canvas, names) -> None:
+        try:
+            canvas.delete("all")
+            width = max(300, int(canvas.winfo_width()))
+            height = max(220, int(canvas.winfo_height()))
+        except tk.TclError:
+            return
+        rows = self.stfmr_fmr_rows
+        chosen = self.stfmr_fmr_selected or tuple((name for name in STFMR_S_PARAMETERS if self.stfmr_fmr_sparam_vars[name].get()))
+        selected = tuple(name for name in chosen if name in names)
+        frequencies = sorted({float(row['pna_frequency_hz']) for row in rows})
+        powers = list(dict.fromkeys(row.get('pna_power_dbm') for row in rows)) or [None]
+        series_count = max(1, len(powers) * len(frequencies) * max(1, len(selected)))
+        legend_rows = int(math.ceil(series_count / 4.0))
+        left, right = 78, width - 24
+        top = min(max(28, 18 + 14 * legend_rows), max(28, height // 3))
+        bottom = height - 54
+        canvas.create_rectangle(left, top, right, bottom, outline="#4f5963")
+        if not rows or not selected:
+            waiting = f'{names[0]} and {names[1]} are not measured in this scan' if rows else 'S-parameter vs field data is shown once an FMR scan starts'
+            canvas.create_text((left + right) / 2, (top + bottom) / 2, text=waiting, fill='#66717c')
+            canvas.create_text((left + right) / 2, height - 18, text='Measured magnetic field (G)')
+            return
+        x_values = [float(row["measured_field_g"]) for row in rows]
+        y_values = [float(row[name]) for row in rows for name in selected if math.isfinite(float(row[name]))]
+        x_min, x_max, x_ticks, x_step = nice_linear_ticks(min(x_values), max(x_values), target_intervals=6)
+        y_min, y_max, y_ticks, y_step = nice_linear_ticks(min(y_values, default=-1.0), max(y_values, default=1.0), target_intervals=6)
+        def x_pixel(value: float) -> float:
+            return left + (value - x_min) / (x_max - x_min) * (right - left)
+        def y_pixel(value: float) -> float:
+            return bottom - (value - y_min) / (y_max - y_min) * (bottom - top)
+        for tick in x_ticks:
+            px = x_pixel(tick)
+            canvas.create_line(px, top, px, bottom, fill=THEME_COLORS["plot_grid"])
+            canvas.create_text(px, bottom + 16, text=format_nice_tick(tick, x_step))
+        for tick in y_ticks:
+            py = y_pixel(tick)
+            canvas.create_line(left, py, right, py, fill=THEME_COLORS["plot_grid"])
+            canvas.create_text(left - 8, py, text=format_nice_tick(tick, y_step), anchor='e')
+        palette = ('#0072b2', '#d55e00', '#009e73', '#cc79a7', '#e69f00', '#56b4e9', '#7b3294', '#1b9e77', '#d73027', '#4575b4', '#66a61e', '#e7298a')
+        series = [(power_dbm, frequency_hz, name) for power_dbm in powers for frequency_hz in frequencies for name in selected]
+        for legend_index, (power_dbm, frequency_hz, name) in enumerate(series):
+            color = palette[legend_index % len(palette)]
+            points = [
+                (
+                    x_pixel(float(row["measured_field_g"])),
+                    y_pixel(float(row[name])),
+                )
+                for row in rows
+                if math.isclose(
+                    float(row["pna_frequency_hz"]),
+                    frequency_hz,
+                    rel_tol=0.0,
+                    abs_tol=0.5,
+                )
+                and math.isfinite(float(row[name]))
+                and row.get('pna_power_dbm') == power_dbm
+            ]
+            flat = [coordinate for point in points for coordinate in point]
+            if len(points) >= 2:
+                canvas.create_line(*flat, fill=color, width=2)
+            for px, py in (points if len(points) <= STFMR_FMR_PLOT_MARKER_POINTS or not self.__dict__.get("stfmr_fmr_continuous") else ()):
+                canvas.create_oval(px - 2.5, py - 2.5, px + 2.5, py + 2.5, fill=color, outline=color)
+            legend_columns = max(1, min(4, len(series)))
+            legend_row = legend_index // legend_columns
+            legend_column = legend_index % legend_columns
+            legend_x = left + legend_column * max(115, (right - left) / legend_columns)
+            legend_y = 13 + legend_row * 14
+            canvas.create_line(legend_x, legend_y, legend_x + 15, legend_y, fill=color, width=2)
+            canvas.create_text(legend_x + 19, legend_y, text=f'{name} {frequency_hz / 1000000000.0:g} GHz' + (f' {power_dbm:g} dBm' if len(powers) > 1 and power_dbm is not None else ''), anchor='w', font=('TkDefaultFont', 8))
+        canvas.create_rectangle(left, top, right, bottom, outline="#303840")
+        canvas.create_text((left + right) / 2, height - 18, text='Measured magnetic field (G)')
+        canvas.create_text(18, (top + bottom) / 2, text='S parameter magnitude (dB)', angle=90)
+
+    def _fmr_two_s_plots(self) -> None:
+        plot = self.stfmr_fmr_canvas.master
+        plots = plot.master
+        plot.configure(text=FMR_S_PLOT_TITLES[0])
+        plot.grid_configure(padx=(0, self._ui_px(3, 2)))
+        second = ttk.LabelFrame(plots, text=FMR_S_PLOT_TITLES[1], padding=5)
+        second.grid(row=0, column=1, sticky="nsew", padx=(self._ui_px(3, 2), 0))
+        second.rowconfigure(0, weight=1)
+        second.columnconfigure(0, weight=1)
+        for column in (0, 1):
+            plots.columnconfigure(column, weight=1, uniform="fmr_s_plots")
+        self.stfmr_fmr_port2_canvas = tk.Canvas(second, background='white', highlightthickness=1, highlightbackground=THEME_COLORS['plot_border'], height=self._ui_px(300, 220))
+        self.stfmr_fmr_port2_canvas.grid(row=0, column=0, sticky="nsew")
+        self.stfmr_fmr_port2_canvas.bind('<Configure>', lambda _event: self._redraw_stfmr_fmr_plot(), add='+')
 
     def _fmr_build_status_strip(self) -> None:
         strip, pad = self.fmr_status_strip, self._ui_px(6, 4)

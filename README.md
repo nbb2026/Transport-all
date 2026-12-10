@@ -95,6 +95,10 @@ on the STFMR page.
 - FMR tab in two columns (user, 2026-12-10: "two column for the field output, readback and scan setting. put scan
   setting in the left column"): scan settings left (Settle s in the power row, four fields wide), the field output
   and the LS475 readback under each other right; stacked, scan settings first, where the window is too narrow.
+  Two S vs field plots side by side under them (user, 2026-12-10: "default two figure for S vs magnetic field: S11
+  and S21; S22 and S12"): port 1 drives (S11, S21) left, port 2 drives (S22, S12) right; a pair not measured says
+  so.  Both are saved: <stem>_plot_snapshot.png + <stem>_plot_port2_snapshot.png, Save CSV + PNG <name>.png +
+  <name>_port2.png.
   STFMR tab: no empty band under the tabs in the wide layout ("delete the gap and make it compact").
 - The STFMR tab's live values (B, V, the Ref lamp, the MFLI Overload lamp) are on the tab row, right of the Log tab
   and left of "N of M instruments connected", while the STFMR tab is shown (user, 2026-12-10: "move the status of

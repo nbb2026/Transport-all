@@ -114,12 +114,12 @@ class ThePage(unittest.TestCase):
         self.assertEqual(levels("-5", "-5", "2"), (-5.0,))
 
     def test_the_page_opens_with_minus_15_to_15_a_in_tenths(self):
-        """User, 2026-12-10: "default -15A to 15A, step 0.1A"."""
+        """User, 2026-12-10 night: "default -20A to 20A" (before "default -15A to 15A, step 0.1A")."""
         made = inspect.getsource(app.CombinedControlApp.__init__).replace("'", '"')
-        for line in ('self.stfmr_fmr_start_current_var = tk.StringVar(value="-15")', 'self.stfmr_fmr_stop_current_var = tk.StringVar(value="15")',
+        for line in ('self.stfmr_fmr_start_current_var = tk.StringVar(value="-20")', 'self.stfmr_fmr_stop_current_var = tk.StringVar(value="20")',
                      'self.stfmr_fmr_step_current_var = tk.StringVar(value="0.1")', 'self.stfmr_magnet_choice = "LS648"'):
             self.assertIn(line, made)
-        self.assertGreaterEqual(app.LAKESHORE_MAGNET_MODELS["648"]["max_current_a"], 15.0)
+        self.assertGreaterEqual(app.LAKESHORE_MAGNET_MODELS["648"]["max_current_a"], 20.0)
 
     def test_the_page_opens_on_port_2_with_s22_and_s12_ticked(self):
         """User, 2026-12-10 night: "default use port 2" (earlier "default click them all", that morning "default use S12")."""

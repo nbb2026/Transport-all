@@ -105,7 +105,7 @@ class ThePage(unittest.TestCase):
     def test_the_page_opens_with_2_to_12_ghz_and_minus_10_to_0_dbm(self):
         """User, 2026-12-10: "default 2GHz to 12GHz, step 1GHz; -10 to 0 dBm, step 2 dBm"."""
         made = inspect.getsource(app.CombinedControlApp.__init__).replace("'", '"')
-        for line in ('self.stfmr_fmr_frequency_var = tk.StringVar(value="2")', 'self.stfmr_fmr_frequency_stop_var = tk.StringVar(value="12")',
+        for line in ('self.stfmr_fmr_frequency_var = tk.StringVar(value="3")', 'self.stfmr_fmr_frequency_stop_var = tk.StringVar(value="10")',
                      'self.stfmr_fmr_frequency_step_var = tk.StringVar(value="1")'):
             self.assertIn(line, made)
         # The powers: one, -5 dBm (user, later on 2026-12-10: "default -5dBm to -5dBm, step 2dBm").

@@ -433,9 +433,9 @@ SOURCE_REPLACE = (
      "        self.stfmr_fmr_power_stop_var = tk.StringVar(value=f'{STFMR_FMR_DEFAULT_POWER_STOP_DBM:g}')\n"
      "        self.stfmr_fmr_power_step_var = tk.StringVar(value=f'{STFMR_FMR_DEFAULT_POWER_STEP_DB:g}')\n"),
     # The page's start values (user, 2026-12-10: "default 2GHz to 12GHz, step 1GHz; -10 to 0 dBm, step 2 dBm"): the
-    # FMR scan's frequencies 2 to 12 GHz in 1 GHz (were 5 to 5), and the powers above.
+    # FMR scan's frequencies 3 to 10 GHz in 1 GHz (user, 2026-12-10 night: "default 3 to 10 GHz in the FMR"; were 2 to 12, before that 5 to 5), and the powers above.
     ('        self.stfmr_fmr_frequency_var = tk.StringVar(value="5")\n        self.stfmr_fmr_frequency_stop_var = tk.StringVar(value="5")\n',
-     '        self.stfmr_fmr_frequency_var = tk.StringVar(value="2")\n        self.stfmr_fmr_frequency_stop_var = tk.StringVar(value="12")\n'),
+     '        self.stfmr_fmr_frequency_var = tk.StringVar(value="3")\n        self.stfmr_fmr_frequency_stop_var = tk.StringVar(value="10")\n'),
     ('            ("PNA power dBm:", self.stfmr_fmr_power_var),\n', ''),
     ('        for row, fields in enumerate((frequency_fields, current_fields)):\n',
      '        power_fields = (("P start dBm:", self.stfmr_fmr_power_var), ("P stop dBm:", self.stfmr_fmr_power_stop_var), ("P step dB:", self.stfmr_fmr_power_step_var), ("Settle s:", self.stfmr_fmr_settle_var))\n'

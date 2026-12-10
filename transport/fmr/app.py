@@ -1890,6 +1890,8 @@ STFMR_LOCKIN_CONTINUOUS_OVERHEAD_S = 3.0      # counted for each ramp: its end, 
 STFMR_LOCKIN_CONTINUOUS_RANGE_CHANGES = 3     # MFLI range changes allowed in one frequency's ramps
 STFMR_LOCKIN_CONTINUOUS_SETTLE_TAUS = 7.0     # waited before each ramp, in lock-in time constants
 GAUSS475_FAST_DC_RESOLUTION = 2
+GAUSS475_FAST_TIME_CONSTANT_S = 0.1   # the 475's specification table, DC at 4 3/4 digits (5 3/4 digits: 1 s): its field reading follows a moving field about this late
+GAUSS475_MODE_SETTLE_S = 0.5          # waited after the 475's resolution was changed, before the first ramp of a frequency
 GAUSS475_UNIT_CHECK_S = 1.0
 STFMR_LOCKIN_CONTINUOUS_POINT_S = {"MFLI": 0.1, "SR830": 0.15, "MFLI + SR830": 0.2}
 def stfmr_read_every(read, done, interval_s) -> int:
@@ -2784,6 +2786,7 @@ class LakeShoreMagnetSupplyController(SafeVisaIdentityController):
                 where, said = self._stop_ramp(target)
                 raise LakeShoreRampStopped(f'{self.short_label} ramp to {target:+g} A stopped: {said}, output at {where:+.3f} A', where)
             current = self._number("RDGI?")
+            self.current_read_at = time.monotonic()
             voltage = self._number("RDGV?")
             opst = int(self._number("OPST?"))
             hardware, operational = (int(value) for value in self._numbers("ERST?", 2))
@@ -3278,9 +3281,9 @@ class STFMRGauss475Controller(SafeVisaIdentityController):
                 return f"RDGMODE {','.join(map(str, mode))}: not in DC mode, left as it is"
             if mode[1] <= GAUSS475_FAST_DC_RESOLUTION:
                 return ""
-            self._write_mode((mode[0], GAUSS475_FAST_DC_RESOLUTION, *mode[2:]))
             if self.__dict__.get("fast_restore_mode") is None:
                 self.fast_restore_mode = mode
+            self._write_mode((mode[0], GAUSS475_FAST_DC_RESOLUTION, *mode[2:]))
             return f"RDGMODE {','.join(map(str, mode))}: DC resolution set to {GAUSS475_FAST_DC_RESOLUTION} (4 3/4 digits, 10 Hz) for the sweep"
     def end_fast_reading(self) -> None:
         with self.lock:
@@ -3294,19 +3297,27 @@ class STFMRGauss475Controller(SafeVisaIdentityController):
             if self.instrument is None:
                 raise RuntimeError("Lake Shore 475 is not connected")
             known, now = self.__dict__.get("fast_unit"), time.monotonic()
+            self.fast_unit = None
             if known is None or check_unit or now >= known[1]:
-                unit_code = int(float(self.instrument.query("UNIT?")))
+                reply = str(self.instrument.query("UNIT?")).strip()
+                if reply not in ("1", "2", "3", "4"):
+                    raise RuntimeError(f"The Lake Shore 475 answered {reply!r} to UNIT?, not a unit (1 to 4): its answers are out of step with the questions (a reading that timed out?). Disconnect it and connect it again")
+                unit_code = int(reply)
                 if known is not None and unit_code != known[0]:
                     self.fast_unit = None
                     raise RuntimeError(f"The Lake Shore 475's unit changed during the sweep (UNIT? {known[0]} -> {unit_code}): the readings of the last {GAUSS475_UNIT_CHECK_S:g} s may be in either unit")
-                known = self.fast_unit = (unit_code, now + GAUSS475_UNIT_CHECK_S)
+                known = (unit_code, now + GAUSS475_UNIT_CHECK_S)
             if str(self.resource_name).upper().startswith("GPIB"):
                 self.instrument.write("RDGFIELD?")
-                value = float(self.instrument.read())
+                reply = str(self.instrument.read()).strip()
             else:
-                value = float(self.instrument.query("RDGFIELD?"))
+                reply = str(self.instrument.query("RDGFIELD?")).strip()
+            if "." not in reply:
+                raise RuntimeError(f"The Lake Shore 475 answered {reply!r} to RDGFIELD?, not a field: its answers are out of step with the questions (a reading that timed out?). Disconnect it and connect it again")
+            value = float(reply)
             if not math.isfinite(value):
                 raise RuntimeError("Lake Shore 475 readback contains non-finite values")
+            self.fast_unit = known
             return {"field": value, "unit_code": known[0], "unit": self.UNIT_LABELS.get(known[0], f"UNIT {known[0]}")}
     def disconnect(self) -> None:
         with self.lock:
@@ -9603,7 +9614,7 @@ class CombinedControlApp:
                 new_pass = getattr(self.stfmr_lockin_controllers["830"], "new_pass", None)
                 if callable(new_pass):
                     new_pass()
-                self._stfmr_retry_read('SR830', lambda: self.stfmr_lockin_controllers['830'].read_sample(self.stfmr_lockin_expected_hz))
+                self._stfmr_retry_read('SR830', lambda: self.stfmr_lockin_controllers['830'].read_sample(self.stfmr_lockin_expected_hz, allow_down=not self.__dict__.get('stfmr_lockin_continuous')))
             if meter in ("MFLI", "MFLI + SR830"):
                 self.stfmr_lockin_mfli_controller.read_mfli(self.stfmr_lockin_expected_hz)
         try:
@@ -13151,7 +13162,8 @@ class CombinedControlApp:
         settings = self._stfmr_fmr_settings(
             "fmr", selected, frequencies, power_dbm, limit, sweep="continuous", current_start_a=start_a, current_stop_a=end_a,
             sweep_rate_a_s=sweep_rate, travel_rate_a_s=travel_rate, read_wait_s=STFMR_FMR_CONTINUOUS_WAIT_S,
-            gauss475_dc_resolution_in_sweep=GAUSS475_FAST_DC_RESOLUTION, level_db="20 log10 |S| of the Re, Im read (CALC1:DATA? SDATA)",
+            gauss475_dc_resolution_in_sweep=GAUSS475_FAST_DC_RESOLUTION, gauss475_time_constant_s=GAUSS475_FAST_TIME_CONSTANT_S,
+            level_db="20 log10 |S| of the Re, Im read (CALC1:DATA? SDATA)",
             total_points=planned, estimated_s=estimated, magnet_supply=self._stfmr_magnet_settings(supply, travel_s + count * sweep_s),
         )
         if self._begin_stfmr_fmr_run("fmr", settings) is None:
@@ -13415,19 +13427,20 @@ class CombinedControlApp:
                 + f"During a ramp the 475 and the {plan['meter']} are read about every {plan['point_s']:g} s (about {plan['rows']} rows saved); Step A and "
                 + f"Acquire s are not used\nBefore each ramp the lock-in settles {plan['start_settle_s']:g} s (Settle s, or "
                 + f"{STFMR_LOCKIN_CONTINUOUS_SETTLE_TAUS:g} × TC); its output follows the field about {plan['lag_s']:g} s late "
-                + f"({plan['lag_s'] * plan['rate_a_s']:.3g} A)\nEstimated at least {estimate:.1f} s"
+                + f"({plan['lag_s'] * plan['rate_a_s']:.3g} A), the 475's field reading about {GAUSS475_FAST_TIME_CONSTANT_S:g} s\nEstimated at least {estimate:.1f} s"
                 + (f" (with {move_s:.0f} s of stage moves at {NEWMARK_SPEED_DEG_S:g}°/s)" if move_s is not None else "")
                 + f".\nAt the end (completed, stopped or failed) the {name} is zeroed and the SMB100A RF switched off. The run folder and file name are "
                 + "asked next.\n" + (f"Start now, turn the stage and enable the {name} and SMB100A outputs?" if move_s is not None
                                      else f"Start now and enable the {name} and SMB100A outputs?"))
     @staticmethod
     def _stfmr_lockin_continuous_warning(plan) -> str:
-        """For the start window: the lock-in's lag, when it is more than 1 % of one ramp."""
-        if not plan or plan["lag_s"] < 0.01 * plan["sweep_s"]:
+        """For the start window: the lock-in's lag, when it is more than the time between two readings (the curve is then
+        shifted by more than one of its own points)."""
+        if not plan or plan["lag_s"] <= plan["point_s"]:
             return ""
-        return (f"Lock-in TC {plan['tau_s']:g} s with Sweep {plan['rate_a_s']:g} A/s: the signal follows the field about {plan['lag_s']:g} s late, "
-                f"{plan['lag_s'] * plan['rate_a_s']:.3g} A = {100.0 * plan['lag_s'] / plan['sweep_s']:.1f} % of the sweep, so lines are shifted and "
-                "widened. A shorter TC or a lower Sweep A/s avoids it.")
+        return (f"Lock-in TC {plan['tau_s']:g} s with Sweep {plan['rate_a_s']:g} A/s: the signal follows the field about {plan['lag_s']:g} s late "
+                f"({plan['lag_s'] * plan['rate_a_s']:.3g} A, more than one reading), so lines are shifted and widened. A shorter TC or a lower "
+                "Sweep A/s avoids it.")
     @staticmethod
     def _stfmr_lockin_continuous_settings(settings, plan) -> None:
         """The run log's settings of a sweep (the keys of the stepped scan that mean something else here are set to what they are here)."""
@@ -13438,7 +13451,8 @@ class CombinedControlApp:
             current_step_a=None, points_per_loop=None, acquire_s=0.0, effective_settle_s=plan["start_settle_s"], start_settle_s=plan["start_settle_s"],
             discard_first_points_per_frequency=0, expected_saved_points=plan["rows"], read_interval_s=STFMR_LOCKIN_SAMPLE_INTERVAL_S,
             lockin_lag_s=plan["lag_s"], lockin_lag_a=plan["lag_s"] * plan["rate_a_s"], gauss475_dc_resolution_in_sweep=GAUSS475_FAST_DC_RESOLUTION,
-            current_a_column="on the line between the supply's two current readings (RDGI?, about every 0.5 s during a ramp) around the row's time; "
+            gauss475_time_constant_s=GAUSS475_FAST_TIME_CONSTANT_S,
+            current_a_column="on the line between the supply's two current readings (RDGI?, about every 0.65 s during a ramp) around the row's time; "
                              "magnet_measured_current_a is the last of those readings as it was")
     @staticmethod
     def _stfmr_lockin_continuous_state(plan):
@@ -13490,11 +13504,14 @@ class CombinedControlApp:
             if context["meter"] in ("MFLI", "MFLI + SR830") and context["mfli_auto_range"] and state["passes_done"] == 0:
                 action = self.stfmr_lockin_mfli_controller._run_mfli_autorange("STFMR frequency start")
                 state["pending"].put(("event", "mfli_autorange", dict(action=action, reason="start of the first frequency", frequency_ghz=context["frequency_ghz"])))
+            # A 475 whose resolution was just changed gets a few of its new time constants before the first reading counts.
+            first_s = max(settle_s, GAUSS475_MODE_SETTLE_S) if getattr(gauss, "fast_restore_mode", None) is not None else settle_s
             for loop in range(1, loops + 1):
                 target_a = state["end_a"] if loop % 2 else state["start_a"]
                 turn = f"ramp {loop}/{loops}: " if loops > 1 else ""
-                say(f"{label}: {turn}lock-in settling {settle_s:g} s before the ramp")
-                if stop_event.wait(settle_s):
+                wait_s = first_s if loop == 1 else settle_s
+                say(f"{label}: {turn}lock-in settling {wait_s:g} s before the ramp")
+                if stop_event.wait(wait_s):
                     raise LakeShoreRampStopped(f"Stop requested while the lock-in settled before a ramp; nothing was sent to the {name}", getattr(lakeshore, "current_a", math.nan))
                 say(f"{label}: {turn}sweeping the {name} to {target_a:+g} A at {state['rate_a_s']:g} A/s")
                 ramps.append(self._stfmr_lockin_continuous_ramp(context, loop, target_a))
@@ -13519,7 +13536,7 @@ class CombinedControlApp:
         polls, shown, waiting = [(time.monotonic(), float(getattr(lakeshore, "current_a", math.nan)))], sweep.on_progress, []
 
         def progress(reading) -> None:
-            polls.append((time.monotonic(), float(reading["current_a"])))
+            polls.append((float(getattr(lakeshore, "current_read_at", None) or time.monotonic()), float(reading["current_a"])))
             if shown is not None:
                 shown(reading)
         sweep.on_progress = progress
@@ -13539,6 +13556,8 @@ class CombinedControlApp:
             state["pending"].put(("event", f"{which}_autorange", dict(action=action, frequency_ghz=context["frequency_ghz"], loop=loop, not_saved_for_s=wait_s, **details)))
 
         def one() -> None:
+            if left:                    # given up after the ramp: nothing more is asked of the instruments
+                return
             self._stfmr_lockin_require_page_open()
             held = time.monotonic() < hold["until"]
             field = self._stfmr_retry_read("Lake Shore 475", gauss.read_field_fast)
@@ -13584,7 +13603,8 @@ class CombinedControlApp:
         def reading() -> None:
             try:
                 stfmr_read_every(one, done, STFMR_LOCKIN_SAMPLE_INTERVAL_S)
-                gauss.read_field_fast(check_unit=True)
+                if not left:
+                    gauss.read_field_fast(check_unit=True)
             except BaseException as error:
                 failed.append(error)
                 if not left:
@@ -13608,6 +13628,8 @@ class CombinedControlApp:
         except LakeShoreRampStopped:
             if failed and not stop_event.is_set():
                 raise failed[0] from None
+            if failed:
+                self._stfmr_lockin_note(f"STFMR continuous sweep, {context['label']}: a reading also failed as the scan was stopped: {failed[0]}")
             raise
         if left:
             raise RuntimeError(f"the 475 / lock-in readings did not end within {STFMR_FMR_CONTINUOUS_JOIN_S:g} s of the ramp's end")
@@ -13721,8 +13743,13 @@ class CombinedControlApp:
                                              + f"B={first['field_g']:+.6g} G; {state['saved']} rows saved")
             began = time.monotonic()
             if redraw or began >= state.get("redraw_after", began):
-                self._redraw_stfmr_lockin_live_plots()
-                self._redraw_stfmr_lockin_plot()
+                try:
+                    self._redraw_stfmr_lockin_live_plots()
+                    self._redraw_stfmr_lockin_plot()
+                except Exception as error:      # the rows are saved: a plot that cannot be drawn does not end the scan
+                    if not state.get("redraw_failed"):
+                        state["redraw_failed"] = True
+                        self._stfmr_lockin_note(f"STFMR continuous sweep: the plots could not be redrawn ({short_status_error(error, 120)}); the readings are saved")
                 state["redraw_after"] = time.monotonic() + STFMR_FMR_PLOT_REST_FACTOR * (time.monotonic() - began)
         except BaseException as error:
             state["error"] = error
@@ -13749,14 +13776,18 @@ class CombinedControlApp:
         except BaseException as error:
             self._finish_stfmr_lockin_scan(error=error)
             return
-        state["passes_done"] += 1
-        self._show_stfmr_lockin_kepco_state()
-        if not self._stfmr_lockin_log_event(
-                "frequency_complete", frequency_ghz=context["frequency_ghz"], saved_points=state["saved"] - context["saved_before"],
-                modulation_frequency_hz=context["expected_hz"], power_dbm=context["power_dbm"], sweep="continuous", ramps=result["ramps"],
-                **self._stfmr_lockin_angle_details()):
-            return
-        self._stfmr_lockin_next_pass()
+        # Whatever fails from here on ends the scan (zeroed): it must not be left running with the supply at the ramp's end.
+        try:
+            state["passes_done"] += 1
+            self._show_stfmr_lockin_kepco_state()
+            if not self._stfmr_lockin_log_event(
+                    "frequency_complete", frequency_ghz=context["frequency_ghz"], saved_points=state["saved"] - context["saved_before"],
+                    modulation_frequency_hz=context["expected_hz"], power_dbm=context["power_dbm"], sweep="continuous", ramps=result["ramps"],
+                    **self._stfmr_lockin_angle_details()):
+                return
+            self._stfmr_lockin_next_pass()
+        except BaseException as error:
+            self._finish_stfmr_lockin_scan(error=error)
     def _stfmr_lockin_next_pass(self) -> None:
         """After a frequency: the next frequency, power, modulation frequency or angle, or the end.  The main program's lines (the end of
         _complete_stfmr_lockin_point), moved here so that the stepped scan and the sweep go on in one way."""

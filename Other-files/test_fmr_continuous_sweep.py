@@ -220,6 +220,7 @@ class SweepTests(ContinuousSweep):
         self.assertEqual(events[3]["points_saved"], len(rows))
         self.assertEqual(events[2]["ramp"]["rate_a_s"], 0.2)
         self.assertEqual((settings["read_wait_s"], settings["gauss475_dc_resolution_in_sweep"]), (app.STFMR_FMR_CONTINUOUS_WAIT_S, 2))
+        self.assertEqual(settings["gauss475_time_constant_s"], 0.1, "the 475's own lag at 4 3/4 digits, for whoever reads the file")
         self.assertEqual(settings["level_db"], "20 log10 |S| of the Re, Im read (CALC1:DATA? SDATA)")
         self.assertEqual(controller.program_rate_a_s, 5.0, "a zero without a rate (closing the window) is at Rate A/s, not at Sweep A/s")
         self.assertFalse([entry for entry in a.log if entry[0] == "log" and "readings will repeat" in entry[1]])

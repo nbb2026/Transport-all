@@ -108,8 +108,9 @@ what the lab's LabVIEW FMR program does, read from an NI I/O Trace of it:
   not the LabVIEW program's 12: the 475 was asked two things (field, unit)
   with the VISA layer's 50 ms wait before each answer, and the PNA two (dB,
   then Re, Im). Now the dB column is worked out from the Re, Im read
-  (20 log10 |S|, the number the PNA gives for the same point; before, the two
-  could come from neighbouring sweeps), the 475 is asked for the field alone
+  (20 log10 |S| of the corrected data; before, the two could come from
+  neighbouring sweeps, and trace math or smoothing set on the PNA itself was
+  in the dB number: it is not now), the 475 is asked for the field alone
   with no wait before the answer (as the LabVIEW program does: answered in
   6 ms in its trace; the unit is asked once a second and at the end of each
   ramp, and a change ends the scan), and the wait is 20 ms.
@@ -121,6 +122,15 @@ what the lab's LabVIEW FMR program does, read from an NI I/O Trace of it:
   digits, or not in DC mode, it is sent nothing. What was set is in the
   program log; a 475 that could not be put back is said there too ("check its
   resolution on the front panel").
+- **The field column runs a little behind a moving field.** The 475's own
+  filter has a time constant of 0.1 s at 4 3/4 digits (its specification
+  table; 1 s at 5 3/4 digits, which is why the resolution is changed), so
+  its reading follows the field about 0.1 s late: about 2.4 G at 0.2 A/s on
+  this magnet (24 G/s in the LabVIEW trace), to the other side on a sweep the
+  other way. The program does not correct it. A sweep up and a sweep down
+  (Start A and Stop A swapped) show it, and the mean of the two line positions
+  is free of it; a lower Sweep A/s makes it smaller. Not measured on the
+  instruments.
 - **Sweep A/s 0** (or empty) is the stepped scan as before. With the **KEPCO
   4886** chosen the scan is always the stepped one: that supply has no ramp of
   its own.
@@ -162,25 +172,36 @@ online to write the code and some settings for instruments").
 - **What a sweep does to the signal.** A lock-in's output follows a moving
   signal late: with a 12 dB/oct filter by 2 time constants. At the page's 1 s
   time constants and 0.05 A/s that is 2 s = 0.1 A (about 20 G at 200 G/A): too
-  much for a line. The start window says so in red when the lag is more than
-  1 % of one ramp, and the run log has it (`lockin_lag_s`, `lockin_lag_a`).
-  Before each ramp the lock-in settles for 7 time constants (99 % at
-  12 dB/oct), or Settle s when that is longer.
+  much for a line. The start window says so in red when the lag is longer
+  than the time between two readings (the curve is then shifted by more than
+  one of its own points), and the run log has it (`lockin_lag_s`,
+  `lockin_lag_a`). The 475's field reading is late too, by about 0.1 s (its
+  time constant at 4 3/4 digits, `gauss475_time_constant_s` in the log; see
+  the FMR page's sweep above), which moves a line the other way; neither is
+  corrected. The up and the down ramp of Loop 2 show what is left of both,
+  and the mean of the two line positions is free of both. Before each ramp
+  the lock-in settles for 7 time constants (99 % at 12 dB/oct), or Settle s
+  when that is longer (and at least 0.5 s before the first ramp of a
+  frequency when the 475's resolution was just changed).
 - **Settings to start from** (not made the defaults: the 1 s time constants
   are the page's own since 2026-10-14): SR830 TC 30 ms (the MFLI's box: 0.03),
-  Sweep 0.05 A/s (about 10 G/s at 200 G/A), Loop 2. Then the lag is 0.06 s
-  (0.003 A, about 0.6 G), a reading is taken about every 1 to 1.5 G, and the
-  up and down ramps of the two loops show what lag is left. 0 → 1 A takes
-  20 s a ramp, where the stepped scan at its defaults takes 3 s a point.
+  Sweep 0.05 A/s (about 10 G/s at 200 G/A), Loop 2. Then the lock-in's lag
+  is 0.06 s (0.003 A, about 0.6 G) and the 475's about 0.1 s (about 1 G, the
+  other way), a reading is taken about every 1 to 1.5 G, and the up and down
+  ramps of the two loops show what is left. 0 → 1 A takes 20 s a ramp, where
+  the stepped scan at its defaults takes 3 s a point.
 - **Ranges.** A range change takes time: the reading that asked for it and
   those of the next 5 (SR830) or 10 (MFLI) time constants are not saved (a gap
   in the curve), and the action is written on the first row saved after it and
   in the run log (`sr830_autorange`, `mfli_autorange`). The MFLI's range is
   found by its autorange once, at Start A of the first frequency, and then
   only raised (overload, or 85 % of the range; more than 3 times in one
-  frequency ends the scan); the SR830's is only raised, as in the stepped
-  scan's averaging. For curves without a gap: Loop 2 or more (the later ramps
-  have the range), or the autorange ticks off with a range that fits the line.
+  frequency ends the scan); the SR830's is only raised, in the ramps and by
+  the reading before each frequency (in the stepped scan that reading may
+  lower it: here a range lowered off the line would be raised again at the
+  line, with a gap there). So a range once raised stays for the rest of the
+  scan. For curves without a gap: Loop 2 or more (the later ramps have the
+  range), or the autorange ticks off with a range that fits the line.
   An SR830 out of lock or overloaded ends the scan, as in the stepped scan.
 - **The 475** is set and read as in the FMR page's sweep (above): 4 3/4
   digits during the ramps of a frequency when it was found at 5 3/4, put back
@@ -190,9 +211,13 @@ online to write the code and some settings for instruments").
   it), `loop` is the ramp and `point_in_loop` the reading in it, `acquire_s`
   0, `sample_count` 1, `effective_settle_s` the settle before the ramp.
   `current_a` is on the line between the supply's two own current readings
-  around the row's time (the supply is read about every 0.5 s by the ramp's
-  check, on the worker; a row is handed on once the later one is there);
+  around the row's time (the supply is read about every 0.65 s by the ramp's
+  check, on the worker; each reading counts at the time its `RDGI?` was
+  answered; a row is handed on once the later one is there);
   `magnet_measured_current_a` is the last of those readings as it was. The
+  readings start a moment before the supply is given the ramp and end a
+  moment after it has arrived, so each ramp has some rows at rest at both
+  ends, with the ramp's `loop` number. The
   run log's settings have `sweep: "continuous"`, `sweep_rate_a_s`,
   `travel_rate_a_s`, `start_settle_s`, `read_interval_s`, the lag and
   `loops_alternate_direction`; `current_step_a` and `points_per_loop` are
@@ -206,8 +231,11 @@ online to write the code and some settings for instruments").
   the end of the scan are the stepped scan's own code. A reading or a CSV row
   that fails stops the ramp and ends the scan, zeroed; Stop during a ramp or
   during the settle ends it stopped, with the readings taken so far saved.
-  Readings of the last 0.3 s before the window is closed during a sweep are
-  not written. Plots draw a sweep of more than 300 points as its line alone.
+  Readings of about the last second before the window is closed during a
+  sweep are not written (those not yet handed to the window: up to 0.3 s,
+  and those still waiting for the supply's next current reading). A plot that
+  cannot be drawn does not end a sweep: the rows are saved and the log says
+  so. Plots draw a sweep of more than 300 points as its line alone.
 - Code: `tools/fmr_host.py` (the block "The STFMR page's continuous field
   sweep"). Tests: `test_stfmr_continuous_sweep.py`. **Not yet run on the
   instruments**: the reading rate, the 475's answers without the wait and two

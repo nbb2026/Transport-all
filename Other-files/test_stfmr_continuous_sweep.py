@@ -196,10 +196,11 @@ class SweepTests(Sweep):
                               row["sr830_time_constant_s"], row["settle_s"], row["effective_settle_s"], row["stage_angle_deg"]),
                              ("SR830", "1", "0.0", "1", "LS643", "Sine", "1.0", "0.0", "0.001", ""))
             self.assertEqual((float(row["x_v"]), float(row["y_v"]), float(row["voltage_v"]), row["reference_valid"]), (3e-6, 4e-6, 5e-6, "True"))
-            # The current: on the line between the supply's own readings around the row's time (the stand-in supply
-            # moves 0.125 A and more between two of them); beside it the last of those readings as it was.
-            self.assertLessEqual(abs(float(row["current_a"]) - float(row["field_g"]) / GAUSS_PER_AMPERE), 0.3)
-            self.assertLessEqual(abs(float(row["magnet_measured_current_a"]) - float(row["current_a"])), 0.3)
+            # The current: on the line between the supply's own readings around the row's time; beside it the last of
+            # those readings as it was.  Here only that both are the ramp's (the stand-in supply moves on its own
+            # clock, up to 0.4 A between two of its readings); the times and the line itself: TimingTests, CurrentTests.
+            self.assertLessEqual(abs(float(row["current_a"]) - float(row["field_g"]) / GAUSS_PER_AMPERE), 0.5)
+            self.assertLessEqual(abs(float(row["magnet_measured_current_a"]) - float(row["current_a"])), 0.5)
             self.assertEqual((row["mfli_input_overload"], row["mfli_auto_range_action"], row["sr830_auto_range_action"]), ("", "", ""))
         elapsed = [float(row["elapsed_s"]) for row in rows]
         self.assertEqual(elapsed, sorted(elapsed))
@@ -215,8 +216,9 @@ class SweepTests(Sweep):
         self.assertEqual((settings["sweep"], settings["sweep_rate_a_s"], settings["travel_rate_a_s"], settings["current_start_a"],
                           settings["current_stop_a"], settings["current_step_a"], settings["loops"], settings["acquire_s"],
                           settings["discard_first_points_per_frequency"], settings["loops_alternate_direction"], settings["lockin_lag_s"],
-                          settings["lockin_lag_a"], settings["gauss475_dc_resolution_in_sweep"]),
-                         ("continuous", 0.5, 2.0, -1.0, 1.0, None, 1, 0.0, 0, True, 2.0, 1.0, 2))
+                          settings["lockin_lag_a"], settings["gauss475_dc_resolution_in_sweep"], settings["gauss475_time_constant_s"]),
+                         ("continuous", 0.5, 2.0, -1.0, 1.0, None, 1, 0.0, 0, True, 2.0, 1.0, 2, 0.1))
+        self.assertIn("about every 0.65 s", settings["current_a_column"])
         complete = [e for e in history if e["event"] == "frequency_complete"]
         self.assertEqual([e["frequency_ghz"] for e in complete], [5.0, 6.0])
         self.assertEqual(sum(e["saved_points"] for e in complete), len(rows))
@@ -402,12 +404,14 @@ class StartTests(Sweep):
         self.assertEqual(long_settle["start_settle_s"], 3.0, "Settle s when it is the longer")
         self.assertEqual(app.STFMR_LOCKIN_CONTINUOUS_SETTLE_TAUS, 0.001, "(this test's own value again)")
 
-    def test_the_start_window_warns_of_a_lag_above_one_percent_of_a_sweep(self):
+    def test_the_start_window_warns_of_a_lag_of_more_than_one_reading(self):
         warning = app.CombinedControlApp._stfmr_lockin_continuous_warning
         self.assertEqual(warning(None), "")
-        self.assertEqual(warning(dict(lag_s=0.06, sweep_s=20.0, tau_s=0.03, rate_a_s=0.05)), "", "30 ms time constants at 0.05 A/s")
-        text = warning(dict(lag_s=2.0, sweep_s=20.0, tau_s=1.0, rate_a_s=0.05))
-        self.assertIn("Lock-in TC 1 s with Sweep 0.05 A/s: the signal follows the field about 2 s late, 0.1 A = 10.0 % of the sweep", text)
+        self.assertEqual(warning(dict(lag_s=0.06, point_s=0.15, sweep_s=20.0, tau_s=0.03, rate_a_s=0.05)), "", "30 ms time constants at 0.05 A/s")
+        self.assertEqual(warning(dict(lag_s=0.1, point_s=0.1, sweep_s=20.0, tau_s=0.05, rate_a_s=0.05)), "", "one reading late is not yet more than one")
+        # The page's own 1 s time constants on a long sweep (-6 to 6 A at 0.05 A/s is 240 s): 2 s = 0.1 A late, whatever the sweep's length.
+        text = warning(dict(lag_s=2.0, point_s=0.15, sweep_s=240.0, tau_s=1.0, rate_a_s=0.05))
+        self.assertIn("Lock-in TC 1 s with Sweep 0.05 A/s: the signal follows the field about 2 s late (0.1 A, more than one reading)", text)
         self.assertIn("A shorter TC or a lower Sweep A/s avoids it.", text)
         # It is the start window's warning (the fifth argument), with the expected time.
         seen = []
@@ -437,6 +441,67 @@ class EndTests(Sweep):
         self.assertNotIn("frequency_complete", [e["event"] for e in history])
         self.assertEqual([kind for kind, _thread in h.gauss.calls if kind in ("begin", "end")], ["begin", "end"], "the 475 is put back")
         self.assertIn(("rf_off",), h.stfmr_lockin_controllers["smb"].calls)
+
+    def test_the_pages_stop_button_during_a_ramp_ends_the_scan_stopped_and_zeroed(self):
+        # The page's own Stop (not the event alone): no timer is pending during a ramp, so the ramp's end must finish the scan.
+        h = self.page(stop="5")
+        pressed = []
+
+        def each_turn():
+            if not pressed and h.gauss.sweep >= 3:
+                pressed.append(True)
+                h.stop_stfmr_lockin_scan()
+        recorder, _worker = self.run_async(h, each_turn)
+        self.assertTrue(pressed)
+        self.error.assert_not_called()
+        self.assertEqual(h.fake.sent(), ["RATE 2.0000", "SETI -1.000", "RATE 0.5000", "SETI 1.000", "STOP", "RATE 2.0000", "SETI 0.000"])
+        self.assertLessEqual(abs(h.fake.current), 0.01)
+        self.assertFalse(h.stfmr_lockin_running)
+        self.assertEqual(events(recorder)[-1]["outcome"], "stopped")
+        self.assertGreaterEqual(len(read_csv(recorder.csv_path)), 3, "the readings taken are saved")
+        self.assertFalse(self.sweeping(h), "the reading thread has ended")
+
+    def test_a_failure_after_a_frequency_ends_the_scan_zeroed(self):
+        # Whatever fails once the ramps are over (here the step to the next frequency) must not leave the scan "running" with
+        # no job and the supply at the ramp's end, where Stop would do nothing.
+        h = self.page()
+        with mock.patch.object(app.CombinedControlApp, "_stfmr_lockin_next_pass", side_effect=RuntimeError("no next pass")):
+            recorder = self.run_scan(h)
+        self.assertIn("no next pass", self.error.call_args.args[1])
+        self.assertFalse(h.stfmr_lockin_running)
+        self.assertEqual(h.fake.sent()[-2:], ["RATE 2.0000", "SETI 0.000"])
+        self.assertLessEqual(abs(h.fake.current), 0.01)
+        self.assertEqual(events(recorder)[-1]["outcome"], "error")
+        self.assertGreater(len(read_csv(recorder.csv_path)), 3, "the ramp's readings are saved")
+
+    def test_a_plot_that_cannot_be_drawn_does_not_end_the_sweep(self):
+        h = self.page(stop="5")
+
+        def redraw():
+            if h.stfmr_lockin_rows:                 # (the start's own, empty, redraw is not the sweep's)
+                raise RuntimeError("no canvas")
+        h._redraw_stfmr_lockin_plot = redraw
+        recorder = self.run_scan(h)
+        self.error.assert_not_called()
+        history = events(recorder)
+        self.assertEqual(history[-1]["outcome"], "completed")
+        notes = [e["text"] for e in history if e["event"] == "note" and "plots could not be redrawn" in e["text"]]
+        self.assertEqual(len(notes), 1, "said once")
+        self.assertIn("no canvas", notes[0])
+        self.assertIn("the readings are saved", notes[0])
+
+    def test_a_reading_that_fails_as_stop_is_pressed_is_said(self):
+        h = self.page(stop="5")
+
+        def both():
+            h.stfmr_lockin_stop_event.set()
+            raise RuntimeError("the 475 did not answer")
+        h.gauss.each_read = self.once_sweeping(h, both)
+        recorder = self.run_scan(h)
+        self.error.assert_not_called()
+        history = events(recorder)
+        self.assertEqual(history[-1]["outcome"], "stopped")
+        self.assertTrue([e for e in history if e["event"] == "note" and "a reading also failed as the scan was stopped: the 475 did not answer" in e["text"]])
 
     def test_stop_while_the_lockin_settles_sends_no_ramp(self):
         h = self.page()
@@ -762,6 +827,81 @@ class CurrentTests(unittest.TestCase):
         self.assertTrue(math.isnan(at([(5.0, math.nan), (6.0, 1.0)], 5.5)), "a current that was never read is not made up")
 
 
+class TimingTests(Sweep):
+    def test_the_supplys_current_counts_at_the_time_rdgi_was_answered(self):
+        # The ramp's check asks RDGI?, RDGV?, OPST? and ERST? and only then hands its reading on: 0.3 s later on the bench.
+        # A row's current is taken from these readings by their times, so the time must be the RDGI?'s.
+        h = self.page(stop="5")
+        fake, ls, answered, handed_on, used = h.fake, h.ls, [], [], []
+        query, update, at = fake.query, ls._update_reading, app.stfmr_current_at
+
+        def slow_query(command):
+            reply = query(command)
+            if command == "RDGI?":
+                answered.append(time.monotonic())
+            elif command == "RDGV?" and self.sweeping(h):
+                self.assertGreaterEqual(ls.current_read_at, answered[-1], "stamped before the next question is asked")
+                time.sleep(0.01)                      # the bench's other questions take time
+            return reply
+
+        def update_reading(*values):
+            handed_on.append((ls.__dict__.get("current_read_at"), time.monotonic()))
+            return update(*values)
+
+        def current_at(polls, when):
+            used.append(list(polls))
+            return at(polls, when)
+        fake.query, ls._update_reading = slow_query, update_reading
+        with mock.patch.object(app, "stfmr_current_at", current_at):
+            self.run_scan(h)
+        self.error.assert_not_called()
+        stamps = {stamp for stamp, _now in handed_on}
+        late = [now - stamp for stamp, now in handed_on if stamp is not None]
+        self.assertTrue(used and late)
+        times = {moment for polls in used for moment, _current in polls[1:]}
+        self.assertTrue(times, "the ramp's own readings of the supply were used")
+        self.assertLessEqual(times, stamps, "each of the supply's readings counts at the time its RDGI? was answered")
+        self.assertGreaterEqual(max(late), 0.009, "(the hand-over is later than that, as on the bench)")
+        for stamp in times:
+            self.assertTrue(any(0.0 <= stamp - moment < 0.005 for moment in answered), "right after the answer")
+
+    def test_a_475_whose_resolution_was_just_changed_gets_half_a_second_before_the_first_ramp(self):
+        waits, wait = [], threading.Event.wait
+
+        def spy(event, timeout=None):
+            waits.append(timeout)
+            return wait(event, timeout)
+        for changed, expected in ((True, 2), (False, 0)):
+            with self.subTest(changed=changed):
+                h = self.page(loop=2)
+                if changed:
+                    h.gauss.fast_restore_mode = (1, 3, 1, 1, 1)      # what the real controller keeps while its setting is changed
+                del waits[:]
+                with mock.patch.object(app, "GAUSS475_MODE_SETTLE_S", 0.0371), mock.patch.object(threading.Event, "wait", spy):
+                    self.run_scan(h)
+                self.error.assert_not_called()
+                self.assertEqual(waits.count(0.0371), expected, "before the first ramp of each of the two frequencies, not before the second ramp")
+        self.assertEqual(app.GAUSS475_MODE_SETTLE_S, 0.5)
+
+    def test_in_a_sweep_the_sr830s_range_is_never_lowered_also_not_before_a_frequency(self):
+        # The stepped scan's reading before each frequency may lower SENS; in a sweep that range would be raised again at
+        # the line, in the ramp, with a gap there.
+        for sweep, lowering in (("0.5", False), ("0", True)):
+            with self.subTest(sweep=sweep):
+                h = self.page(sweep=sweep, stop="7")
+                sr830, asked = h.stfmr_lockin_controllers["830"], []
+                read = sr830.read_sample
+
+                def read_sample(expected, **options):
+                    asked.append(options.get("allow_down", True))
+                    return read(expected, **options)
+                sr830.read_sample = read_sample
+                self.run_scan(h)
+                self.error.assert_not_called()
+                self.assertGreater(len(asked), 3)
+                self.assertEqual(any(asked), lowering, "three frequencies, each with its reading before the first point")
+
+
 class Meter:
     """A 475 session: records what it is sent, in order, with how it was asked."""
 
@@ -791,6 +931,7 @@ class Gauss475Tests(unittest.TestCase):
 
     def test_the_settings(self):
         self.assertEqual((app.GAUSS475_FAST_DC_RESOLUTION, app.GAUSS475_UNIT_CHECK_S), (2, 1.0), "4 3/4 digits: 10 Hz, 30 readings a second")
+        self.assertEqual((app.GAUSS475_FAST_TIME_CONSTANT_S, app.GAUSS475_MODE_SETTLE_S), (0.1, 0.5), "its time constant there; five of them after a change")
 
     def test_five_and_three_quarter_digits_are_set_to_four_and_three_quarters_and_put_back(self):
         controller, fake = self.meter(mode="1,3,2,1,3")
@@ -828,7 +969,9 @@ class Gauss475Tests(unittest.TestCase):
         controller, fake = self.meter(accepts=False)
         with self.assertRaisesRegex(RuntimeError, r"RDGMODE\? read back \(1, 3, 1, 1, 1\) after RDGMODE \(1, 2, 1, 1, 1\)"):
             controller.begin_fast_reading()
-        self.assertIsNone(controller.__dict__.get("fast_restore_mode"), "nothing to put back: it was not changed")
+        self.assertEqual(controller.fast_restore_mode, (1, 3, 1, 1, 1), "what to put back is kept from before the 475 was written to")
+        controller.end_fast_reading()
+        self.assertEqual((fake.mode, controller.fast_restore_mode), ("1,3,1,1,1", None))
         for reply in ("1,3,1", "", "a,b,c,d,e"):
             controller, fake = self.meter(mode=reply)
             with self.assertRaisesRegex(RuntimeError, "RDGMODE\\? answered .* not its five settings"):
@@ -838,6 +981,50 @@ class Gauss475Tests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Lake Shore 475 is not connected"):
             controller.begin_fast_reading()
         controller.end_fast_reading()
+
+    def test_a_475_that_took_the_setting_but_did_not_answer_the_read_back_is_still_put_back(self):
+        # Else it would stay at 4 3/4 digits for good: the next sweep would find it "already fast" and say nothing.
+        controller, fake = self.meter()
+        with mock.patch.object(controller, "read_mode", side_effect=[(1, 3, 1, 1, 1), RuntimeError("VI_ERROR_TMO")]):
+            with self.assertRaisesRegex(RuntimeError, "VI_ERROR_TMO"):
+                controller.begin_fast_reading()
+        self.assertEqual(fake.mode, "1,2,1,1,1", "the 475 did take it")
+        self.assertEqual(controller.fast_restore_mode, (1, 3, 1, 1, 1))
+        controller.end_fast_reading()               # the sweep's own end, or the disconnect
+        self.assertEqual((fake.mode, controller.fast_restore_mode), ("1,3,1,1,1", None))
+
+    def test_answers_that_are_out_of_step_with_the_questions_are_an_error_not_a_field(self):
+        # After a reading that timed out, a late answer can be read as the answer to the next question.
+        controller, fake = self.meter(unit="+000.213E+03")
+        with self.assertRaisesRegex(RuntimeError, r"answered '\+000\.213E\+03' to UNIT\?, not a unit \(1 to 4\): its answers are out of step"):
+            controller.read_field_fast()
+        for reply in ("1", "1,2,1,1,1"):
+            controller, fake = self.meter(field=reply)
+            with self.assertRaises((RuntimeError, ValueError)) as caught:
+                controller.read_field_fast()
+            if reply == "1":
+                self.assertRegex(str(caught.exception), r"answered '1' to RDGFIELD\?, not a field: its answers are out of step")
+
+    def test_after_a_reading_that_failed_the_unit_is_asked_again_first(self):
+        controller, fake = self.meter()
+        controller.read_field_fast()
+        read, fails = fake.read, [TimeoutError("VI_ERROR_TMO")]
+
+        def failing_read():
+            if fails:
+                fake.commands.append(("read",))
+                raise fails.pop()
+            return read()
+        fake.read = failing_read
+        with self.assertRaises(TimeoutError):
+            controller.read_field_fast()
+        del fake.commands[:]
+        fake.unit = "+000.213E+03"                  # the late answer, read as the unit's
+        with self.assertRaisesRegex(RuntimeError, "out of step"):
+            controller.read_field_fast()
+        self.assertEqual(fake.commands, [("query", "UNIT?")], "caught at the unit's question: no field is taken from a 475 one answer behind")
+        fake.unit = "1"
+        self.assertEqual(controller.read_field_fast()["field"], 213.0)
 
     def test_a_reading_is_the_field_alone_with_no_wait_before_the_answer_on_gpib(self):
         # The lab's LabVIEW program: VISA Write "RDGFIELD?", VISA Read, answered in 6 ms (NI I/O Trace, 2026-12-01).
@@ -879,8 +1066,11 @@ class Gauss475Tests(unittest.TestCase):
         self.assertEqual(controller.read_field_fast()["unit"], "T")
 
     def test_a_reading_that_is_not_a_number_is_refused(self):
-        controller, fake = self.meter(field="nan")
+        controller, fake = self.meter(field="+9.999E+999")
         with self.assertRaisesRegex(RuntimeError, "non-finite"):
+            controller.read_field_fast()
+        controller, fake = self.meter(field="nan")
+        with self.assertRaisesRegex(RuntimeError, "not a field"):
             controller.read_field_fast()
         controller.instrument = None
         with self.assertRaisesRegex(RuntimeError, "Lake Shore 475 is not connected"):

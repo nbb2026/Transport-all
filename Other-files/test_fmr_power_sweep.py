@@ -125,6 +125,24 @@ class ThePage(unittest.TestCase):
         made = inspect.getsource(app.CombinedControlApp.__init__).replace("'", '"')
         self.assertIn('self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=True) for name in STFMR_S_PARAMETERS}', made)
 
+    def test_output_port_ticks_the_s_parameters_of_that_port(self):
+        """User, 2026-12-10: "add a selection for port 1 output or port2. if port 1 output then measure the S11 and S21"."""
+        self.assertEqual(app.STFMR_FMR_PORT_CHOICES, ("Port 1", "Port 2", "Port 1 + 2"))
+        made = inspect.getsource(app.CombinedControlApp.__init__).replace("'", '"')
+        self.assertIn("self.stfmr_fmr_port_var = tk.StringVar(value=STFMR_FMR_PORT_CHOICES[-1])", made)
+        a = fmr_run.bare_app()
+        a.stfmr_fmr_port_var = fmr_run.Var("Port 1")
+        a.stfmr_fmr_sparam_vars = {name: fmr_run.Var(True) for name in app.STFMR_S_PARAMETERS}
+        for port, ticked, driven in (("Port 1", {"S11", "S21"}, (1,)), ("Port 2", {"S22", "S12"}, (2,)), ("Port 1 + 2", set(app.STFMR_S_PARAMETERS), (1, 2))):
+            a.stfmr_fmr_port_var.set(port)
+            a._stfmr_fmr_port_changed()
+            chosen = {name for name, variable in a.stfmr_fmr_sparam_vars.items() if variable.get()}
+            self.assertEqual(chosen, ticked, port)
+            self.assertEqual(app.STFMRPNAFMRController.source_ports_for(chosen), driven, "the PNA drives that port alone")
+        page = inspect.getsource(app.CombinedControlApp.build_stfmr_ui).replace("'", '"')
+        self.assertIn("self._stfmr_fmr_port_box(scan_controls, 5)", page)
+        self.assertIn("self._stfmr_fmr_port_box(fixed_ticks, 5)", page)
+
     def test_the_fixed_field_sweep_has_its_own_tab(self):
         """User, 2026-12-10: "move fixed-field frequency sweep to another individual module"."""
         self.assertEqual(app.STFMR_FREQUENCY_TAB_TEXT, "FMR frequency")

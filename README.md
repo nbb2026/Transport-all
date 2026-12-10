@@ -84,6 +84,10 @@ on the STFMR page.
   2026-12-10: "default 2GHz to 12GHz, step 1GHz", then "default -5dBm to -5dBm, step 2dBm").
 - The scan's currents open at -15 to 15 A in 0.1 A steps (user, 2026-12-10: "default -15A to 15A, step 0.1A"; were
   -1 to 1 A in 0.05). The page opens on the LS648; with the 4886 chosen the scan refuses more than its 10 A.
+- **Output port** beside the S-parameter ticks (FMR and FMR frequency tabs; user, 2026-12-10: "add a selection for
+  port 1 output or port2. if port 1 output then measure the S11 and S21"): Port 1 ticks S11 and S21, Port 2 ticks S22
+  and S12, Port 1 + 2 ticks all four (as the page opens). The PNA drives only the port the ticked S-parameters
+  need; the ticks can still be changed by hand.
 - The page opens with all four S-parameters ticked (user, 2026-12-10: "default click them all").
 - The fixed-field frequency sweep is on its own tab, **FMR frequency**, with its plot (user, 2026-12-10: "move
   fixed-field frequency sweep to another individual module"). Its box also shows what the sweep reads from the FMR

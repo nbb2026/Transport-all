@@ -96,8 +96,10 @@ SOURCE_REPLACE = (
     # Its box, in the row of the S-parameter ticks.
     ("            ttk.Checkbutton(scan_controls, text=name, variable=self.stfmr_fmr_sparam_vars[name]).grid(row=0, column=index, padx=3, sticky='w')\n",
      "            ttk.Checkbutton(scan_controls, text=name, variable=self.stfmr_fmr_sparam_vars[name]).grid(row=0, column=index, padx=3, sticky='w')\n"
-     "        ttk.Label(scan_controls, text='Sweep A/s (0 = stepped):').grid(row=0, column=5, sticky='e', padx=(14, 2))\n"
-     "        ttk.Entry(scan_controls, textvariable=self.stfmr_fmr_sweep_rate_var, width=7).grid(row=0, column=6, sticky='w')\n"),
+     "        self._stfmr_fmr_port_box(scan_controls, 5)\n"
+     "        ttk.Label(scan_controls, text='Sweep A/s (0 = stepped):').grid(row=0, column=7, sticky='e', padx=(14, 2))\n"
+     "        ttk.Entry(scan_controls, textvariable=self.stfmr_fmr_sweep_rate_var, width=7).grid(row=0, column=8, sticky='w')\n"),
+    ('        scan_controls.columnconfigure(6, weight=1)\n', '        scan_controls.columnconfigure(8, weight=1)\n'),
     # A continuous sweep has a thousand points and more: its plot keeps the line and leaves the markers out.
     ('            for px, py in points:\n                canvas.create_oval(px - 2.5, py - 2.5, px + 2.5, py + 2.5, fill=color, outline=color)\n            legend_columns = max(1, min(4, len(series)))\n',
      '            for px, py in (points if len(points) <= STFMR_FMR_PLOT_MARKER_POINTS or not self.__dict__.get("stfmr_fmr_continuous") else ()):\n                canvas.create_oval(px - 2.5, py - 2.5, px + 2.5, py + 2.5, fill=color, outline=color)\n            legend_columns = max(1, min(4, len(series)))\n'),
@@ -470,7 +472,7 @@ SOURCE_REPLACE = (
     ("        fixed_secondary_fields = (('Field tol. G:', self.stfmr_frequency_tolerance_var), ('Feedback wait s:', self.stfmr_frequency_settle_var))\n        for row, fields in enumerate((fixed_primary_fields, fixed_secondary_fields)):\n",
      "        fixed_secondary_fields = (('Field tol. G:', self.stfmr_frequency_tolerance_var), ('Feedback wait s:', self.stfmr_frequency_settle_var), ('Comp. V:', self.stfmr_fmr_voltage_limit_var))\n        fixed_power_fields = (('P start dBm:', self.stfmr_fmr_power_var), ('P stop dBm:', self.stfmr_fmr_power_stop_var), ('P step dB:', self.stfmr_fmr_power_step_var))\n        for row, fields in enumerate((fixed_primary_fields, fixed_power_fields, fixed_secondary_fields)):\n"),
     ('        frequency_buttons = ttk.Frame(frequency)\n        frequency_buttons.grid(row=1, column=0, sticky="w", pady=(4, 0))\n',
-     '        fixed_ticks = ttk.Frame(frequency)\n        fixed_ticks.grid(row=2, column=0, sticky="w", pady=(2, 0))\n        ttk.Label(fixed_ticks, text="S-parameters:").grid(row=0, column=0, sticky="e")\n        for index, name in enumerate(STFMR_S_PARAMETERS, start=1):\n            ttk.Checkbutton(fixed_ticks, text=name, variable=self.stfmr_fmr_sparam_vars[name]).grid(row=0, column=index, padx=3, sticky=\'w\')\n        frequency_buttons = ttk.Frame(frequency)\n        frequency_buttons.grid(row=3, column=0, sticky="w", pady=(4, 0))\n'),
+     '        fixed_ticks = ttk.Frame(frequency)\n        fixed_ticks.grid(row=2, column=0, sticky="w", pady=(2, 0))\n        ttk.Label(fixed_ticks, text="S-parameters:").grid(row=0, column=0, sticky="e")\n        for index, name in enumerate(STFMR_S_PARAMETERS, start=1):\n            ttk.Checkbutton(fixed_ticks, text=name, variable=self.stfmr_fmr_sparam_vars[name]).grid(row=0, column=index, padx=3, sticky=\'w\')\n        self._stfmr_fmr_port_box(fixed_ticks, 5)\n        frequency_buttons = ttk.Frame(frequency)\n        frequency_buttons.grid(row=3, column=0, sticky="w", pady=(4, 0))\n'),
     ('        self.stfmr_frequency_save_button.grid(row=0, column=1, padx=(0, 6))\n        frequency_progress_row = ttk.Frame(frequency)\n        frequency_progress_row.grid(row=2, column=0, sticky="sew", pady=(5, 2))\n',
      '        self.stfmr_frequency_save_button.grid(row=0, column=2, padx=(0, 6))\n        ttk.Button(frequency_buttons, text=\'Stop / zero\', command=self.stop_stfmr_fmr_scan).grid(row=0, column=1, padx=(0, 6))\n        frequency_progress_row = ttk.Frame(frequency)\n        frequency_progress_row.grid(row=4, column=0, sticky="sew", pady=(5, 2))\n'),
     ('        self._arrange_pair_by_width(scans, scan, frequency, gap=6)\n',
@@ -486,7 +488,8 @@ SOURCE_REPLACE = (
     # The FMR page opens with all four S-parameters ticked (user, 2026-12-10: "default click them all"; that morning
     # "default use S12", before that S21 alone).
     ("        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name == 'S21') for name in STFMR_S_PARAMETERS}\n",
-     "        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=True) for name in STFMR_S_PARAMETERS}\n"),
+     "        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=True) for name in STFMR_S_PARAMETERS}\n"
+     "        self.stfmr_fmr_port_var = tk.StringVar(value=STFMR_FMR_PORT_CHOICES[-1])\n"),
     # The plot: one curve for each (power, frequency, S-parameter); the power is in the legend when there is more than one.
     ("        frequencies = sorted({float(row['pna_frequency_hz']) for row in rows})\n        series_count = max(1, len(frequencies) * max(1, len(selected)))\n",
      "        frequencies = sorted({float(row['pna_frequency_hz']) for row in rows})\n"
@@ -545,6 +548,12 @@ STFMR_FMR_PLOT_MARKER_POINTS = 300          # a series longer than this is drawn
 # The page opens with one power, -5 dBm (user, 2026-12-10: "default -5dBm to -5dBm, step 2dBm"; earlier that day -10 to 0).
 STFMR_FMR_DEFAULT_POWER_START_DBM = STFMR_FMR_DEFAULT_POWER_STOP_DBM = -5.0
 STFMR_FMR_DEFAULT_POWER_STEP_DB = 2.0
+# "Output port" beside the S-parameter ticks (user, 2026-12-10: "add a selection for port 1 output or port2. if port 1
+# output then measure the S11 and S21"): choosing a port ticks the two S-parameters measured with that port driving
+# (the PNA drives the port an S-parameter names second, so nothing else is sent for it).  The ticks can still be
+# changed by hand afterwards.  The page opens on both ports, all four ticked ("default click them all", the same day).
+STFMR_FMR_PORT_PARAMETERS = {"Port 1": ("S11", "S21"), "Port 2": ("S22", "S12"), "Port 1 + 2": ("S11", "S21", "S12", "S22")}
+STFMR_FMR_PORT_CHOICES = tuple(STFMR_FMR_PORT_PARAMETERS)
 STFMR_FMR_MAX_POWERS = 1000                 # as the STFMR page
 STFMR_PNA_POWER_RESOLUTION_DIGITS = 2       # the list's values are rounded to 0.01 dB
 
@@ -855,6 +864,19 @@ class CombinedControlApp:
             self._start_stfmr_fmr_continuous_scan(rate)
         else:
             self._start_stfmr_fmr_stepped_scan()
+
+    def _stfmr_fmr_port_box(self, parent, column: int) -> None:
+        ttk.Label(parent, text="Output port:").grid(row=0, column=column, sticky="e", padx=(14, 2))
+        box = ttk.Combobox(parent, textvariable=self.stfmr_fmr_port_var, values=STFMR_FMR_PORT_CHOICES, state="readonly", width=10)
+        box.grid(row=0, column=column + 1, sticky="w")
+        box.bind("<<ComboboxSelected>>", self._stfmr_fmr_port_changed, add="+")
+
+    def _stfmr_fmr_port_changed(self, _event=None) -> None:
+        wanted = STFMR_FMR_PORT_PARAMETERS.get(self.stfmr_fmr_port_var.get())
+        if wanted is None:
+            return
+        for name, variable in self.stfmr_fmr_sparam_vars.items():
+            variable.set(name in wanted)
 
     def _stfmr_fmr_powers(self, start_dbm: float) -> tuple[float, ...]:
         """The scan's PNA powers: from P start (as _stfmr_fmr_inputs read it) to P stop in P step; P start alone on a page without those two boxes."""

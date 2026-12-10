@@ -6346,6 +6346,7 @@ class CombinedControlApp:
         self.stfmr_frequency_recorder: ScanRunRecorder | None = None
         self.stfmr_frequency_run_directory: Path | None = None
         self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=True) for name in STFMR_S_PARAMETERS}
+        self.stfmr_fmr_port_var = tk.StringVar(value=STFMR_FMR_PORT_CHOICES[-1])
         self.stfmr_fmr_status_var = tk.StringVar(value="Not scanned yet")
         self.stfmr_fmr_progress = None
         self.stfmr_fmr_rows: list[dict[str, object]] = []
@@ -6815,12 +6816,13 @@ class CombinedControlApp:
                 ttk.Entry(parameter_grid, textvariable=variable, width=7).grid(row=row, column=column + 1, padx=(0, 4), pady=1)
         scan_controls = ttk.Frame(scan)
         scan_controls.grid(row=2, column=0, columnspan=15, sticky="ew", pady=(2, 0))
-        scan_controls.columnconfigure(6, weight=1)
+        scan_controls.columnconfigure(8, weight=1)
         ttk.Label(scan_controls, text="S-parameters:").grid(row=0, column=0, sticky="e")
         for index, name in enumerate(STFMR_S_PARAMETERS, start=1):
             ttk.Checkbutton(scan_controls, text=name, variable=self.stfmr_fmr_sparam_vars[name]).grid(row=0, column=index, padx=3, sticky='w')
-        ttk.Label(scan_controls, text='Sweep A/s (0 = stepped):').grid(row=0, column=5, sticky='e', padx=(14, 2))
-        ttk.Entry(scan_controls, textvariable=self.stfmr_fmr_sweep_rate_var, width=7).grid(row=0, column=6, sticky='w')
+        self._stfmr_fmr_port_box(scan_controls, 5)
+        ttk.Label(scan_controls, text='Sweep A/s (0 = stepped):').grid(row=0, column=7, sticky='e', padx=(14, 2))
+        ttk.Entry(scan_controls, textvariable=self.stfmr_fmr_sweep_rate_var, width=7).grid(row=0, column=8, sticky='w')
         sweep_buttons = ttk.Frame(scan)
         sweep_buttons.grid(row=3, column=0, columnspan=15, sticky="w", pady=(4, 0))
         self.stfmr_fmr_start_button = ttk.Button(sweep_buttons, text='Start multi-frequency sweep', command=self.start_stfmr_fmr_scan, state='disabled')
@@ -6863,6 +6865,7 @@ class CombinedControlApp:
         ttk.Label(fixed_ticks, text="S-parameters:").grid(row=0, column=0, sticky="e")
         for index, name in enumerate(STFMR_S_PARAMETERS, start=1):
             ttk.Checkbutton(fixed_ticks, text=name, variable=self.stfmr_fmr_sparam_vars[name]).grid(row=0, column=index, padx=3, sticky='w')
+        self._stfmr_fmr_port_box(fixed_ticks, 5)
         frequency_buttons = ttk.Frame(frequency)
         frequency_buttons.grid(row=3, column=0, sticky="w", pady=(4, 0))
         self.stfmr_frequency_start_button = ttk.Button(frequency_buttons, text='Fixed-field frequency sweep', command=self.start_stfmr_frequency_scan, state='disabled')
@@ -13132,6 +13135,17 @@ class CombinedControlApp:
             self._start_stfmr_fmr_continuous_scan(rate)
         else:
             self._start_stfmr_fmr_stepped_scan()
+    def _stfmr_fmr_port_box(self, parent, column: int) -> None:
+        ttk.Label(parent, text="Output port:").grid(row=0, column=column, sticky="e", padx=(14, 2))
+        box = ttk.Combobox(parent, textvariable=self.stfmr_fmr_port_var, values=STFMR_FMR_PORT_CHOICES, state="readonly", width=10)
+        box.grid(row=0, column=column + 1, sticky="w")
+        box.bind("<<ComboboxSelected>>", self._stfmr_fmr_port_changed, add="+")
+    def _stfmr_fmr_port_changed(self, _event=None) -> None:
+        wanted = STFMR_FMR_PORT_PARAMETERS.get(self.stfmr_fmr_port_var.get())
+        if wanted is None:
+            return
+        for name, variable in self.stfmr_fmr_sparam_vars.items():
+            variable.set(name in wanted)
     def _stfmr_fmr_powers(self, start_dbm: float) -> tuple[float, ...]:
         """The scan's PNA powers: from P start (as _stfmr_fmr_inputs read it) to P stop in P step; P start alone on a page without those two boxes."""
         state = self.__dict__
@@ -14646,6 +14660,8 @@ def main() -> None:
         app.executor.shutdown(wait=False, cancel_futures=True)
 STFMR_FMR_DEFAULT_POWER_START_DBM = STFMR_FMR_DEFAULT_POWER_STOP_DBM = -5.0
 STFMR_FMR_DEFAULT_POWER_STEP_DB = 2.0
+STFMR_FMR_PORT_PARAMETERS = {"Port 1": ("S11", "S21"), "Port 2": ("S22", "S12"), "Port 1 + 2": ("S11", "S21", "S12", "S22")}
+STFMR_FMR_PORT_CHOICES = tuple(STFMR_FMR_PORT_PARAMETERS)
 STFMR_FMR_MAX_POWERS = 1000                 # as the STFMR page
 STFMR_PNA_POWER_RESOLUTION_DIGITS = 2       # the list's values are rounded to 0.01 dB
 def fmr_power_levels(start_dbm, stop_dbm, step_db) -> tuple[float, ...]:

@@ -1199,8 +1199,8 @@ SOURCE_REPLACE = (
     # 200G"); since 2026-12-07 the nine fields 7000 → 1200 (user: "7000 → 5900 → 5000 → 4100 → 3400 → 2800 → 2200 →
     # 1700 → 1200 Oe use this for RT-SHHV scan field default sequence ... only use this for Angle+Field scan pls."), in
     # SHHV and Auto-SHHV; since later that day the seven fields 6500 → 1000 (user: "6500 → 5200 → 4100 → 3100 → 2300 → 1600 → 1000 Oe for RT"); since 2026-12-08 the nine fields 7000 → 1000
-    # (user: "7000, 5900, 4900, 4000, 3300, 2600, 2000, 1500, 1000 for RT-SHHV default field sequence").  PHE's own is 1000 alone.
-    ("                         defaults=('200, 300, 400, 500, 600, 700, 800, 900, 1000',),\n", "                         defaults=('7000, 5900, 4900, 4000, 3300, 2600, 2000, 1500, 1000',),\n"),
+    # (user: "7000, 5900, 4900, 4000, 3300, 2600, 2000, 1500, 1000 for RT-SHHV default field sequence"); since 2026-12-11 the same nine upwards, 1000 → 7000 (user's figure of the box: "use this sequence for default in SHHV in RT & PPMS-Magnon").  PHE's own is 1000 alone.
+    ("                         defaults=('200, 300, 400, 500, 600, 700, 800, 900, 1000',),\n", "                         defaults=('1000, 1500, 2000, 2600, 3300, 4000, 4900, 5900, 7000',),\n"),
     # Wide window: Field G / ± / Set field right of the LS475's line, on its row; the supply's line spans both columns
     # (user, 2026-12-06: "put the field G on the right of LS475 not connected row in all module in RT pls.").
     ("                        widget.grid(in_=instruments, row=index, column=1, columnspan=1, sticky='w', padx=(RTE_LIVE_BESIDE_PAD_PX, 0), pady=0)\n",

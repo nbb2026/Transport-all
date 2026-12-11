@@ -414,14 +414,14 @@ class ThePage(unittest.TestCase):
         self.assertEqual(panel.rte_scan_note.get(), "Single-Angle: Stage °; field G")
         panel.ppms_simple_mode.set("Angle+Field")
         panel._rte_mode_changed()
-        self.assertEqual(panel.rte_outer_ranges["Angle+Field"][0].get(), "7000, 5900, 4900, 4000, 3300, 2600, 2000, 1500, 1000")
+        self.assertEqual(panel.rte_outer_ranges["Angle+Field"][0].get(), "1000, 1500, 2000, 2600, 3300, 4000, 4900, 5900, 7000")
 
     def test_shhv_angle_field_starts_with_the_users_fields_and_w_field_is_gone(self):
         """User, 2026-12-07: "7000 → 5900 → 5000 → 4100 → 3400 → 2800 → 2200 → 1700 → 1200 Oe use this for RT-SHHV scan
         field default sequence. delete the Wfield scan mode. only use this for Angle+Field scan pls."."""
-        fields = "7000, 5900, 4900, 4000, 3300, 2600, 2000, 1500, 1000"  # since 2026-12-08 (user: "7000, 5900, 4900, 4000, 3300, 2600, 2000, 1500, 1000 for RT-SHHV default field sequence")
+        fields = "1000, 1500, 2000, 2600, 3300, 4000, 4900, 5900, 7000"  # since 2026-12-08 (user: "7000, 5900, 4900, 4000, 3300, 2600, 2000, 1500, 1000 for RT-SHHV default field sequence"); upwards since 2026-12-11
         self.assertEqual(app.RTE_OUTER_ROWS["Angle+Field"]["defaults"], (fields,))
-        self.assertEqual([abs(v) for v in app.rte_outer_list_plan(fields)], [7000.0, 5900.0, 4900.0, 4000.0, 3300.0, 2600.0, 2000.0, 1500.0, 1000.0])
+        self.assertEqual([abs(v) for v in app.rte_outer_list_plan(fields)], [1000.0, 1500.0, 2000.0, 2600.0, 3300.0, 4000.0, 4900.0, 5900.0, 7000.0])
         self.assertLessEqual(7000.0, app.RTE_OUTER_FIELD_MAX_G)
         self.assertNotIn("Angle+W-Field", app.RTE_OUTER_ROWS)
         self.assertNotIn("Angle+W-Field", app.RTE_SCAN_NOTES)

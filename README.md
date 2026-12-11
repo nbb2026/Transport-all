@@ -268,8 +268,8 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   reading is in range. The later points keep the rule above (three low points in a row).
 - **Angle+W-Field** (SHHV tab, 2026-12-04 to 2026-12-07) is deleted (user, 2026-12-07: "delete the Wfield scan
   mode. only use this for Angle+Field scan pls."); older SHHV files may say `scan_mode` "Angle+W-Field".
-  SHHV's and Auto-SHHV's **Angle+Field** "Outer field G" list opens as 1000, 1500, 2000, 2600, 3300,
-  4000, 4900, 5900, 7000 (user, 2026-12-11; the same nine downwards from 2026-12-08; 6500 … 1000 in 7 fields before); PHE's opens as 1000.
+  SHHV's and Auto-SHHV's **Angle+Field** "Outer field G" list opens as 7000, 5900, 4900, 4000, 3300, 2600,
+  2000, 1500, 1000 (user, 2026-12-08; 6500 … 1000 in 7 fields before); PHE's opens as 1000.
 - **Single-Angle** (SHHV tab; 2026-12-04, user: "add a single angle scan in SHHV, the field is only 200 Oe
   default."): the same angle scan with its own "Outer field G" box, which opens as the one field 200 G (a
   typed list still works). The sweep starts at whichever end is nearer to the stage. Rows say `scan_mode`

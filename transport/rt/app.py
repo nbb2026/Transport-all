@@ -1938,7 +1938,7 @@ SWITCH_PULSE_DONE_MARGIN_S = 0.2
 SWITCH_READ_SETTLE_TAUS = 5.0
 RTE_OUTER_ROWS = {
     'Angle+Field': dict(label='Outer field G:',
-                         defaults=('1000, 1500, 2000, 2600, 3300, 4000, 4900, 5900, 7000',),
+                         defaults=('7000, 5900, 4900, 4000, 3300, 2600, 2000, 1500, 1000',),
                          index_column='outer_field_index', listed=True),
     'Single-Angle': dict(label='Outer field G:', defaults=('200',), index_column='outer_field_index', listed=True),
     'Angle+Current': dict(label='Outer 6221 mA RMS:', defaults=('0.01', '1', '0.01'),

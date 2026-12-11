@@ -3834,6 +3834,7 @@ class STFMRPNAFMRController:
             errors = self._read_errors()
             if errors:
                 raise RuntimeError(f"the PNA refused part of the FMR set-up: {'; '.join(errors)}")
+            fmr_apply_cal_set(self, frequency)
             self._write("OUTP ON")
             self._query("*OPC?")
             return actual_powers
@@ -6635,6 +6636,8 @@ class CombinedControlApp:
         self.stfmr_tab = ttk.Frame(self.notebook)
         self.stfmr_frequency_tab = ttk.Frame(self.notebook)
         self.stfmr_lockin_tab = ttk.Frame(self.notebook)
+        self.fmr_cal_tab = ttk.Frame(self.notebook)
+        self.notebook.add(self.fmr_cal_tab, text=FMR_CAL_TAB_TEXT)
         self.notebook.add(self.stfmr_tab, text="FMR")
         self.notebook.add(self.stfmr_frequency_tab, text=STFMR_FREQUENCY_TAB_TEXT)
         self.notebook.add(self.stfmr_lockin_tab, text="STFMR")
@@ -6649,10 +6652,12 @@ class CombinedControlApp:
         self.build_stfmr_ui()
         self._fmr_scan_beside_the_field_output()
         self._fmr_two_s_plots()
+        self._fmr_build_cal_tab()
         self.build_stfmr_lockin_ui()
         self._fmr_build_status_strip()
         self.fmr_connection_frame.bind("<Configure>", self._fmr_flow_connections, add="+")
         self._fmr_flow_connections()
+        self.notebook.select(self.stfmr_tab)
         self.notebook.bind("<<NotebookTabChanged>>", self._fmr_show_magnet_on_shown_page, add="+")
         self.led_log_frame = ttk.LabelFrame(self.log_tab, text="Program communication log", padding=5)
         self.led_log_frame.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
@@ -10732,6 +10737,7 @@ class CombinedControlApp:
         return max(tail) - min(tail) <= tolerance
     def _stfmr_fmr_inputs(self):
         required = (self._stfmr_magnet_key(), "gauss", "vna")
+        self._fmr_cal_not_running()
         missing = [key for key in required if not self.stfmr_controllers[key].connected]
         if missing:
             raise RuntimeError(f"Connect the {self._stfmr_supply_label()}, 475 and PNA before starting FMR")
@@ -10770,6 +10776,7 @@ class CombinedControlApp:
         return acquire
     def _stfmr_frequency_inputs(self):
         required = (self._stfmr_magnet_key(), "gauss", "vna")
+        self._fmr_cal_not_running()
         if any(not self.stfmr_controllers[key].connected for key in required):
             raise RuntimeError(f'Connect the {self._stfmr_supply_label()}, 475 and PNA before starting the frequency sweep')
         supply = self._stfmr_supply()
@@ -11256,7 +11263,7 @@ class CombinedControlApp:
                     actual_powers = future.result()
                     self.stfmr_fmr_actual_power_by_port = dict(actual_powers)
                 self._stfmr_fmr_scan_log(
-                    "fmr", "pna_configured", frequency_hz=frequency_hz, power_dbm=self.stfmr_fmr_power_dbm,
+                    "fmr", "pna_configured", frequency_hz=frequency_hz, power_dbm=self.stfmr_fmr_power_dbm, pna_cal_set=self.stfmr_controllers["vna"].__dict__.get("cal_set", ""),
                     frequency_index=self.stfmr_fmr_frequency_index + 1,
                     actual_power_dbm={str(port): actual for port, actual in
                                       self.stfmr_fmr_actual_power_by_port.items()},
@@ -11976,6 +11983,9 @@ class CombinedControlApp:
         future.add_done_callback(lambda _future: self.post_ui(finished))
     def disconnect_stfmr_device(self, key: str) -> None:
         if key in FMR_SHARED_INSTRUMENTS and self._fmr_page_busy("stfmr"):
+            return
+        if key == "vna" and self.__dict__.get("fmr_cal_running") and not self.closing:
+            messagebox.showerror(FMR_CAL_TAB_TEXT, "The PNA is being calibrated: press Stop on the PNA cal tab first", parent=self.root)
             return
         if key == "lakeshore" and (self._stfmr_scans_busy() or self._stfmr_magnet_jobs_pending()):
             return
@@ -12735,6 +12745,9 @@ class CombinedControlApp:
             return
         self.stfmr_closed = True
         self.stfmr_fmr_stop_event.set()
+        cal_stop = self.__dict__.get("fmr_cal_stop_event")
+        if cal_stop is not None:
+            cal_stop.set()
         self.stfmr_frequency_stop_event.set()
         field_stop = self.__dict__.get("stfmr_field_stop_event")
         if field_stop is not None:
@@ -13074,6 +13087,156 @@ class CombinedControlApp:
                 self.executor.shutdown(wait=False, cancel_futures=True)
                 self.post_ui(finish_window_close)
         threading.Thread(target=close_everything, name="fmr-safe-shutdown", daemon=True).start()
+    def _fmr_build_cal_tab(self) -> None:
+        tab, pad = self.fmr_cal_tab, self._ui_px(8, 5)
+        tab.columnconfigure(0, weight=1)
+        tab.rowconfigure(1, weight=1)
+        box = ttk.LabelFrame(tab, text="ECal of ports 1 and 2 (N4694A), one calibration for each frequency", padding=pad)
+        box.grid(row=0, column=0, sticky="ew", padx=pad, pady=(pad, 0))
+        self.fmr_cal_start_var = tk.StringVar(value=self.stfmr_fmr_frequency_var.get())
+        self.fmr_cal_stop_var = tk.StringVar(value=self.stfmr_fmr_frequency_stop_var.get())
+        self.fmr_cal_step_var = tk.StringVar(value=self.stfmr_fmr_frequency_step_var.get())
+        self.fmr_cal_power_var = tk.StringVar(value=self.stfmr_fmr_power_var.get())
+        row = ttk.Frame(box)
+        row.grid(row=0, column=0, sticky="w")
+        for column, (text, variable) in enumerate((("Start GHz:", self.fmr_cal_start_var), ("Stop GHz:", self.fmr_cal_stop_var),
+                                                   ("Step GHz:", self.fmr_cal_step_var), ("Power dBm:", self.fmr_cal_power_var))):
+            ttk.Label(row, text=text).grid(row=0, column=2 * column, sticky="e", padx=(0 if column == 0 else 12, 2))
+            ttk.Entry(row, textvariable=variable, width=7).grid(row=0, column=2 * column + 1, sticky="w")
+        ttk.Button(row, text="Same as the FMR tab", command=self._fmr_cal_copy_fmr).grid(row=0, column=8, padx=(12, 0))
+        buttons = ttk.Frame(box)
+        buttons.grid(row=1, column=0, sticky="ew", pady=(pad, 0))
+        buttons.columnconfigure(3, weight=1)
+        self.fmr_cal_button = ttk.Button(buttons, text="Calibrate ports 1+2", command=self._fmr_cal_start)
+        self.fmr_cal_button.grid(row=0, column=0)
+        self.fmr_cal_stop_button = ttk.Button(buttons, text="Stop", command=self._fmr_cal_stop, state="disabled")
+        self.fmr_cal_stop_button.grid(row=0, column=1, padx=(6, 0))
+        self.fmr_cal_list_button = ttk.Button(buttons, text="List saved", command=self._fmr_cal_list)
+        self.fmr_cal_list_button.grid(row=0, column=2, padx=(6, 0))
+        self.fmr_cal_status_var = tk.StringVar(value="Not calibrated in this session")
+        ttk.Label(buttons, textvariable=self.fmr_cal_status_var).grid(row=0, column=3, sticky="w", padx=(12, 0))
+        self.fmr_cal_progress = ttk.Progressbar(box, mode="determinate")
+        self.fmr_cal_progress.grid(row=2, column=0, sticky="ew", pady=(pad, 0))
+        ttk.Label(box, wraplength=self._ui_px(900, 620), justify="left", text=(
+            "Plug the ECal module's USB cable into the PNA and put its ports A and B on the ends of the port 1 and port 2 "
+            "cables (either way round: the PNA finds which). Each frequency is calibrated in CW with one point at this power "
+            "and the PNA's present IF bandwidth, and saved on the PNA as TFMR_<kHz>kHz. The FMR and FMR frequency scans then "
+            "switch on the calibration of each frequency they measure; a frequency with none is measured uncorrected. "
+            "No amplifier between the PNA and the ECal: it takes +10 dBm at most.")
+        ).grid(row=3, column=0, sticky="w", pady=(pad, 0))
+        results = ttk.LabelFrame(tab, text="Calibrations", padding=pad)
+        results.grid(row=1, column=0, sticky="nsew", padx=pad, pady=pad)
+        results.rowconfigure(0, weight=1)
+        results.columnconfigure(0, weight=1)
+        self.fmr_cal_text = tk.Text(results, height=8, wrap="none", state="disabled", font=(self.mono_font_family, self.ui_small_font_size), relief="flat")
+        self.fmr_cal_text.grid(row=0, column=0, sticky="nsew")
+        self.fmr_cal_running = False
+        self.fmr_cal_stop_event = threading.Event()
+    def _fmr_cal_copy_fmr(self) -> None:
+        for mine, theirs in ((self.fmr_cal_start_var, self.stfmr_fmr_frequency_var), (self.fmr_cal_stop_var, self.stfmr_fmr_frequency_stop_var),
+                             (self.fmr_cal_step_var, self.stfmr_fmr_frequency_step_var), (self.fmr_cal_power_var, self.stfmr_fmr_power_var)):
+            mine.set(theirs.get())
+    def _fmr_cal_say(self, line: str) -> None:
+        text = self.fmr_cal_text
+        text.configure(state="normal")
+        text.insert("end", f"{time.strftime('%H:%M:%S')}  {line}\n")
+        text.see("end")
+        text.configure(state="disabled")
+        self.append_log(f"PNA cal: {line}")
+    def _fmr_cal_not_running(self) -> None:
+        if self.__dict__.get("fmr_cal_running"):
+            raise RuntimeError(f"The PNA is being calibrated ({FMR_CAL_TAB_TEXT} tab): wait for it to end or press Stop there")
+    def _fmr_cal_inputs(self):
+        vna = self.stfmr_controllers["vna"]
+        if not vna.connected:
+            raise RuntimeError("Connect the PNA first (Instrument connections)")
+        if self._fmr_page_busy("fmr"):
+            raise RuntimeError("An FMR scan is running: calibrate when it has ended")
+        frequencies = self._build_stfmr_frequency_points(self.fmr_cal_start_var.get(), self.fmr_cal_stop_var.get(), self.fmr_cal_step_var.get())
+        power = float(self.fmr_cal_power_var.get())
+        if not math.isfinite(power) or power > min(STFMR_PNA_MAX_POWER_DBM, FMR_ECAL_MAX_POWER_DBM):
+            raise ValueError(f"Power dBm must be a number no higher than {min(STFMR_PNA_MAX_POWER_DBM, FMR_ECAL_MAX_POWER_DBM):g} dBm")
+        return vna, frequencies, power
+    def _fmr_cal_start(self) -> None:
+        if self.fmr_cal_running:
+            return
+        try:
+            vna, frequencies, power = self._fmr_cal_inputs()
+        except (RuntimeError, ValueError) as error:
+            messagebox.showerror(FMR_CAL_TAB_TEXT, str(error), parent=self.root)
+            return
+        if not messagebox.askyesno(FMR_CAL_TAB_TEXT, f"Calibrate ports 1 and 2 at {len(frequencies)} frequencies, {frequencies[0] / 1e9:g} to "
+                                   f"{frequencies[-1] / 1e9:g} GHz, at {power:g} dBm?\n\nThe ECal module must be on the two cables now; the PNA "
+                                   "RF is on during the calibration and off at the end. Calibrations of the same frequencies saved before are replaced; "
+                                   f"channel 1's calibration register is overwritten (it is first copied to {FMR_CAL_REGISTER}_backup_<date>_<time>).",
+                                   parent=self.root):
+            return
+        self.fmr_cal_running = True
+        self.fmr_cal_stop_event.clear()
+        self.fmr_cal_button.configure(state="disabled")
+        self.fmr_cal_list_button.configure(state="disabled")
+        self.fmr_cal_stop_button.configure(state="normal")
+        self.fmr_cal_progress.configure(maximum=len(frequencies), value=0)
+        self._fmr_cal_say(f"start: {len(frequencies)} frequencies, {frequencies[0] / 1e9:g} to {frequencies[-1] / 1e9:g} GHz, {power:g} dBm")
+        threading.Thread(target=self._fmr_cal_job, args=(vna, list(frequencies), power), name="fmr-pna-cal", daemon=True).start()
+    def _fmr_cal_stop(self) -> None:
+        self.fmr_cal_stop_event.set()
+        self.fmr_cal_status_var.set("Stopping after this frequency")
+    def _fmr_cal_job(self, vna, frequencies, power) -> None:
+        done, error = [], None
+        try:
+            backup = fmr_backup_cal_register(vna)
+            if backup:
+                self.post_ui(lambda: self._fmr_cal_say(f"channel 1's calibration so far kept as {backup}"))
+            for index, frequency in enumerate(frequencies):
+                if self.fmr_cal_stop_event.is_set():
+                    break
+                self.post_ui(lambda f=frequency, i=index: self.fmr_cal_status_var.set(f"{f / 1e9:g} GHz: ECal running ({i + 1} of {len(frequencies)})"))
+                name = fmr_ecal_one_frequency(vna, frequency, power)
+                done.append(frequency)
+                self.post_ui(lambda f=frequency, n=name, k=len(done): (self._fmr_cal_say(f"{f / 1e9:g} GHz calibrated, saved as {n}"), self.fmr_cal_progress.configure(value=k)))
+        except BaseException as caught:
+            error = caught
+        finally:
+            try:
+                vna.rf_off_read_back()
+            except BaseException as caught:
+                error = error or caught
+            self.post_ui(lambda: self._fmr_cal_done(len(done), len(frequencies), error))
+    def _fmr_cal_done(self, count: int, total: int, error) -> None:
+        self.fmr_cal_running = False
+        self.fmr_cal_button.configure(state="normal")
+        self.fmr_cal_list_button.configure(state="normal")
+        self.fmr_cal_stop_button.configure(state="disabled")
+        if error is not None:
+            text = f"failed after {count} of {total}: {error}"
+        elif count < total:
+            text = f"stopped: {count} of {total} frequencies calibrated"
+        else:
+            text = f"done: {count} frequencies calibrated; RF off"
+        self.fmr_cal_status_var.set(text[0].upper() + text[1:])
+        self._fmr_cal_say(text)
+        if error is not None:
+            messagebox.showerror(FMR_CAL_TAB_TEXT, text, parent=self.root)
+    def _fmr_cal_list(self) -> None:
+        vna = self.stfmr_controllers["vna"]
+        if not vna.connected or self.fmr_cal_running:
+            if not vna.connected:
+                messagebox.showerror(FMR_CAL_TAB_TEXT, "Connect the PNA first (Instrument connections)", parent=self.root)
+            return
+        self.fmr_cal_list_button.configure(state="disabled")
+
+        def job():
+            try:
+                with vna.lock:
+                    reply = vna._query("CSET:CAT?")
+                names = sorted((name.strip().strip('"') for name in reply.split(",") if name.strip().strip('"').upper().startswith(FMR_CAL_SET_PREFIX)),
+                               key=fmr_cal_set_khz)
+                text = f"saved on the PNA: {', '.join(f'{fmr_cal_set_khz(name) / 1e6:g} GHz' for name in names) if names else 'none'}"
+            except BaseException as error:
+                text = f"the PNA did not list its cal sets: {error}"
+            self.post_ui(lambda: (self._fmr_cal_say(text), self.fmr_cal_list_button.configure(state="disabled" if self.fmr_cal_running else "normal")))
+        threading.Thread(target=job, name="fmr-pna-cal-list", daemon=True).start()
     def _fmr_flow_connections(self, _event=None, force: bool = False) -> None:
         """The rows in as many columns as the window has room for (see fmr_connection_plan), filled top to bottom."""
         state = self.__dict__
@@ -13540,6 +13703,7 @@ class CombinedControlApp:
             say(f"{label}: ramping the {name} to the start, {start_a:+g} A")
             travel.step(start_a)
             pna = vna.start_continuous(selected)
+            pna["cal_set"] = vna.__dict__.get("cal_set", "")   # the PNA cal tab's calibration of this frequency, if any
             if pna["sweep_time_s"] > STFMR_FMR_CONTINUOUS_POINT_S:
                 self.thread_log(f"FMR continuous sweep, {label}: one PNA sweep takes {pna['sweep_time_s']:g} s (IF bandwidth {pna['if_bandwidth_hz']:g} Hz), longer than "
                                 f"the {STFMR_FMR_CONTINUOUS_POINT_S:g} s between two readings: readings will repeat; raise the PNA's IF bandwidth")
@@ -15001,6 +15165,113 @@ class FmrClosedInstrument:
 
     def disconnect(self, *args, **kwargs):
         return None
+FMR_CAL_TAB_TEXT = "PNA cal"
+FMR_CAL_SET_PREFIX = "TFMR_"
+FMR_CAL_ECAL_TIMEOUT_MS = 180000      # one ECal (orientation and the standards at one point) is a few seconds
+FMR_CAL_REGISTER = "CH1_CALREG"     # channel 1's cal register, where the ECal goes (name from Keysight's help, not read on our PNA)
+FMR_ECAL_MAX_POWER_DBM = 10.0         # the N4694A's label: +10 dBm max (the program's PNA limit, 0 dBm, is lower)
+def fmr_cal_set_name(frequency_hz) -> str:
+    """The cal set of one CW frequency: TFMR_<kHz>kHz (3 GHz: TFMR_3000000kHz)."""
+    return f"{FMR_CAL_SET_PREFIX}{int(round(float(frequency_hz) / 1e3))}kHz"
+def fmr_cal_set_khz(name) -> int:
+    digits = re.sub(r"\D", "", str(name))
+    return int(digits) if digits else 0
+def fmr_pna_flag(reply) -> bool:
+    text = str(reply).strip().strip('"').upper()
+    if text in {"1", "+1", "ON"}:
+        return True
+    if text in {"0", "+0", "OFF"}:
+        return False
+    raise RuntimeError(f"the PNA's reply {reply!r} is not ON or OFF")
+def fmr_apply_cal_set(vna, frequency_hz) -> str:
+    """Called by the PNA's CW set-up (lock held): the frequency's TFMR_ cal set on, if the PNA has one; its name, or ''."""
+    name = fmr_cal_set_name(frequency_hz)
+    if vna.__dict__.get("cal_sets_unknown") is vna.instrument:   # asked once a connection
+        return ""
+    try:
+        exists = fmr_pna_flag(vna._query(f'CSET:EXIS? "{name}"'))
+        if not exists:
+            active = vna._query("SENS1:CORR:CSET:ACT? NAME").strip().strip('"')
+            on = fmr_pna_flag(vna._query("SENS1:CORR:STAT?"))
+    except Exception as error:   # a PNA without these queries (older firmware): measured as before, with no TFMR_ calibration
+        vna.cal_sets_unknown, vna.cal_set = vna.instrument, ""
+        try:
+            vna._read_errors()
+        except Exception:
+            pass
+        vna.logger(f"PNA: cannot ask it for saved calibrations ({error}): the scans use no {FMR_CAL_SET_PREFIX} calibration")
+        return ""
+    if not exists:
+        if active.upper().startswith(FMR_CAL_SET_PREFIX) and on:
+            vna._write("SENS1:CORR:STAT OFF")
+            on = False
+        state = f"none ({active} on)" if on else "none"
+        if vna.__dict__.get("cal_set", "none") != state:   # quiet while nothing is calibrated, as before the PNA cal tab
+            vna.logger(f"PNA: no {FMR_CAL_SET_PREFIX} calibration for {float(frequency_hz) / 1e9:g} GHz: "
+                       + (f"the PNA's own correction {active} stays on" if on else "measured uncorrected"))
+        vna.cal_set = state
+        return ""
+    vna._write(f'SENS1:CORR:CSET:ACT "{name}",0')
+    errors = vna._read_errors()
+    if errors or not fmr_pna_flag(vna._query("SENS1:CORR:STAT?")):
+        raise RuntimeError(f"the PNA calibration {name} for {float(frequency_hz) / 1e9:g} GHz could not be switched on"
+                           f"{' (' + '; '.join(errors) + ')' if errors else ''}: calibrate this frequency again on the {FMR_CAL_TAB_TEXT} tab")
+    if vna.__dict__.get("cal_set") != name:
+        vna.logger(f"PNA: calibration {name} on for {float(frequency_hz) / 1e9:g} GHz")
+    vna.cal_set = name
+    return name
+def fmr_backup_cal_register(vna) -> str:
+    """Before an ECal run (the ECal is saved to channel 1's cal register, the user's own calibration may be there): the
+    register copied to CH1_CALREG_backup_<date>_<time>; '' when the PNA has none to copy."""
+    with vna.lock:
+        if not fmr_pna_flag(vna._query(f'CSET:EXIS? "{FMR_CAL_REGISTER}"')):
+            return ""
+        backup = f"{FMR_CAL_REGISTER}_backup_{time.strftime('%Y%m%d_%H%M%S')}"
+        vna._write(f'CSET:COPY "{FMR_CAL_REGISTER}","{backup}"')
+        errors = vna._read_errors()
+        if errors or not fmr_pna_flag(vna._query(f'CSET:EXIS? "{backup}"')):
+            raise RuntimeError(f"channel 1's calibration ({FMR_CAL_REGISTER}) could not be backed up, so it was not calibrated"
+                               f"{' (' + '; '.join(errors) + ')' if errors else ''}")
+        return backup
+def fmr_ecal_one_frequency(vna, frequency_hz, power_dbm) -> str:
+    """One 2-port ECal (SOLT, ports 1 and 2) at a CW frequency, saved as its TFMR_ cal set and left on; RF stays on."""
+    name, label = fmr_cal_set_name(frequency_hz), f"{float(frequency_hz) / 1e9:g} GHz"
+    with vna.lock:
+        vna._write(f'CSET:DEL "{name}"')   # the old one first: one that will not switch on must not block its own recalibration
+        vna.configure_cw(frequency_hz, STFMR_S_PARAMETERS, power_dbm)
+        instrument = vna.instrument
+        timeout = instrument.timeout
+        instrument.timeout = FMR_CAL_ECAL_TIMEOUT_MS
+        try:
+            vna._write("SENS1:CORR:COLL:GUID:ECAL:ACQ SOLT,1,2")
+            vna._query("*OPC?")
+        except Exception as error:   # a late "+1" would shift every reply after it: device clear, then *CLS
+            try:
+                instrument.clear()
+                vna._write("*CLS")
+            except Exception:
+                pass
+            raise RuntimeError(f"{label}: the ECal did not end ({error})") from None
+        finally:
+            instrument.timeout = timeout
+        errors = vna._read_errors()
+        if errors:
+            raise RuntimeError(f"{label}: the PNA refused the ECal ({'; '.join(errors)}). Is the ECal module's USB cable in the PNA "
+                               "and are its ports A and B on the port 1 and port 2 cables?")
+        source = vna._query("SENS1:CORR:CSET:ACT? NAME").strip().strip('"')
+        if not source or source.upper().startswith("NO CAL"):
+            raise RuntimeError(f"{label}: the ECal ended but the PNA names no calibration on channel 1 ({source!r})")
+        if source != name:
+            vna._write(f'CSET:DEL "{name}"')
+            vna._write(f'CSET:COPY "{source}","{name}"')
+            vna._write(f'SENS1:CORR:CSET:ACT "{name}",0')
+        errors = vna._read_errors()
+        if errors:
+            raise RuntimeError(f"{label}: the ECal was made but could not be saved as {name} ({'; '.join(errors)})")
+        if not fmr_pna_flag(vna._query(f'CSET:EXIS? "{name}"')) or not fmr_pna_flag(vna._query("SENS1:CORR:STAT?")):
+            raise RuntimeError(f"{label}: the PNA does not list {name} with correction on after the ECal")
+        vna.cal_set, vna.cal_sets_unknown = name, None
+        return name
 STFMR_FREQUENCY_TAB_TEXT = "FMR frequency"   # the fixed-field frequency sweep's own tab (user, 2026-12-10)
 def run() -> None:
     """The installed command (pyproject.toml: transport-fmr)."""

@@ -1150,6 +1150,12 @@ class InstrumentSafetyTests(unittest.TestCase):
                 return "-10"
             if command == "*OPC?":
                 return "1"
+            if command.startswith("CSET:EXIS? "):   # no PNA cal saved (the PNA cal tab, 2026-12-11)
+                return "0"
+            if command == "SENS1:CORR:CSET:ACT? NAME":
+                return '"No Calset Selected"'
+            if command == "SENS1:CORR:STAT?":
+                return "0"
             if command == "CALC1:DATA? FDATA":
                 self.data_index += 1
                 return str(-10.0 - self.data_index)

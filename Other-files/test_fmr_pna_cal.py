@@ -1,0 +1,217 @@
+"""The "PNA cal" tab (user, 2026-12-11: "can you make a program to auto perform it?" with the lab's N4694A ECal, then
+"add the calibration to a new module on the left of FMR"; one calibration for each frequency, the user's choice).
+
+What is sent to the PNA is checked here on a stand-in session that records the commands; nothing has been tried on the
+PNA itself.  No Tk window opens."""
+import inspect
+import unittest
+
+from test_ppms_motor_debug import app
+
+
+class Instrument:
+    """A PNA session: records what it is sent; cal sets as a set of names."""
+
+    def __init__(self, sets=(), errors=(), active="CH1_CALREG", exists_fails=False, opc_fails=False):
+        self.commands, self.sets, self.errors, self.active, self.correction = [], set(sets), list(errors), active, False
+        self.exists_fails, self.opc_fails, self.timeout = exists_fails, opc_fails, 20000
+
+    def clear(self):
+        self.commands.append("(device clear)")
+
+    def write(self, command):
+        self.commands.append(command)
+        if command.startswith("SENS1:CORR:CSET:ACT "):
+            self.active, self.correction = command.split('"')[1], True
+        elif command.startswith("CSET:COPY "):
+            self.sets.add(command.split('"')[3])
+        elif command.startswith("CSET:DEL "):
+            self.sets.discard(command.split('"')[1])
+        elif command == "SENS1:CORR:STAT OFF":
+            self.correction = False
+        elif command.startswith("SENS1:CORR:COLL:GUID:ECAL:ACQ"):
+            self.active, self.correction = "CH1_CALREG", True
+            self.sets.add("CH1_CALREG")
+
+    def query(self, command):
+        self.commands.append(command)
+        if command == "SYST:ERR?":
+            return self.errors.pop(0) if self.errors else '+0,"No error"'
+        if command == "*OPC?" and self.opc_fails:
+            raise TimeoutError("VI_ERROR_TMO")
+        if command.startswith("CSET:EXIS? "):
+            if self.exists_fails:
+                raise TimeoutError("VI_ERROR_TMO")
+            return "1" if command.split('"')[1] in self.sets else "0"
+        if command == "SENS1:CORR:CSET:ACT? NAME":
+            return f'"{self.active}"'
+        if command == "SENS1:CORR:STAT?":
+            return "1" if self.correction else "0"
+        if command == "CSET:CAT?":
+            return '"' + ",".join(sorted(self.sets)) + '"'
+        return "1"
+
+
+def controller(**options):
+    lines = []
+    pna = app.STFMRPNAFMRController(lines.append)
+    pna.instrument = Instrument(**options)
+    return pna, pna.instrument, lines
+
+
+class Names(unittest.TestCase):
+    def test_one_cal_set_a_frequency_named_in_khz(self):
+        self.assertEqual(app.fmr_cal_set_name(3e9), "TFMR_3000000kHz")
+        self.assertEqual(app.fmr_cal_set_name(3.25e9), "TFMR_3250000kHz")
+        self.assertEqual(app.fmr_cal_set_name(2999999999.9999), "TFMR_3000000kHz", "float dust does not make another name")
+        self.assertEqual(app.fmr_cal_set_khz("TFMR_3250000kHz"), 3250000)
+
+    def test_flags(self):
+        for reply, value in (("1", True), ("+1", True), ("ON", True), ('"0"', False), ("+0", False), ("OFF", False)):
+            self.assertIs(app.fmr_pna_flag(reply), value)
+        with self.assertRaisesRegex(RuntimeError, "not ON or OFF"):
+            app.fmr_pna_flag("2")
+
+
+class SwitchedOnInTheScans(unittest.TestCase):
+    def test_the_frequencys_cal_set_is_switched_on_and_checked(self):
+        pna, fake, lines = controller(sets={"TFMR_3000000kHz"})
+        self.assertEqual(app.fmr_apply_cal_set(pna, 3e9), "TFMR_3000000kHz")
+        self.assertEqual(fake.commands, ['CSET:EXIS? "TFMR_3000000kHz"', 'SENS1:CORR:CSET:ACT "TFMR_3000000kHz",0', "SYST:ERR?", "SENS1:CORR:STAT?"])
+        self.assertEqual(lines, ["PNA: calibration TFMR_3000000kHz on for 3 GHz"])
+        app.fmr_apply_cal_set(pna, 3e9)
+        self.assertEqual(len(lines), 1, "said once while it stays the same")
+
+    def test_none_saved_leaves_the_pna_as_it_is_and_says_so(self):
+        pna, fake, lines = controller(active="MyOwnCal")
+        fake.correction = True
+        self.assertEqual(app.fmr_apply_cal_set(pna, 4e9), "")
+        self.assertEqual(fake.commands, ['CSET:EXIS? "TFMR_4000000kHz"', "SENS1:CORR:CSET:ACT? NAME", "SENS1:CORR:STAT?"])
+        self.assertTrue(fake.correction, "a calibration the user made by hand is not touched")
+        self.assertEqual(lines, ["PNA: no TFMR_ calibration for 4 GHz: the PNA's own correction MyOwnCal stays on"], "not called uncorrected (review)")
+        self.assertEqual(pna.cal_set, "none (MyOwnCal on)", "what the scan's log gets")
+        app.fmr_apply_cal_set(pna, 5e9)
+        self.assertEqual(len(lines), 1)
+
+    def test_another_frequencys_cal_set_is_switched_off(self):
+        pna, fake, lines = controller(sets={"TFMR_3000000kHz"})
+        app.fmr_apply_cal_set(pna, 3e9)
+        fake.commands.clear()
+        self.assertEqual(app.fmr_apply_cal_set(pna, 4e9), "")
+        self.assertEqual(fake.commands, ['CSET:EXIS? "TFMR_4000000kHz"', "SENS1:CORR:CSET:ACT? NAME", "SENS1:CORR:STAT?", "SENS1:CORR:STAT OFF"])
+        self.assertFalse(fake.correction)
+        self.assertEqual(lines[-1], "PNA: no TFMR_ calibration for 4 GHz: measured uncorrected")
+
+    def test_a_cal_set_that_will_not_switch_on_stops_the_scan(self):
+        pna, fake, _ = controller(sets={"TFMR_3000000kHz"}, errors=['-221,"Settings conflict"'])
+        with self.assertRaisesRegex(RuntimeError, "TFMR_3000000kHz for 3 GHz could not be switched on .*-221.*PNA cal tab"):
+            app.fmr_apply_cal_set(pna, 3e9)
+
+    def test_a_pna_that_cannot_be_asked_is_asked_once_a_connection(self):
+        pna, fake, lines = controller(exists_fails=True)
+        self.assertEqual(app.fmr_apply_cal_set(pna, 3e9), "")
+        self.assertIn("cannot ask it for saved calibrations", lines[-1])
+        fake.commands.clear()
+        self.assertEqual(app.fmr_apply_cal_set(pna, 4e9), "")
+        self.assertEqual(fake.commands, [])
+        pna.instrument = Instrument(sets={"TFMR_4000000kHz"})   # connected again (review: the mark must not outlive the connection)
+        self.assertEqual(app.fmr_apply_cal_set(pna, 4e9), "TFMR_4000000kHz")
+
+    def test_it_is_done_in_the_cw_set_up_before_the_rf_goes_on(self):
+        source = inspect.getsource(app.STFMRPNAFMRController.configure_cw)
+        self.assertLess(source.index("fmr_apply_cal_set(self, frequency)"), source.index('self._write("OUTP ON")'))
+        self.assertGreater(source.index("fmr_apply_cal_set(self, frequency)"), source.index("the PNA refused part of the FMR set-up"))
+
+
+class TheEcal(unittest.TestCase):
+    def run_one(self, **options):
+        pna, fake, _ = controller(**options)
+        pna.configure_cw = lambda *args: fake.commands.append(("configure_cw",) + args)
+        return pna, fake, app.fmr_ecal_one_frequency(pna, 3e9, -5.0)
+
+    def test_cw_on_both_ports_then_one_ecal_then_saved_under_the_frequency(self):
+        pna, fake, name = self.run_one()
+        self.assertEqual(name, "TFMR_3000000kHz")
+        self.assertEqual(fake.commands, [
+            'CSET:DEL "TFMR_3000000kHz"', ("configure_cw", 3e9, app.STFMR_S_PARAMETERS, -5.0),
+            "SENS1:CORR:COLL:GUID:ECAL:ACQ SOLT,1,2", "*OPC?", "SYST:ERR?", "SENS1:CORR:CSET:ACT? NAME",
+            'CSET:DEL "TFMR_3000000kHz"', 'CSET:COPY "CH1_CALREG","TFMR_3000000kHz"', 'SENS1:CORR:CSET:ACT "TFMR_3000000kHz",0',
+            "SYST:ERR?", 'CSET:EXIS? "TFMR_3000000kHz"', "SENS1:CORR:STAT?"])
+        self.assertEqual(fake.timeout, 20000, "the long time-out is for the ECal only")
+        self.assertEqual(pna.cal_set, name)
+
+    def test_an_old_set_is_deleted_before_the_cw_set_up(self):
+        """Review, 2026-12-11: an old set that will not switch on must not block its own recalibration."""
+        pna, fake, _ = controller(sets={"TFMR_3000000kHz"})
+        seen = []
+        pna.configure_cw = lambda *args: seen.append(set(fake.sets))
+        app.fmr_ecal_one_frequency(pna, 3e9, -5.0)
+        self.assertEqual(seen, [set()])
+
+    def test_an_ecal_that_does_not_end_clears_the_session(self):
+        with self.assertRaisesRegex(RuntimeError, "3 GHz: the ECal did not end"):
+            pna, fake, _ = self.run_one(opc_fails=True)
+        pna, fake, _ = controller(opc_fails=True)
+        pna.configure_cw = lambda *args: None
+        with self.assertRaises(RuntimeError):
+            app.fmr_ecal_one_frequency(pna, 3e9, -5.0)
+        self.assertEqual(fake.commands[-2:], ["(device clear)", "*CLS"])
+        self.assertEqual(fake.timeout, 20000)
+
+    def test_the_cal_register_is_backed_up_first(self):
+        pna, fake, _ = controller(sets={"CH1_CALREG"})
+        backup = app.fmr_backup_cal_register(pna)
+        self.assertRegex(backup, r"^CH1_CALREG_backup_\d{8}_\d{6}$")
+        self.assertIn(backup, fake.sets)
+        self.assertIn(f'CSET:COPY "CH1_CALREG","{backup}"', fake.commands)
+        pna, fake, _ = controller()
+        self.assertEqual(app.fmr_backup_cal_register(pna), "", "nothing to keep")
+        pna, fake, _ = controller(sets={"CH1_CALREG"}, errors=['-200,"Execution error"'])
+        with self.assertRaisesRegex(RuntimeError, "could not be backed up, so it was not calibrated"):
+            app.fmr_backup_cal_register(pna)
+        source = inspect.getsource(app.CombinedControlApp._fmr_cal_job)
+        self.assertLess(source.index("fmr_backup_cal_register(vna)"), source.index("fmr_ecal_one_frequency(vna"))
+
+    def test_a_refused_ecal_says_what_to_check(self):
+        with self.assertRaisesRegex(RuntimeError, "3 GHz: the PNA refused the ECal .*USB cable"):
+            self.run_one(errors=['-200,"Execution error"'])
+
+    def test_power_of_all_four_s_parameters_means_both_ports_are_driven(self):
+        self.assertEqual(app.STFMRPNAFMRController.source_ports_for(app.STFMR_S_PARAMETERS), (1, 2))
+
+
+class TheTab(unittest.TestCase):
+    def test_left_of_fmr_and_the_program_opens_on_fmr(self):
+        source = inspect.getsource(app.CombinedControlApp.build_ui).replace("'", '"')
+        self.assertLess(source.index("self.notebook.add(self.fmr_cal_tab, text=FMR_CAL_TAB_TEXT)"), source.index('self.notebook.add(self.stfmr_tab, text="FMR")'))
+        self.assertIn("self.notebook.select(self.stfmr_tab)", source)
+        self.assertEqual(app.FMR_CAL_TAB_TEXT, "PNA cal")
+
+    def test_scans_wait_for_the_calibration(self):
+        for method in (app.CombinedControlApp._stfmr_fmr_inputs, app.CombinedControlApp._stfmr_frequency_inputs):
+            self.assertIn("self._fmr_cal_not_running()", inspect.getsource(method))
+        obj = app.CombinedControlApp.__new__(app.CombinedControlApp)
+        obj.fmr_cal_running = True
+        with self.assertRaisesRegex(RuntimeError, "being calibrated"):
+            obj._fmr_cal_not_running()
+        obj.fmr_cal_running = False
+        obj._fmr_cal_not_running()
+
+    def test_the_pna_is_not_disconnected_mid_calibration_and_closing_stops_it(self):
+        source = inspect.getsource(app.CombinedControlApp.disconnect_stfmr_device)
+        self.assertIn('if key == "vna" and self.__dict__.get("fmr_cal_running") and not self.closing:', source)
+        self.assertIn("cal_stop.set()", inspect.getsource(app.CombinedControlApp.safe_close_stfmr))
+        self.assertIn("threading.Thread(target=job", inspect.getsource(app.CombinedControlApp._fmr_cal_list), "not on the Tk thread (review)")
+
+    def test_the_scans_log_the_calibration_used(self):
+        self.assertIn('pna_cal_set=self.stfmr_controllers["vna"].__dict__.get("cal_set", "")', inspect.getsource(app.CombinedControlApp).replace("'", '"'))
+        self.assertIn('pna["cal_set"] = vna.__dict__.get("cal_set", "")', inspect.getsource(app.CombinedControlApp._stfmr_fmr_continuous_job))
+
+    def test_the_power_is_kept_under_the_limits(self):
+        self.assertLessEqual(min(app.STFMR_PNA_MAX_POWER_DBM, app.FMR_ECAL_MAX_POWER_DBM), 10.0)
+        source = inspect.getsource(app.CombinedControlApp._fmr_cal_job)
+        self.assertIn("vna.rf_off_read_back()", source.split("finally:")[1], "RF off at the end, whatever happened")
+
+
+if __name__ == "__main__":
+    unittest.main()

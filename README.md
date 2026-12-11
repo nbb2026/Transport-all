@@ -99,6 +99,12 @@ on the STFMR page.
   and S21; S22 and S12"), one S-parameter each by the Output port since that night: Port 2 → S12 left, S22 right;
   Port 1 → S21 left, S11 right; one not measured says so.  Both are saved: <stem>_plot_snapshot.png + <stem>_plot_right_snapshot.png, Save CSV + PNG <name>.png +
   <name>_plot_right.png.
+- "PNA cal" tab, left of FMR (user, 2026-12-11: "can you make a program to auto perform it?" with the N4694A ECal; one calibration
+  per frequency, the user's choice).  Calibrate ports 1+2: for each frequency of Start/Stop/Step GHz it sets CW, 1 point, the typed
+  power (both ports) and runs the one-shot ECal (SENS1:CORR:COLL:GUID:ECAL:ACQ SOLT,1,2), then saves it as cal set TFMR_<kHz>kHz.
+  Channel 1's cal register is copied to CH1_CALREG_backup_<date>_<time> first.  Every CW set-up of the FMR and FMR frequency scans
+  switches on the frequency's TFMR_ set if the PNA has one (logged; pna_cal_set in the scan log); none → as before.  No new CSV
+  column.  Not yet tried on the PNA: the cal register's name CH1_CALREG and CSET:COPY from it are from Keysight's help only.
   STFMR tab: no empty band under the tabs in the wide layout ("delete the gap and make it compact").
 - The STFMR tab's live values (B, V, the Ref lamp, the MFLI Overload lamp) are on the tab row, right of the Log tab
   and left of "N of M instruments connected", while the STFMR tab is shown (user, 2026-12-10: "move the status of

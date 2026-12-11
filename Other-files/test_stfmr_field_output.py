@@ -579,7 +579,7 @@ class FieldOutputTests(unittest.TestCase):
         self.assertNotIn("Fixed-field frequency sweep", self.page_frames(self.a.stfmr_tab))
         self.assertIs(self.a.stfmr_fmr_start_button.master.master, sweep)
         self.assertGreater(sweep.winfo_width(), 0.9 * sweep.master.winfo_width(), "the scan box takes the width")
-        self.assertEqual([self.a.notebook.tab(tab, "text") for tab in self.a.notebook.tabs()], ["FMR", "FMR frequency", "STFMR", "Log"])
+        self.assertEqual([self.a.notebook.tab(tab, "text") for tab in self.a.notebook.tabs()], ["PNA cal", "FMR", "FMR frequency", "STFMR", "Log"])
         self.a.notebook.select(self.a.stfmr_frequency_tab)
         self.root.update()
         try:

@@ -106,7 +106,7 @@ class TabsTests(unittest.TestCase):
         # PPMS-SHHV scan field default sequence. delete the Wfield scan mode. only use this for Angle+Field scan pls."
         # 6500 → 1000 that night (user: "change PPMS2-magnon SHHV field series same like RT pls."); RT's new list since
         # 2026-12-09 (user, after "7000, 5900, 4900, 4000, 3300, 2600, 2000, 1500, 1000 for RT-SHHV": "also use it for PPMS2-magnon").
-        fields = "7000, 5900, 4900, 4000, 3300, 2600, 2000, 1500, 1000"
+        fields = "1000, 1500, 2000, 2600, 3300, 4000, 4900, 5900, 7000"
         self.choose("SHHV")
         self.panel.ppms_simple_mode.set("Angle+Field")
         self.panel._rte_mode_changed()

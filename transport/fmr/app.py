@@ -15169,6 +15169,8 @@ FMR_CAL_TAB_TEXT = "PNA cal"
 FMR_CAL_SET_PREFIX = "TFMR_"
 FMR_CAL_ECAL_TIMEOUT_MS = 180000      # one ECal (orientation and the standards at one point) is a few seconds
 FMR_CAL_REGISTER = "CH1_CALREG"     # channel 1's cal register, where the ECal goes (the PNA has it under this name: bench 2026-12-11)
+FMR_ECAL_UNGUIDED_COMMANDS = ("CALC1:PAR:SEL '{measurement}'", "SENS1:CORR:COLL:METH SPARSOLT", "SENS1:CORR:PREF:ECAL:ORI ON",
+                              "SENS1:CORR:COLL:ACQ ECAL1,CHAR0")
 FMR_CAL_BACKUP_PREFIX = "FMRbackup_ch1_"   # not CH1_CALREG…: the PNA keeps names that start so for itself (+214, bench 2026-12-11)
 FMR_ECAL_MAX_POWER_DBM = 10.0         # the N4694A's label: +10 dBm max (the program's PNA limit, 0 dBm, is lower)
 def fmr_cal_set_name(frequency_hz) -> str:
@@ -15249,8 +15251,19 @@ def fmr_ecal_one_frequency(vna, frequency_hz, power_dbm) -> str:
         timeout = instrument.timeout
         instrument.timeout = FMR_CAL_ECAL_TIMEOUT_MS
         try:
-            vna._write("SENS1:CORR:COLL:GUID:ECAL:ACQ SOLT,1,2")
-            vna._query("*OPC?")
+            errors = []
+            if vna.__dict__.get("ecal_unguided") is not instrument:
+                vna._write("SENS1:CORR:COLL:GUID:ECAL:ACQ SOLT,1,2")
+                vna._query("*OPC?")
+                errors = vna._read_errors()
+                if any(error.strip().startswith("-113") for error in errors):   # this PNA's firmware has no one-shot ECal (bench, 2026-12-11)
+                    vna.ecal_unguided = instrument
+                    vna.logger("PNA: no one-shot ECal command on this PNA; the unguided ECal is used")
+            if vna.__dict__.get("ecal_unguided") is instrument:
+                for command in FMR_ECAL_UNGUIDED_COMMANDS:
+                    vna._write(command.format(measurement=vna.measurements["S21"]))
+                vna._query("*OPC?")
+                errors = vna._read_errors()
         except Exception as error:   # a late "+1" would shift every reply after it: device clear, then *CLS
             try:
                 instrument.clear()
@@ -15260,7 +15273,6 @@ def fmr_ecal_one_frequency(vna, frequency_hz, power_dbm) -> str:
             raise RuntimeError(f"{label}: the ECal did not end ({error})") from None
         finally:
             instrument.timeout = timeout
-        errors = vna._read_errors()
         if errors:
             raise RuntimeError(f"{label}: the PNA refused the ECal ({'; '.join(errors)}). Is the ECal module's USB cable in the PNA "
                                "and are its ports A and B on the port 1 and port 2 cables?")

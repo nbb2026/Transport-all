@@ -29,7 +29,9 @@ class Instrument:
             self.sets.discard(command.split('"')[1])
         elif command == "SENS1:CORR:STAT OFF":
             self.correction = False
-        elif command.startswith("SENS1:CORR:COLL:GUID:ECAL:ACQ"):
+        elif command.startswith("SENS1:CORR:COLL:GUID:ECAL:ACQ") and self.errors:
+            pass   # refused: nothing is calibrated
+        elif command.startswith(("SENS1:CORR:COLL:GUID:ECAL:ACQ", "SENS1:CORR:COLL:ACQ ECAL1")):
             self.active, self.correction = "CH1_CALREG", True
             self.sets.add("CH1_CALREG")
 
@@ -139,6 +141,23 @@ class TheEcal(unittest.TestCase):
             "SYST:ERR?", 'CSET:EXIS? "TFMR_3000000kHz"', "SENS1:CORR:STAT?"])
         self.assertEqual(fake.timeout, 20000, "the long time-out is for the ECal only")
         self.assertEqual(pna.cal_set, name)
+
+    def test_a_pna_without_the_one_shot_command_gets_the_unguided_ecal(self):
+        """Bench, 2026-12-11: -113 "Undefined header;SENS1:CORR:COLL:GUID:ECAL:<Err>ACQ SOLT,1,2"."""
+        pna, fake, lines = controller(errors=['-113,"Undefined header;SENS1:CORR:COLL:GUID:ECAL:<Err>ACQ SOLT,1,2"'])
+        pna.configure_cw = lambda *args: None
+        pna.measurements = {"S21": "TRANSPORT_FMR_S21"}
+        self.assertEqual(app.fmr_ecal_one_frequency(pna, 3e9, -5.0), "TFMR_3000000kHz")
+        start = fake.commands.index("SENS1:CORR:COLL:GUID:ECAL:ACQ SOLT,1,2")
+        self.assertEqual(fake.commands[start:start + 10], [
+            "SENS1:CORR:COLL:GUID:ECAL:ACQ SOLT,1,2", "*OPC?", "SYST:ERR?", "SYST:ERR?",
+            "CALC1:PAR:SEL 'TRANSPORT_FMR_S21'", "SENS1:CORR:COLL:METH SPARSOLT", "SENS1:CORR:PREF:ECAL:ORI ON",
+            "SENS1:CORR:COLL:ACQ ECAL1,CHAR0", "*OPC?", "SYST:ERR?"])
+        self.assertIn("unguided ECal is used", lines[0])
+        fake.commands.clear()
+        app.fmr_ecal_one_frequency(pna, 4e9, -5.0)
+        self.assertNotIn("SENS1:CORR:COLL:GUID:ECAL:ACQ SOLT,1,2", fake.commands, "the refused command is not sent again in this connection")
+        self.assertIn("SENS1:CORR:COLL:ACQ ECAL1,CHAR0", fake.commands)
 
     def test_an_old_set_is_deleted_before_the_cw_set_up(self):
         """Review, 2026-12-11: an old set that will not switch on must not block its own recalibration."""

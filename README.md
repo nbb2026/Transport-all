@@ -105,6 +105,8 @@ on the STFMR page.
   Channel 1's cal register is copied to FMRbackup_ch1_<date>_<time> first (bench 2026-12-11: CH1_CALREG exists; names starting with it are refused, +214).  Every CW set-up of the FMR and FMR frequency scans
   switches on the frequency's TFMR_ set if the PNA has one (logged; pna_cal_set in the scan log); none → as before.  No new CSV
   column.  Not yet tried on the PNA: the cal register's name CH1_CALREG and CSET:COPY from it are from Keysight's help only.
+  The lab PNA has no one-shot ECal command (-113, bench 2026-12-11): the unguided ECal is used then (CALC1:PAR:SEL S21, SENS1:CORR:COLL:METH
+  SPARSOLT, SENS1:CORR:PREF:ECAL:ORI ON, SENS1:CORR:COLL:ACQ ECAL1,CHAR0).
   The tab opens with 2 to 12 GHz (user, 2026-12-11), step and power as the FMR tab's.
   STFMR tab: no empty band under the tabs in the wide layout ("delete the gap and make it compact").
 - The STFMR tab's live values (B, V, the Ref lamp, the MFLI Overload lamp) are on the tab row, right of the Log tab

@@ -13168,7 +13168,7 @@ class CombinedControlApp:
         if not messagebox.askyesno(FMR_CAL_TAB_TEXT, f"Calibrate ports 1 and 2 at {len(frequencies)} frequencies, {frequencies[0] / 1e9:g} to "
                                    f"{frequencies[-1] / 1e9:g} GHz, at {power:g} dBm?\n\nThe ECal module must be on the two cables now; the PNA "
                                    "RF is on during the calibration and off at the end. Calibrations of the same frequencies saved before are replaced; "
-                                   f"channel 1's calibration register is overwritten (it is first copied to {FMR_CAL_REGISTER}_backup_<date>_<time>).",
+                                   f"channel 1's calibration register is overwritten (it is first copied to {FMR_CAL_BACKUP_PREFIX}<date>_<time>).",
                                    parent=self.root):
             return
         self.fmr_cal_running = True
@@ -15168,7 +15168,8 @@ class FmrClosedInstrument:
 FMR_CAL_TAB_TEXT = "PNA cal"
 FMR_CAL_SET_PREFIX = "TFMR_"
 FMR_CAL_ECAL_TIMEOUT_MS = 180000      # one ECal (orientation and the standards at one point) is a few seconds
-FMR_CAL_REGISTER = "CH1_CALREG"     # channel 1's cal register, where the ECal goes (name from Keysight's help, not read on our PNA)
+FMR_CAL_REGISTER = "CH1_CALREG"     # channel 1's cal register, where the ECal goes (the PNA has it under this name: bench 2026-12-11)
+FMR_CAL_BACKUP_PREFIX = "FMRbackup_ch1_"   # not CH1_CALREG…: the PNA keeps names that start so for itself (+214, bench 2026-12-11)
 FMR_ECAL_MAX_POWER_DBM = 10.0         # the N4694A's label: +10 dBm max (the program's PNA limit, 0 dBm, is lower)
 def fmr_cal_set_name(frequency_hz) -> str:
     """The cal set of one CW frequency: TFMR_<kHz>kHz (3 GHz: TFMR_3000000kHz)."""
@@ -15222,11 +15223,16 @@ def fmr_apply_cal_set(vna, frequency_hz) -> str:
     return name
 def fmr_backup_cal_register(vna) -> str:
     """Before an ECal run (the ECal is saved to channel 1's cal register, the user's own calibration may be there): the
-    register copied to CH1_CALREG_backup_<date>_<time>; '' when the PNA has none to copy."""
+    register copied to FMRbackup_ch1_<date>_<time>; '' when the PNA has none to copy.  (Bench, 2026-12-11: the PNA refuses a
+    new name that starts with CH1_CALREG, +214 "reserved for internal use", and an old -113 from SYST:LOC was in its error list.)"""
     with vna.lock:
+        stale = vna._read_errors()
+        if stale:
+            vna._write("*CLS")
+            vna.logger(f"PNA: errors queued before the calibration, cleared: {'; '.join(stale)}")
         if not fmr_pna_flag(vna._query(f'CSET:EXIS? "{FMR_CAL_REGISTER}"')):
             return ""
-        backup = f"{FMR_CAL_REGISTER}_backup_{time.strftime('%Y%m%d_%H%M%S')}"
+        backup = f"{FMR_CAL_BACKUP_PREFIX}{time.strftime('%Y%m%d_%H%M%S')}"
         vna._write(f'CSET:COPY "{FMR_CAL_REGISTER}","{backup}"')
         errors = vna._read_errors()
         if errors or not fmr_pna_flag(vna._query(f'CSET:EXIS? "{backup}"')):

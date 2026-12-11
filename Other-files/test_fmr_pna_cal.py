@@ -161,14 +161,20 @@ class TheEcal(unittest.TestCase):
     def test_the_cal_register_is_backed_up_first(self):
         pna, fake, _ = controller(sets={"CH1_CALREG"})
         backup = app.fmr_backup_cal_register(pna)
-        self.assertRegex(backup, r"^CH1_CALREG_backup_\d{8}_\d{6}$")
+        self.assertRegex(backup, r"^FMRbackup_ch1_\d{8}_\d{6}$")
+        self.assertFalse(backup.upper().startswith("CH1_CALREG"), "the PNA keeps such names for itself (+214 on the bench, 2026-12-11)")
         self.assertIn(backup, fake.sets)
         self.assertIn(f'CSET:COPY "CH1_CALREG","{backup}"', fake.commands)
         pna, fake, _ = controller()
         self.assertEqual(app.fmr_backup_cal_register(pna), "", "nothing to keep")
-        pna, fake, _ = controller(sets={"CH1_CALREG"}, errors=['-200,"Execution error"'])
+        pna, fake, _ = controller(sets={"CH1_CALREG"}, errors=['+0,"No error"', '-200,"Execution error"'])
         with self.assertRaisesRegex(RuntimeError, "could not be backed up, so it was not calibrated"):
             app.fmr_backup_cal_register(pna)
+        # An error from before (the -113 of SYST:LOC on the bench) is cleared and logged, not taken for the copy's.
+        pna, fake, lines = controller(sets={"CH1_CALREG"}, errors=['-113,"Undefined header;SYST:LOC<Err>"'])
+        self.assertTrue(app.fmr_backup_cal_register(pna))
+        self.assertEqual(fake.commands[:3], ["SYST:ERR?", "SYST:ERR?", "*CLS"])
+        self.assertIn("cleared: -113", lines[0])
         source = inspect.getsource(app.CombinedControlApp._fmr_cal_job)
         self.assertLess(source.index("fmr_backup_cal_register(vna)"), source.index("fmr_ecal_one_frequency(vna"))
 

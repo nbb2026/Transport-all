@@ -102,7 +102,7 @@ on the STFMR page.
 - "PNA cal" tab, left of FMR (user, 2026-12-11: "can you make a program to auto perform it?" with the N4694A ECal; one calibration
   per frequency, the user's choice).  Calibrate ports 1+2: for each frequency of Start/Stop/Step GHz it sets CW, 1 point, the typed
   power (both ports) and runs the one-shot ECal (SENS1:CORR:COLL:GUID:ECAL:ACQ SOLT,1,2), then saves it as cal set TFMR_<kHz>kHz.
-  Channel 1's cal register is copied to CH1_CALREG_backup_<date>_<time> first.  Every CW set-up of the FMR and FMR frequency scans
+  Channel 1's cal register is copied to FMRbackup_ch1_<date>_<time> first (bench 2026-12-11: CH1_CALREG exists; names starting with it are refused, +214).  Every CW set-up of the FMR and FMR frequency scans
   switches on the frequency's TFMR_ set if the PNA has one (logged; pna_cal_set in the scan log); none → as before.  No new CSV
   column.  Not yet tried on the PNA: the cal register's name CH1_CALREG and CSET:COPY from it are from Keysight's help only.
   The tab opens with 2 to 12 GHz (user, 2026-12-11), step and power as the FMR tab's.

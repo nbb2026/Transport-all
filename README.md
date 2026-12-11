@@ -105,6 +105,7 @@ on the STFMR page.
   Channel 1's cal register is copied to CH1_CALREG_backup_<date>_<time> first.  Every CW set-up of the FMR and FMR frequency scans
   switches on the frequency's TFMR_ set if the PNA has one (logged; pna_cal_set in the scan log); none → as before.  No new CSV
   column.  Not yet tried on the PNA: the cal register's name CH1_CALREG and CSET:COPY from it are from Keysight's help only.
+  The tab opens with 2 to 12 GHz (user, 2026-12-11), step and power as the FMR tab's.
   STFMR tab: no empty band under the tabs in the wide layout ("delete the gap and make it compact").
 - The STFMR tab's live values (B, V, the Ref lamp, the MFLI Overload lamp) are on the tab row, right of the Log tab
   and left of "N of M instruments connected", while the STFMR tab is shown (user, 2026-12-10: "move the status of

@@ -187,6 +187,13 @@ class TheTab(unittest.TestCase):
         self.assertIn("self.notebook.select(self.stfmr_tab)", source)
         self.assertEqual(app.FMR_CAL_TAB_TEXT, "PNA cal")
 
+    def test_it_opens_with_2_to_12_ghz(self):
+        """User, 2026-12-11: "default 2 to 12 GHz in the PNA cal"."""
+        source = inspect.getsource(app.CombinedControlApp._fmr_build_cal_tab).replace("'", '"')
+        self.assertIn('self.fmr_cal_start_var = tk.StringVar(value="2")', source)
+        self.assertIn('self.fmr_cal_stop_var = tk.StringVar(value="12")', source)
+        self.assertIn("self.fmr_cal_step_var = tk.StringVar(value=self.stfmr_fmr_frequency_step_var.get())", source)
+
     def test_scans_wait_for_the_calibration(self):
         for method in (app.CombinedControlApp._stfmr_fmr_inputs, app.CombinedControlApp._stfmr_frequency_inputs):
             self.assertIn("self._fmr_cal_not_running()", inspect.getsource(method))

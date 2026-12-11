@@ -588,7 +588,7 @@ SOURCE_REPLACE = (
     # for each frequency, chosen by the user, because a change of sweep type turns a swept calibration off and the scans
     # measure in CW).  Each CW set-up switches on the cal set the "PNA cal" tab saved for its frequency, if there is one.
     ("                raise RuntimeError(f\"the PNA refused part of the FMR set-up: {'; '.join(errors)}\")\n            self._write(\"OUTP ON\")\n",
-     "                raise RuntimeError(f\"the PNA refused part of the FMR set-up: {'; '.join(errors)}\")\n            fmr_apply_cal_set(self, frequency)\n            self._write(\"OUTP ON\")\n"),
+     "                raise RuntimeError(f\"the PNA refused part of the FMR set-up: {'; '.join(errors)}\")\n            fmr_apply_cal_set(self, frequency, power, source_ports)\n            self._write(\"OUTP ON\")\n"),
     ("        missing = [key for key in required if not self.stfmr_controllers[key].connected]\n",
      "        self._fmr_cal_not_running()\n        missing = [key for key in required if not self.stfmr_controllers[key].connected]\n"),
     ("        if any(not self.stfmr_controllers[key].connected for key in required):\n            raise RuntimeError(f'Connect the {self._stfmr_supply_label()}, 475 and PNA before starting the frequency sweep')\n",
@@ -920,7 +920,7 @@ def fmr_pna_flag(reply) -> bool:
     raise RuntimeError(f"the PNA's reply {reply!r} is not ON or OFF")
 
 
-def fmr_apply_cal_set(vna, frequency_hz) -> str:
+def fmr_apply_cal_set(vna, frequency_hz, power_dbm=None, source_ports=()) -> str:
     """Called by the PNA's CW set-up (lock held): the frequency's TFMR_ cal set on, if the PNA has one; its name, or ''."""
     name = fmr_cal_set_name(frequency_hz)
     if vna.__dict__.get("cal_sets_unknown") is vna.instrument:   # asked once a connection
@@ -948,11 +948,49 @@ def fmr_apply_cal_set(vna, frequency_hz) -> str:
                        + (f"the PNA's own correction {active} stays on" if on else "measured uncorrected"))
         vna.cal_set = state
         return ""
-    vna._write(f'SENS1:CORR:CSET:ACT "{name}",0')
-    errors = vna._read_errors()
-    if errors or not fmr_pna_flag(vna._query("SENS1:CORR:STAT?")):
-        raise RuntimeError(f"the PNA calibration {name} for {float(frequency_hz) / 1e9:g} GHz could not be switched on"
-                           f"{' (' + '; '.join(errors) + ')' if errors else ''}: calibrate this frequency again on the {FMR_CAL_TAB_TEXT} tab")
+    # Bench, 2026-12-11: at the scan's second frequency the set was chosen but correction read OFF with no error (the change
+    # of frequency under the first frequency's set had switched it off).  So: choose the set; if correction is not on, switch
+    # it on for each of the scan's measurements; if it still is not, choose the set with its own stimulus (the same CW
+    # frequency) and send the scan's power again.
+    tried = []
+
+    def off():
+        states = {}
+        for parameter, measurement in (vna.measurements or {"": ""}).items():
+            if measurement:
+                vna._write(f"CALC1:PAR:SEL '{measurement}'")
+            states[parameter or "channel 1"] = fmr_pna_flag(vna._query("SENS1:CORR:STAT?"))
+        return [parameter for parameter, on in states.items() if not on]
+
+    def switch_on():
+        for measurement in (vna.measurements or {"": ""}).values():
+            if measurement:
+                vna._write(f"CALC1:PAR:SEL '{measurement}'")
+            vna._write("SENS1:CORR:STAT ON")
+
+    def with_its_stimulus():
+        vna._write(f'SENS1:CORR:CSET:ACT "{name}",1')
+        for port in source_ports:
+            vna._write(f"SOUR1:POW{port} {float(power_dbm):.12g}")
+        switch_on()
+    steps = [("chosen", lambda: vna._write(f'SENS1:CORR:CSET:ACT "{name}",0')), ("correction switched on", switch_on)]
+    if power_dbm is not None:
+        steps.append(("chosen with its stimulus", with_its_stimulus))
+    for step, action in steps:
+        action()
+        errors = vna._read_errors()
+        still_off = off()
+        tried.append(f"{step}: " + ("; ".join(errors) if errors else "no error") + (f", correction off for {', '.join(still_off)}" if still_off else ", correction on"))
+        if not still_off:
+            break
+    else:
+        raise RuntimeError(f"the PNA calibration {name} for {float(frequency_hz) / 1e9:g} GHz could not be switched on ({' | '.join(tried)}): "
+                           f"calibrate this frequency again on the {FMR_CAL_TAB_TEXT} tab")
+    actual = vna._first_float(vna._query("SENS1:FREQ:CW?"))
+    if abs(actual - float(frequency_hz)) > STFMR_PNA_FREQUENCY_TOLERANCE_HZ:
+        raise RuntimeError(f"the PNA calibration {name} moved the PNA to {actual / 1e9:.9g} GHz, not {float(frequency_hz) / 1e9:g} GHz: calibrate this frequency again")
+    if len(tried) > 1:
+        vna.logger(f"PNA: calibration {name}: {' | '.join(tried)}")
     if vna.__dict__.get("cal_set") != name:
         vna.logger(f"PNA: calibration {name} on for {float(frequency_hz) / 1e9:g} GHz")
     vna.cal_set = name

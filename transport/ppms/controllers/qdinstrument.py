@@ -578,22 +578,27 @@ class PPMSQDInstrumentReadbackController:
                 PPMS_FIELD_TOLERANCE_OE, abs(target) * PPMS_FIELD_RELATIVE_TOLERANCE
             )
         )
+        # Short lines for the status bar (user, 2026-12-12); the detail of an
+        # uncertain reply confirmed by readback goes to the program log.
+        unit = "K" if temperature else "Oe"
         if stable and abs(measured - target) <= tolerance:
-            text = (
-                f"{label} reply uncertain; readback now confirms the target {target:g} "
-                "was reached and is stable (rate not confirmed by readback)"
-            )
+            text = f"{label} {target:g} {unit} reached and stable"
+            logger = getattr(self, "logger", None)
+            if callable(logger):
+                logger(
+                    f"{kind} replied uncertain (return 1); readback confirms {target:g} {unit} "
+                    "reached and stable; the rate is not confirmed by readback"
+                )
             self.pending_environment_command = None
         elif time.monotonic() >= deadline:
             text = (
-                f"{label} readback confirmation timed out; current {measured:g}, "
-                f"target {target:g}, please check MultiVu; not resent"
+                f"{label} not confirmed: now {measured:g} {unit}, target {target:g} {unit}; "
+                "check MultiVu (not resent)"
             )
             self.pending_environment_command = None
         else:
             text = (
-                f"{label} reply uncertain, confirming by readback; target {target:g}, "
-                f"current {measured:g}; not resent"
+                f"{label} {target:g} {unit} set; confirming by readback (now {measured:g} {unit})"
             )
         self.environment_command_status = text
         data["command_verification"] = text

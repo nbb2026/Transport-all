@@ -4821,9 +4821,9 @@ class PPMSPanelView:
             ),
             default=0.0,
         )
+        # The field axis is in Oe like the field boxes (user, 2026-12-12: one
+        # unit for inputs and plots).
         scale = 1.0
-        if axis == "field" and max_x >= 1000:
-            scale, x_label = 1e-4, "Measured magnetic field (T)"
         x_extent = max_x * scale if axis == "field" else None
         orders = self._ppms2_measured_orders()
         by_frequency = self.state.active_scan_mode == "Frequency+Current"
@@ -4851,9 +4851,16 @@ class PPMSPanelView:
                 shown = f"{fld:g} Oe" if isinstance(fld, (int, float)) else "? Oe"
                 group = f"H{row.get('outer_field_index', 1)} ({shown})"
                 temperature = fld
+            short = group.split("(", 1)[-1].rstrip(")") if "(" in group else group
+            if int(row.get("loop", 1) or 1) > 1:
+                short += f" L{row.get('loop', 1)}"
             prepared.append(
-                (row, f"{group} L{row.get('loop', 1)}", temperature, float(x_value) * scale)
+                (row, f"{group} L{row.get('loop', 1)}", temperature, float(x_value) * scale, short)
             )
+        # A legend of the outer values (temperatures, fields, frequencies) on
+        # the X plots once a scan has more than one (user, 2026-12-12).
+        outer_groups = {item[1].rsplit(" L", 1)[0] for item in prepared}
+        with_legend = len(outer_groups) > 1
         for order, targets in by_order.items():
             columns = tuple(
                 (channel, "theta_deg" if channel == "theta" else f"{channel}_v")
@@ -4868,11 +4875,15 @@ class PPMSPanelView:
                 base_color = PPMS_METER_COLORS.get(meter, "#666666")
                 temperatures = {channel: {} for channel, _ in targets}
                 resolve_prefix = self._ppms2_prefix_resolver(meter, order)
-                for row, tail, temperature, point_x in prepared:
+                short_names = {}
+                for row, tail, temperature, point_x, short in prepared:
                     prefix = resolve_prefix(row)
                     if prefix is None:
                         continue
                     name = f"{meter_label} {tail}"
+                    short_names[name] = (
+                        f"{meter_label} {short}" if len(orders.get(order, [])) > 1 else short
+                    )
                     for channel, suffix in columns:
                         value = row.get(prefix + suffix)
                         if not isinstance(value, (int, float)) or not math.isfinite(
@@ -4887,7 +4898,9 @@ class PPMSPanelView:
                     )
                     for name in temperatures[channel]:
                         colors[channel][name] = shaded.get(name, base_color)
-                        labels[channel][name] = name
+                        labels[channel][name] = (
+                            short_names.get(name, name) if with_legend else name
+                        )
                         if meter == "zurich":
                             markers[channel][name] = "open_circle"
             for channel, canvas in targets:
@@ -4900,7 +4913,7 @@ class PPMSPanelView:
                     markers=True,
                     auto_voltage_unit=channel != "theta",
                     symmetric_x_extent=x_extent,
-                    show_legend=False,
+                    show_legend=with_legend and channel == "x",
                     angle_x_range=self.ppms_plot_angle_range
                     if axis == "angle"
                     else None,

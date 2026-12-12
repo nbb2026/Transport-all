@@ -996,10 +996,20 @@ class PPMSPanelView:
         self.ppms_field_scan_progress.grid(
             row=3, column=0, columnspan=2, sticky="ew", padx=(0, 6), pady=(3, 0)
         )
+        # The status line wraps inside the space the scan box already has:
+        # width=1 keeps a long message from asking for more width (which
+        # moved the whole panel), and two lines are kept for it from the
+        # start so a message that wraps moves nothing below it (user,
+        # 2026-12-12: "长了之后整个框都会移动，而不是换行").
         status = ttk.Label(
-            scan, textvariable=self.ppms_field_scan_status_var, wraplength=0
+            scan, textvariable=self.ppms_field_scan_status_var, width=1,
+            wraplength=0, anchor="nw", justify="left",
         )
-        status.grid(row=3, column=2, columnspan=7, sticky="ew", pady=(3, 0))
+        status.grid(row=3, column=2, columnspan=7, sticky="new", pady=(3, 0))
+        status_font = tkfont.nametofont("TkDefaultFont", root=self.root)
+        scan.grid_rowconfigure(
+            3, minsize=2 * status_font.metrics("linespace") + 6
+        )
         status.bind(
             "<Configure>",
             lambda event: event.widget.configure(
@@ -4203,7 +4213,7 @@ class PPMSPanelView:
             self.state.run_recorder.event("stop_requested", button="Stop")
         mode = self.state.active_scan_mode
         self.ppms_field_scan_status_var.set(
-            f"Stopping the {mode} scan; completed CSV points kept; the 6221 is zeroed next; temperature, field and angle kept…"
+            f"Stopping the {mode} scan: saved points kept, 6221 zeroed next; T, field and angle kept…"
         )
         self.ppms_field_scan_stop_button.configure(state="disabled")
 
@@ -4222,7 +4232,7 @@ class PPMSPanelView:
         self.state.zero_persist_pending = True
         self.ppms_zero_persist_button.configure(text="Queued: 0 Oe + 300 K")
         self.ppms_field_scan_status_var.set(
-            "Queued: after this scan completes normally, outputs turn off, field zeros + Persistent, then warms to 300 K; click again to cancel"
+            "Queued: after a normal finish, outputs off, 0 Oe Persistent, then 300 K. Click again to cancel."
         )
 
     def save_ppms_field_scan_csv(self) -> None:

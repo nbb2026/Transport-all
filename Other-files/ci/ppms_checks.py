@@ -34,7 +34,7 @@ SCREENS = (  # (screen width, height, window width or 0 for the program's own)
     (1920, 1080, 0),
     (1600, 1586, 0),
 )
-PAGES = ("PPMS", "Log")
+PAGES = ("Measure", "Log")
 
 
 def build(module, screen_w, screen_h, window_w):
@@ -216,7 +216,14 @@ def main():
                     args.shots.mkdir(parents=True, exist_ok=True)
                     shot = args.shots / f"{name}_{root.winfo_width()}px.png"
                     print(f"       screenshot: {screenshot(root, tab, shot)}")
-                    if name == "PPMS":
+                    if name == "Measure":
+                        # The Connections panel floats over the page; shoot it open.
+                        panel.show_ppms_connections(True)
+                        root.update()
+                        shot = args.shots / f"Measure_connections_{root.winfo_width()}px.png"
+                        print(f"       screenshot: {screenshot(root, tab, shot)}")
+                        panel.show_ppms_connections(False)
+                        root.update()
                         # Every scan mode builds its rows; Field+Temperature is shot.
                         was = panel.ppms_simple_mode.get()
                         for mode in (*panel.ppms_scan_mode_combo.cget("values"), was):
@@ -224,7 +231,7 @@ def main():
                             panel.ppms_scan_mode_combo.event_generate("<<ComboboxSelected>>")
                             root.update()
                             if mode == "Field+Temperature":
-                                shot = args.shots / f"PPMS_Field-Temperature-mode_{root.winfo_width()}px.png"
+                                shot = args.shots / f"Measure_Field-Temperature-mode_{root.winfo_width()}px.png"
                                 print(f"       screenshot: {screenshot(root, tab, shot)}")
             shown = app.log_text.get("1.0", "end")
             if "PPMS checks: the log page shows this line" not in shown:

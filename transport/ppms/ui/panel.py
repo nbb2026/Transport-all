@@ -1007,9 +1007,9 @@ class PPMSPanelView:
         )
         status.grid(row=3, column=2, columnspan=7, sticky="new", pady=(3, 0))
         status_font = tkfont.nametofont("TkDefaultFont", root=self.root)
-        scan.grid_rowconfigure(
-            3, minsize=2 * status_font.metrics("linespace") + 6
-        )
+        metrics = getattr(status_font, "metrics", None)
+        line = int(metrics("linespace")) if callable(metrics) else 16
+        scan.grid_rowconfigure(3, minsize=2 * line + 6)
         status.bind(
             "<Configure>",
             lambda event: event.widget.configure(

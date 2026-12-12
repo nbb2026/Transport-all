@@ -10,7 +10,6 @@ from tkinter import filedialog, font as tkfont, messagebox, simpledialog, ttk
 
 from transport.core.scan_recording import (
     ScanRunRecorder as _CoreScanRunRecorder,
-    make_scan_run_folder as _make_scan_run_folder,
     scan_file_stem as _scan_file_stem,
     scan_log_line as _scan_log_line,
 )
@@ -346,7 +345,18 @@ def ask_scan_file_stem(parent, title: str) -> str | None:
 
 
 def make_scan_run_folder(parent: Path, stem: str) -> Path:
-    return _make_scan_run_folder(parent, stem)
+    """Make and return <parent>/<stem>/, or <stem>_2, _3 ... when the name
+    is taken (by a folder or a file): an earlier run is never overwritten
+    (user, 2026-12-12 layout: "Adds _2 if it exists")."""
+    number = 1
+    while True:
+        directory = Path(parent) / (f"{stem}_{number}" if number > 1 else stem)
+        try:
+            directory.mkdir()
+        except FileExistsError:
+            number += 1
+            continue
+        return directory
 
 
 def scan_log_line(name: str, details: dict) -> str:
@@ -458,12 +468,25 @@ def begin_scan_run(
     *,
     prefix: str | None = None,
     make=None,
+    folder=None,
+    name: str | None = None,
 ) -> ScanRunRecorder | None:
-    where = {"initialdir": str(initial_dir)} if initial_dir else {}
-    folder = filedialog.askdirectory(parent=parent, title=folder_title, **where)
+    """The run's folder and file name, then its recorder.  folder: the
+    folder already chosen on the page (none: the folder picker); name: the
+    file name typed on the page (None: asked for)."""
+    if not folder or not Path(folder).is_dir():
+        where = {"initialdir": str(initial_dir)} if initial_dir else {}
+        folder = filedialog.askdirectory(parent=parent, title=folder_title, **where)
     if not folder:
         return None
-    typed = ask_scan_file_stem(parent, f"{page_label} file name")
+    if name is None:
+        typed = ask_scan_file_stem(parent, f"{page_label} file name")
+    else:
+        try:
+            typed = scan_file_stem(name)
+        except ValueError as error:
+            messagebox.showerror(f"{page_label} file name", str(error), parent=parent)
+            typed = None
     if typed is None:
         return None
     try:

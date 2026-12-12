@@ -423,7 +423,7 @@ class AppShell:
         )
         self.notebook.grid(row=notebook_row, column=0, sticky="nsew")
         self.ppms_panel_tab = ttk.Frame(self.notebook)
-        self.notebook.add(self.ppms_panel_tab, text="PPMS")
+        self.notebook.add(self.ppms_panel_tab, text="Measure")
         self.log_tab = ttk.Frame(self.notebook)
         self.notebook.add(self.log_tab, text="Log")
         self.log_tab.rowconfigure(0, weight=1)

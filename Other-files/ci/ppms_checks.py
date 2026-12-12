@@ -34,7 +34,7 @@ SCREENS = (  # (screen width, height, window width or 0 for the program's own)
     (1920, 1080, 0),
     (1600, 1586, 0),
 )
-PAGES = ("PPMS", "Log")
+PAGES = ("Measure", "Log")
 
 
 def build(module, screen_w, screen_h, window_w):
@@ -216,7 +216,19 @@ def main():
                     args.shots.mkdir(parents=True, exist_ok=True)
                     shot = args.shots / f"{name}_{root.winfo_width()}px.png"
                     print(f"       screenshot: {screenshot(root, tab, shot)}")
-                    if name == "PPMS":
+                    if name == "Measure":
+                        # The Connections panel floats over the page; shoot it open.
+                        panel.show_ppms_connections(True)
+                        for _ in range(3):
+                            root.update()
+                        box = panel.ppms_connections_frame
+                        print(f"       connections {box.winfo_width()}x{box.winfo_height()} px at x="
+                              f"{box.winfo_rootx() - tab.winfo_rootx()}, "
+                              f"clipped {inspect(tab)[0] or 'none'}")
+                        shot = args.shots / f"Measure_connections_{root.winfo_width()}px.png"
+                        print(f"       screenshot: {screenshot(root, tab, shot)}")
+                        panel.show_ppms_connections(False)
+                        root.update()
                         # Every scan mode builds its rows; Field+Temperature is shot.
                         was = panel.ppms_simple_mode.get()
                         for mode in (*panel.ppms_scan_mode_combo.cget("values"), was):
@@ -224,7 +236,7 @@ def main():
                             panel.ppms_scan_mode_combo.event_generate("<<ComboboxSelected>>")
                             root.update()
                             if mode == "Field+Temperature":
-                                shot = args.shots / f"PPMS_Field-Temperature-mode_{root.winfo_width()}px.png"
+                                shot = args.shots / f"Measure_Field-Temperature-mode_{root.winfo_width()}px.png"
                                 print(f"       screenshot: {screenshot(root, tab, shot)}")
             shown = app.log_text.get("1.0", "end")
             if "PPMS checks: the log page shows this line" not in shown:

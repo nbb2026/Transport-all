@@ -1251,7 +1251,7 @@ class PPMSPanelView:
             style="PPMSCaption.TLabel",
             wraplength=self._ppms_px(420),
             justify="left",
-        ).grid(row=self.ppms_zurich_row + 4, column=0, columnspan=4, sticky="w",
+        ).grid(row=self.ppms_zurich_row + 4, column=0, columnspan=4, sticky="ew",
                padx=(self._ppms_px(22), 0))
         self.ppms_connections_error_var = tk.StringVar(value="")
         error = ttk.Label(panel, style="PPMSError.TLabel", width=1)

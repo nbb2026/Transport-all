@@ -318,7 +318,7 @@ class PageTests(NoWindows):
 
     def test_the_dropdown_sits_in_the_connections_footer(self):
         """The 2026-12-12 layout: the SR830 TC dropdown sits in the footer
-        of the Connections panel, beside Connect all, below the rows of
+        of the Connections panel, under Connect all, below the rows of
         instruments."""
         panel, ttk = build_ppms_panel()
         combo = panel.ppms_sr830_time_constant_combo
@@ -326,7 +326,7 @@ class PageTests(NoWindows):
         rack = panel.ppms_instruments_frame
         self.assertIs(rack, panel.ppms_connections_frame)
         self.assertIs(row, panel.ppms_sr830_tc_row)
-        footer = row.master
+        footer = row.master.master
         self.assertIs(footer.master, rack)
         self.assertIs(panel.ppms_connect_all_button.master, footer)
         self.assertGreater(footer.grid_options["row"], panel.ppms_device_resource_widgets["830_c"].master.grid_options["row"])

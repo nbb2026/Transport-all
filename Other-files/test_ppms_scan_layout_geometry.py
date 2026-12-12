@@ -87,14 +87,26 @@ class PPMSScanLayoutGeometryTests(unittest.TestCase):
                                     f"button clipped by scan frame: {tag}",
                                 )
                             # The Connections panel floats beside the left
-                            # column, never over it.
+                            # column when it fits there, and over it in a
+                            # narrow window; either way all of it is inside
+                            # the page.
                             panel.show_ppms_connections(True)
-                            root.update()
-                            self.assertTrue(panel.ppms_connections_frame.winfo_ismapped(), tag)
-                            self.assertFalse(
-                                _overlap(_rect(panel.ppms_connections_frame), _rect(left)),
-                                f"connections over the left column: {tag}",
+                            for _ in range(3):
+                                root.update()
+                            box = panel.ppms_connections_frame
+                            self.assertTrue(box.winfo_ismapped(), tag)
+                            page = _rect(outer)
+                            shown = _rect(box)
+                            self.assertTrue(
+                                page[0] <= shown[0] and shown[2] <= page[2] + 1
+                                and page[1] <= shown[1] and shown[3] <= page[3] + 1,
+                                f"connections {shown} outside the page {page}: {tag}",
                             )
+                            self.assertGreaterEqual(box.winfo_width(), box.winfo_reqwidth() - 1, tag)
+                            beside = not _overlap(shown, _rect(left))
+                            room = page[2] - _rect(left)[2]
+                            if room > box.winfo_reqwidth() + 40:
+                                self.assertTrue(beside, f"connections over the left column: {tag}")
                             panel.show_ppms_connections(False)
                             root.update()
                             self.assertFalse(panel.ppms_connections_frame.winfo_ismapped(), tag)

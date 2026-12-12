@@ -579,6 +579,7 @@ class PPMSPanelView:
         self._build_ppms_transport_plots(transport_plot)
 
         self._build_ppms_connections_panel(outer)
+        outer.bind("<Configure>", self._ppms_page_resized, add="+")
         self._build_ppms_helium_panel(outer)
         self._on_ppms_backend_changed()
 
@@ -1085,33 +1086,39 @@ class PPMSPanelView:
 
     # --- the Connections panel ---
 
+    def _ppms_connection_row(self, panel, row, lamp_key, text, status_var):
+        """One instrument in two lines: name, status and buttons on top, its
+        address and settings under them, so the panel stays narrow."""
+        lamp = self.shell._create_connection_indicator(panel, lamp_key)
+        lamp.grid(row=row, column=0, sticky="w", pady=(self._ppms_px(4), 0))
+        name = ttk.Label(panel, text=text, style="PPMSRowName.TLabel")
+        name.grid(row=row, column=0, sticky="w", padx=(self._ppms_px(20), 6),
+                  pady=(self._ppms_px(4), 0))
+        status = ttk.Label(panel, width=1)
+        status.grid(row=row, column=1, sticky="ew", padx=2, pady=(self._ppms_px(4), 0))
+        show_trimmed(status, status_var)
+        details = ttk.Frame(panel)
+        details.grid(row=row + 1, column=1, columnspan=3, sticky="w", padx=2, pady=(1, 2))
+        return lamp, name, status, details
+
     def _build_ppms_connections_panel(self, outer) -> None:
         shadow = ttk.Frame(outer, style="PPMSShadow.TFrame")
         panel = ttk.LabelFrame(outer, text="Connections", padding=self._ppms_px(10))
         self.ppms_connections_shadow = shadow
         self.ppms_connections_frame = panel
-        panel.columnconfigure(2, weight=1)
+        panel.columnconfigure(1, weight=1, minsize=self._ppms_px(150))
         self.ppms_instruments_frame = panel
         labels = {
             "6221": "Keithley 6221",
             "2400": "Keithley 2400",
             **PPMS_SR830_LABELS,
         }
-        for column, text in enumerate(("", "Address", "Status", "", "")):
-            if text:
-                ttk.Label(panel, text=text, style="PPMSCaption.TLabel").grid(
-                    row=0, column=column, sticky="w", padx=2
-                )
 
-        # PPMS: interface, IP and port in the address cell.
-        ppms_lamp = self.shell._create_connection_indicator(panel, "ppms_environment")
-        self.ppms_environment_lamp = ppms_lamp
-        ppms_lamp.grid(row=1, column=0, sticky="w")
-        ttk.Label(panel, text="PPMS", style="PPMSRowName.TLabel").grid(
-            row=1, column=0, sticky="w", padx=(self._ppms_px(20), 6)
+        # PPMS: interface, IP, port and Read now under its name.
+        ppms_lamp, _name, _status, address = self._ppms_connection_row(
+            panel, 0, "ppms_environment", "PPMS", self.ppms_connection_var
         )
-        address = ttk.Frame(panel)
-        address.grid(row=1, column=1, sticky="w", padx=2, pady=2)
+        self.ppms_environment_lamp = ppms_lamp
         self.ppms_backend_combo = ttk.Combobox(
             address,
             textvariable=self.ppms_backend_var,
@@ -1119,7 +1126,7 @@ class PPMSPanelView:
             state="readonly",
             width=14,
         )
-        self.ppms_backend_combo.grid(row=0, column=0, padx=(0, 3))
+        self.ppms_backend_combo.grid(row=0, column=0, padx=(0, 6))
         self.ppms_backend_combo.bind(
             "<<ComboboxSelected>>", self._on_ppms_backend_changed, add="+"
         )
@@ -1128,39 +1135,39 @@ class PPMSPanelView:
         self.ppms_host_entry = ttk.Combobox(
             address, textvariable=self.ppms_host_var, values=PPMS_HOST_CHOICES, width=13
         )
-        self.ppms_host_entry.grid(row=0, column=2, padx=(0, 3))
+        self.ppms_host_entry.grid(row=0, column=2, padx=(0, 6))
         ttk.Label(address, text="Port").grid(row=0, column=3, padx=(0, 2))
         self.ppms_port_entry = ttk.Spinbox(
             address, from_=1, to=65535, textvariable=self.ppms_port_var, width=6
         )
         self.ppms_port_entry.grid(row=0, column=4)
-        status = ttk.Label(panel, width=18)
-        status.grid(row=1, column=2, sticky="ew", padx=2)
-        show_trimmed(status, self.ppms_connection_var)
         self.ppms_connect_button = ttk.Button(
             panel, text="Connect", style="Compact.TButton",
             command=self.connect_ppms_environment,
         )
-        self.ppms_connect_button.grid(row=1, column=3, padx=2)
+        self.ppms_connect_button.grid(row=0, column=2, padx=2, pady=(self._ppms_px(4), 0))
         self.ppms_disconnect_button = ttk.Button(
             panel, text="Disconnect", style="Compact.TButton",
             command=self.disconnect_ppms_environment, state="disabled",
         )
-        self.ppms_disconnect_button.grid(row=1, column=4, padx=2)
+        self.ppms_disconnect_button.grid(row=0, column=3, padx=2, pady=(self._ppms_px(4), 0))
         self.ppms_read_button = ttk.Button(
-            panel, text="Read now", style="Compact.TButton",
+            address, text="Read now", style="Compact.TButton",
             command=self.read_ppms_environment_once, state="disabled",
         )
-        self.ppms_read_button.grid(row=1, column=5, padx=2, sticky="w")
+        self.ppms_read_button.grid(row=0, column=5, padx=(6, 0))
 
         self.ppms_instrument_cells = {}
-        for row, key in enumerate(("6221", "2400", *PPMS_SR830_KEYS), 2):
-            lamp = self.shell._create_connection_indicator(panel, f"ppms_{key}")
-            lamp.grid(row=row, column=0, sticky="w")
-            name = ttk.Label(panel, text=labels[key], style="PPMSRowName.TLabel")
-            name.grid(row=row, column=0, sticky="w", padx=(self._ppms_px(20), 6))
-            cell = ttk.Frame(panel)
-            cell.grid(row=row, column=1, sticky="w", padx=2, pady=2)
+        for index, key in enumerate(("6221", "2400", *PPMS_SR830_KEYS), 1):
+            row = 2 * index
+            shown_var = (
+                self._ppms_compact_status(self.ppms_xy_vars[key])
+                if key in PPMS_SR830_KEYS
+                else self.ppms_device_connection_vars[key]
+            )
+            lamp, name, status_lbl, cell = self._ppms_connection_row(
+                panel, row, f"ppms_{key}", labels[key], shown_var
+            )
             if key in PPMS_SR830_KEYS:
                 entry = ttk.Combobox(
                     cell,
@@ -1175,21 +1182,13 @@ class PPMSPanelView:
                 )
             entry.grid(row=0, column=0, sticky="w")
             self.ppms_device_resource_widgets[key] = entry
-            shown_var = (
-                self._ppms_compact_status(self.ppms_xy_vars[key])
-                if key in PPMS_SR830_KEYS
-                else self.ppms_device_connection_vars[key]
-            )
-            status_lbl = ttk.Label(panel, width=18)
-            status_lbl.grid(row=row, column=2, sticky="ew", padx=2)
-            show_trimmed(status_lbl, shown_var)
             connect_button = ttk.Button(
                 panel,
                 text="Connect",
                 style="Compact.TButton",
                 command=lambda selected=key: self.connect_ppms_device(selected),
             )
-            connect_button.grid(row=row, column=3, padx=2, pady=2)
+            connect_button.grid(row=row, column=2, padx=2, pady=(self._ppms_px(4), 0))
             disconnect_button = ttk.Button(
                 panel,
                 text="Disconnect",
@@ -1197,11 +1196,11 @@ class PPMSPanelView:
                 state="disabled",
                 command=lambda selected=key: self.disconnect_ppms_device(selected),
             )
-            disconnect_button.grid(row=row, column=4, padx=2, pady=2)
+            disconnect_button.grid(row=row, column=3, padx=2, pady=(self._ppms_px(4), 0))
             self.ppms_device_connect_buttons[key] = connect_button
             self.ppms_device_disconnect_buttons[key] = disconnect_button
-            extras = ttk.Frame(panel)
-            extras.grid(row=row, column=5, sticky="w", padx=(6, 0))
+            extras = ttk.Frame(cell)
+            extras.grid(row=0, column=1, sticky="w", padx=(self._ppms_px(8), 0))
             if key == "6221":
                 ttk.Label(extras, text="Compliance (V)").grid(row=0, column=0, padx=(0, 3))
                 compliance = ttk.Entry(
@@ -1212,41 +1211,51 @@ class PPMSPanelView:
             elif key in PPMS_SR830_KEYS:
                 self._build_ppms_lockin_choice(extras, key)
             self.ppms_instrument_cells[key] = (name, labels[key], entry, lamp, status_lbl, shown_var)
-        self.ppms_zurich_row = 2 + 2 + len(PPMS_SR830_KEYS)
+        self.ppms_zurich_row = 2 * (3 + len(PPMS_SR830_KEYS))
 
+        # Under the rows: Connect all and Close, then the shared lock-in settings.
         footer = ttk.Frame(panel)
-        footer.grid(row=self.ppms_zurich_row + 1, column=0, columnspan=6, sticky="ew",
+        footer.grid(row=self.ppms_zurich_row + 2, column=0, columnspan=4, sticky="ew",
                     pady=(self._ppms_px(8), 0))
-        footer.columnconfigure(3, weight=1)
+        footer.columnconfigure(1, weight=1)
         self.ppms_connect_all_button = ttk.Button(
             footer, text="Connect all", command=self.connect_all_ppms_instruments
         )
         self.ppms_connect_all_button.grid(row=0, column=0, sticky="w")
-        tc_row = ttk.Frame(footer)
-        tc_row.grid(row=0, column=1, sticky="w", padx=(self._ppms_px(14), 0))
-        self.ppms_sr830_tc_row = tc_row
-        self._build_ppms_sr830_tc_choice(tc_row)
-        self.ppms_zurich_footer = ttk.Frame(footer)
-        self.ppms_zurich_footer.grid(row=0, column=2, sticky="w", padx=(self._ppms_px(14), 0))
         ttk.Button(
             footer, text="Close", style="Compact.TButton",
             command=lambda: self.show_ppms_connections(False),
-        ).grid(row=0, column=4, sticky="e")
+        ).grid(row=0, column=2, sticky="e")
+        settings = ttk.Frame(footer)
+        settings.grid(row=1, column=0, columnspan=3, sticky="w", pady=(self._ppms_px(6), 0))
+        tc_row = ttk.Frame(settings)
+        tc_row.grid(row=0, column=0, sticky="w")
+        self.ppms_sr830_tc_row = tc_row
+        self._build_ppms_sr830_tc_choice(tc_row)
+        self.ppms_zurich_footer = ttk.Frame(settings)
+        self.ppms_zurich_footer.grid(row=0, column=1, sticky="w", padx=(self._ppms_px(14), 0))
 
-        safety_text = (
-            "Safe to control: sample, ranges, wiring and motor clearance checked; "
-            "no other program in control, MultiVu stays usable"
-        )
         ttk.Checkbutton(
             panel,
-            text=safety_text,
+            text="Safe to control",
             variable=self.ppms_control_safety_var,
             command=self._update_ppms_control_ui,
-        ).grid(row=self.ppms_zurich_row + 2, column=0, columnspan=6, sticky="w",
+        ).grid(row=self.ppms_zurich_row + 3, column=0, columnspan=4, sticky="w",
                pady=(self._ppms_px(6), 0))
+        ttk.Label(
+            panel,
+            text=(
+                "Sample, ranges, wiring and motor clearance checked; no other "
+                "program in control, MultiVu stays usable"
+            ),
+            style="PPMSCaption.TLabel",
+            wraplength=self._ppms_px(420),
+            justify="left",
+        ).grid(row=self.ppms_zurich_row + 4, column=0, columnspan=4, sticky="w",
+               padx=(self._ppms_px(22), 0))
         self.ppms_connections_error_var = tk.StringVar(value="")
         error = ttk.Label(panel, style="PPMSError.TLabel", width=1)
-        error.grid(row=self.ppms_zurich_row + 3, column=0, columnspan=6, sticky="ew")
+        error.grid(row=self.ppms_zurich_row + 5, column=0, columnspan=4, sticky="ew")
         show_trimmed(error, self.ppms_connections_error_var)
         watched = [self.ppms_connection_var, *self.ppms_device_connection_vars.values(),
                    self.zurich_status]
@@ -1283,7 +1292,7 @@ class PPMSPanelView:
         )
         range_var = tk.StringVar(value="Autorange ON")
         self.ppms_sr830_range_vars[key] = range_var
-        ttk.Label(master, textvariable=range_var, width=14).grid(
+        ttk.Label(master, textvariable=range_var).grid(
             row=0, column=4, sticky="w", padx=(3, 0)
         )
 
@@ -1316,7 +1325,12 @@ class PPMSPanelView:
         if show:
             gap = self._ppms_px(10)
             offset = self._ppms_px(3)
-            panel.place(in_=bar, relx=1.0, rely=1.0, x=gap, y=0, anchor="sw")
+            if self._ppms_connections_fit_beside():
+                # Beside the Instruments bar, over the plots.
+                panel.place(in_=bar, relx=1.0, rely=1.0, x=gap, y=0, anchor="sw")
+            else:
+                # A narrow window: over the left column, from the bar up.
+                panel.place(in_=bar, relx=0.0, rely=1.0, x=0, y=0, anchor="sw")
             shadow.place(in_=panel, relx=0, rely=0, x=offset, y=offset,
                          relwidth=1.0, relheight=1.0)
             shadow.lift()
@@ -1330,6 +1344,24 @@ class PPMSPanelView:
             if show
             else "Compact.TButton",
         )
+
+    def _ppms_connections_fit_beside(self) -> bool:
+        """True when the open panel fits between the left column and the
+        window's right edge."""
+        panel = self.ppms_connections_frame
+        bar = self.ppms_instruments_bar
+        page = self.ppms_outer_frame
+        try:
+            panel.update_idletasks()
+            right = int(bar.winfo_rootx()) + int(bar.winfo_width()) + self._ppms_px(10)
+            room = int(page.winfo_rootx()) + int(page.winfo_width()) - right
+            return int(panel.winfo_reqwidth()) <= room
+        except Exception:
+            return True
+
+    def _ppms_page_resized(self, _event=None) -> None:
+        if getattr(self, "ppms_connections_open", False):
+            self.show_ppms_connections(True)
 
     def toggle_ppms_connections(self) -> None:
         self.show_ppms_connections(not self.ppms_connections_open)
@@ -1424,28 +1456,37 @@ class PPMSPanelView:
     def _build_zurich_ui(self) -> None:
         panel = getattr(self, "ppms_connections_frame", None) or self.ppms_instruments_frame
         row = getattr(self, "ppms_zurich_row", 0)
-        self.shell._create_connection_indicator(panel, "zurich_connection").grid(
-            row=row, column=0, sticky="w"
-        )
-        ttk.Label(panel, text="Zurich MFLI", style="PPMSRowName.TLabel").grid(
-            row=row, column=0, sticky="w", padx=(self._ppms_px(20), 6)
-        )
-        cell = ttk.Frame(panel)
-        cell.grid(row=row, column=1, sticky="w", padx=2, pady=2)
         self.zurich_entries = []
+        if getattr(self, "ppms_connections_frame", None) is not None:
+            _lamp, _name, _status, cell = self._ppms_connection_row(
+                panel, row, "zurich_connection", "Zurich MFLI", self.zurich_status
+            )
+            buttons = {"row": row, "pady": (self._ppms_px(4), 0)}
+            columns = (2, 3)
+        else:
+            self.shell._create_connection_indicator(panel, "zurich_connection").grid(
+                row=row, column=0, sticky="w"
+            )
+            ttk.Label(panel, text="Zurich MFLI", style="PPMSRowName.TLabel").grid(
+                row=row, column=0, sticky="w", padx=(self._ppms_px(20), 6)
+            )
+            cell = ttk.Frame(panel)
+            cell.grid(row=row, column=1, sticky="w", padx=2, pady=2)
+            status_label = ttk.Label(panel, width=18)
+            status_label.grid(row=row, column=2, sticky="ew", padx=2)
+            show_trimmed(status_label, self.zurich_status)
+            buttons = {"row": row}
+            columns = (3, 4)
         chooser = create_zurich_chooser(cell, self.zurich_resource, match_chars=None)
         chooser.grid(row=0, column=0, sticky="w")
         self.zurich_entries.append(chooser)
-        status_label = ttk.Label(panel, width=18)
-        status_label.grid(row=row, column=2, sticky="ew", padx=2)
-        show_trimmed(status_label, self.zurich_status)
         self.zurich_connect_button = ttk.Button(
             panel,
             text="Connect",
             style="Compact.TButton",
             command=self.connect_ppms2_zurich,
         )
-        self.zurich_connect_button.grid(row=row, column=3, padx=2)
+        self.zurich_connect_button.grid(column=columns[0], padx=2, **buttons)
         self.zurich_disconnect_button = ttk.Button(
             panel,
             text="Disconnect",
@@ -1453,9 +1494,9 @@ class PPMSPanelView:
             command=self.disconnect_ppms2_zurich,
             state="disabled",
         )
-        self.zurich_disconnect_button.grid(row=row, column=4, padx=2)
-        extras = ttk.Frame(panel)
-        extras.grid(row=row, column=5, sticky="w", padx=(6, 0))
+        self.zurich_disconnect_button.grid(column=columns[1], padx=2, **buttons)
+        extras = ttk.Frame(cell)
+        extras.grid(row=0, column=1, sticky="w", padx=(self._ppms_px(8), 0))
         self.ppms_settings_panel = extras
         ttk.Label(extras, text="Harm.").grid(row=0, column=0, padx=(0, 3))
         self.zurich_harmonic_combo = ttk.Combobox(
@@ -1480,7 +1521,7 @@ class PPMSPanelView:
         self.shell._create_connection_indicator(extras, "zurich_reference").grid(
             row=0, column=3, padx=(3, 1)
         )
-        ttk.Label(extras, textvariable=self.zurich_range_var, width=14).grid(
+        ttk.Label(extras, textvariable=self.zurich_range_var).grid(
             row=0, column=4, sticky="w", padx=(3, 0)
         )
         footer = getattr(self, "ppms_zurich_footer", None) or panel

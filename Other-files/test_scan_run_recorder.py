@@ -117,12 +117,12 @@ class RecorderFileTests(Folder):
         old.append_row({"a": 1})
         old.close("completed")
         kept = {p.name: p.read_bytes() for p in old.directory.iterdir()}
-        (self.folder / "B1_01").write_text("a file of that name", encoding="utf-8")
+        (self.folder / "B1_2").write_text("a file of that name", encoding="utf-8")
         recorder = self.recorder("B1")
-        self.assertEqual(recorder.directory, self.folder / "B1_02")
-        self.assertEqual(sorted(p.name for p in recorder.directory.iterdir()), ["B1_02.csv", "B1_02.log"])
+        self.assertEqual(recorder.directory, self.folder / "B1_3")
+        self.assertEqual(sorted(p.name for p in recorder.directory.iterdir()), ["B1_3.csv", "B1_3.log"])
         self.assertEqual({p.name: p.read_bytes() for p in old.directory.iterdir()}, kept)
-        self.assertEqual((self.folder / "B1_01").read_text(encoding="utf-8"), "a file of that name")
+        self.assertEqual((self.folder / "B1_2").read_text(encoding="utf-8"), "a file of that name")
 
     def test_files_that_cannot_be_made_start_nothing(self):
         with self.assertRaises(OSError):

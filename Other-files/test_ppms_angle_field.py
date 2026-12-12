@@ -633,6 +633,7 @@ class EndingTests(unittest.TestCase):
         def on_wait(_seconds):
             if page.panel.state.scan_rows and not queued:
                 queued.append(True)
+                page.panel.ppms_after_scan_var.set(True)   # the checkbox ticked mid-scan
                 page.panel._queue_ppms_zero_persist()
         page.rig.stop.on_wait = on_wait
         page.start()

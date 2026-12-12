@@ -441,7 +441,10 @@ class PPMSPanelView:
     #   Connections: a floating panel beside the Instruments bar.
 
     def _ppms_px(self, value: int | float) -> int:
-        return self.shell._ui_px(value)
+        try:
+            return self.shell._ui_px(value)
+        except AttributeError:
+            return int(round(float(value)))
 
     def _ppms_card_grid(self, frame) -> None:
         """The shared grid: a label column and four equal input columns."""
@@ -451,13 +454,20 @@ class PPMSPanelView:
 
     def _ppms_style(self, name: str, fallback: str) -> str:
         """name, or fallback where the button roles were not made."""
-        try:
-            ttk.Style(self.root).layout(name)
-        except tk.TclError:
-            return fallback
-        return name
+        made = getattr(self, "ppms_made_styles", None)
+        if made is None:
+            made = self.ppms_made_styles = {}
+        if name not in made:
+            try:
+                ttk.Style(self.root).layout(name)
+                made[name] = True
+            except Exception:
+                made[name] = False
+        return name if made[name] else fallback
 
     def _configure_ppms_layout_styles(self) -> None:
+        for name in ("Danger.TButton", "Accent.Compact.TButton"):
+            self._ppms_style(name, "")
         style = ttk.Style(self.root)
         family = getattr(self.shell, "ui_font_family", None) or "TkDefaultFont"
         size = int(getattr(self.shell, "ui_font_size", 10) or 10)
@@ -810,7 +820,7 @@ class PPMSPanelView:
             name, caption = PPMS_SCAN_ROW_NAMES.get(selected, (selected, "sweep"))
             self.ppms_scan_row_name_var.set(name)
             self.ppms_scan_row_caption_var.set(caption)
-            self._apply_ppms_mode_acquisition_default(selected)
+            self._apply_ppms_mode_acquisition_default(self.ppms_simple_mode.get())
             self._update_ppms_control_ui()
             if not self.state.scan_rows:
                 self.ppms_plot_axis = PPMS_SCAN_PLOT_AXES[selected]

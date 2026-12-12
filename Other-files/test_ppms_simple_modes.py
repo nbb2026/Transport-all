@@ -218,11 +218,16 @@ class ModeTests(unittest.TestCase):
         for entered, expected in (("sampleA", "sampleA"), ("sampleA.csv", "sampleA")):
             obj, _, _ = self.launch("Angle", (0, 10, 5), filename=entered)
             self.assertEqual(obj.state.run_folder.name, expected)
-            self.assertEqual(obj.state.run_recorder.csv_path.name, f"{expected}.csv")
-            self.assertEqual(obj.state.run_recorder.log_path.name, f"{expected}.log")
+            # The clean CSV at the top; the full CSV and the log in details/
+            # (user, 2026-12-12).
+            recorder = obj.state.run_recorder
+            self.assertEqual(recorder.clean_csv_path, obj.state.run_folder / f"{expected}.csv")
+            self.assertEqual(recorder.csv_path, obj.state.run_folder / "details" / f"{expected}_full.csv")
+            self.assertEqual(recorder.log_path, obj.state.run_folder / "details" / f"{expected}.log")
         obj, _, _ = self.launch("Angle", (0, 10, 5), filename="sampleA.csv", existing="sampleA")
         self.assertEqual(obj.state.run_folder.name, "sampleA_01")
-        self.assertEqual(obj.state.run_recorder.csv_path.name, "sampleA_01.csv")
+        self.assertEqual(obj.state.run_recorder.clean_csv_path.name, "sampleA_01.csv")
+        self.assertEqual(obj.state.run_recorder.csv_path.name, "sampleA_01_full.csv")
         obj, _, _ = self.launch("Angle", (0, 10, 5), filename=" ")
         self.assertRegex(obj.state.run_folder.name, r"^PPMS_\d{8}_\d{6}$")
         self.launch("Angle", (0, 10, 5), filename=None)
@@ -240,7 +245,9 @@ class ModeTests(unittest.TestCase):
 
     def test_temperature_field_launch_with_a_wait_after_each_temperature(self):
         """User, 2026-11-23: Wait s after each temperature is reached; the
-        Yes/No names it and the estimate counts it, three temperatures x 600 s."""
+        Yes/No names it and the estimate counts it. User, 2026-12-12: only
+        after a temperature change, so from 300 K the scan at 300, 295 and
+        290 K waits twice."""
         self.temperature_delay = "0"
         self.launch("Field+Temperature", (-100, 100, 100))
         without = max(self.durations)
@@ -248,8 +255,8 @@ class ModeTests(unittest.TestCase):
         self.temperature_delay = "600"
         _obj, _sequence, settings = self.launch("Field+Temperature", (-100, 100, 100))
         self.assertEqual(settings["temperature_delay_s"], 600.0)
-        self.assertIn("Wait after each temperature is stable: 10 min 00 s, then the scan at it", self.last_question)
-        self.assertAlmostEqual(max(self.durations) - without, 3 * 600)
+        self.assertIn("Wait after each temperature change is stable: 10 min 00 s, then the scan at it", self.last_question)
+        self.assertAlmostEqual(max(self.durations) - without, 2 * 600)
         for typed, message in (("-1", "must be within 0–86400 s"), ("x", "must be a number")):
             self.temperature_delay = typed
             self.launch("Field+Temperature", (-100, 100, 100), expect_error=message)

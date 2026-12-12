@@ -32,7 +32,6 @@ from transport.ppms.controllers.qdinstrument import (
 )
 from transport.ppms.controllers.sr830 import (
     SR830_DISPLAY_XY_COMMANDS,
-    SR830_TIME_CONSTANTS_S,
     STFMR_LOCKIN_SR830_TIME_CONSTANTS,
 )
 from transport.ppms.controllers.zurich import (
@@ -43,6 +42,7 @@ from transport.ppms.controllers.zurich import (
     zurich_mfli_label,
 )
 from transport.ppms.engine.errors import PPMSScanCancelled
+from transport.ppms.output import ppms_run_files_text
 from transport.ppms.engine.field_lifecycle import (
     PPMS_PERSIST_CLOSE_TIMEOUT_S,
     finalize_ppms_field_persistent,
@@ -81,6 +81,7 @@ from transport.ppms.engine.runner import (
     PPMS_SR830_DEFAULT_TIME_CONSTANT,
     PPMS_TEMPERATURE_ACQUISITION_S,
     PPMS_TEMPERATURE_DELAY_S,
+    PPMS_TEMPERATURE_UNCHANGED_K,
     PPMS_TRANSPORT_COMPLIANCE_V,
     PPMS_TRANSPORT_FREQUENCY_HZ,
     PPMS_ZURICH_TIME_CONSTANT_S,
@@ -91,6 +92,7 @@ from transport.ppms.engine.runner import (
     format_voltage_range,
     ppms_field_is_ready,
     ppms_sr830_address,
+    sr830_change_settle_s,
 )
 from transport.ppms.protocol import (
     PPMS_FIELD_APPROACH_DEFAULT_LABEL,
@@ -2889,12 +2891,11 @@ class PPMSPanelView:
                     f"time constant readback mismatch: requested OFLT {code}, read {actual}"
                 )
             self.state.sr830_time_constant_codes[key] = actual
-            state = self.state.sr830_range_states.get(key)
-            if state is not None:
-                state.low_range_count = state.range_cooldown = 0
-                state.overload_floor = None
-            self.state.idle_range_ready_at[key] = time.monotonic() + max(
-                0.1, 5.0 * SR830_TIME_CONSTANTS_S[actual]
+            # A time-constant change waits like any other change (user,
+            # 2026-12-12); the counts and floor made before it are dropped.
+            self.runner.forget_sr830_range_counts(key, time_constant_code=actual)
+            self.state.idle_range_ready_at[key] = time.monotonic() + (
+                sr830_change_settle_s(actual)
             )
 
     def _ppms_apply_sr830_time_constant(self) -> None:
@@ -3058,7 +3059,8 @@ class PPMSPanelView:
                 self.state.zurich_autorange_pending = settings["current_rms_ma"] != 0
                 self.state.idle_range_ready_at = {}
                 for state in self.state.sr830_range_states.values():
-                    state.low_range_count = state.range_cooldown = 0
+                    state.low_range_count = 0
+                    state.low_range_target = None
                 self.state.idle_autorange_enabled = (
                     settings["current_rms_ma"] != 0
                     and not self.state.scan_stop_event.is_set()
@@ -3620,11 +3622,11 @@ class PPMSPanelView:
             ):
                 temperature_delay_s = number(
                     self.ppms_temperature_delay_var,
-                    "wait after each temperature is reached (Wait s)",
+                    "wait after each temperature change (Wait s)",
                 )
                 if not 0 <= temperature_delay_s <= 86400:
                     raise ValueError(
-                        "The wait after each temperature (Wait s) must be within 0–86400 s"
+                        "The wait after each temperature change (Wait s) must be within 0–86400 s"
                     )
             fixed_angle = (
                 values[0]
@@ -3904,6 +3906,8 @@ class PPMSPanelView:
                 "temperature_k", nested["temperature"][0]
             )
         )
+        # Wait s counts only where the temperature changes (as the runner).
+        held_at = None
         for _pass in harmonic_passes:
             for _angle in (
                 (None,) if mode == "Angle+Temperature" else nested["angle"]
@@ -3912,8 +3916,15 @@ class PPMSPanelView:
                     estimated_seconds += (
                         abs(temperature - previous_temperature) / temp_rate * 60.0
                     )
-                    estimated_seconds += temperature_delay_s
+                    if (
+                        abs(temperature - previous_temperature)
+                        > PPMS_TEMPERATURE_UNCHANGED_K
+                        if held_at is None
+                        else temperature != held_at
+                    ):
+                        estimated_seconds += temperature_delay_s
                     previous_temperature = temperature
+                    held_at = temperature
         estimate_text = format_scan_duration(estimated_seconds)
         rotation_note = ""
         try:
@@ -3932,7 +3943,7 @@ class PPMSPanelView:
         settle_line = f"Wait before each reading: {settle_text}"
         if temperature_delay_s:
             settle_line = (
-                f"Wait after each temperature is stable: {format_scan_duration(temperature_delay_s)}, then the scan at it\n"
+                f"Wait after each temperature change is stable: {format_scan_duration(temperature_delay_s)}, then the scan at it\n"
                 + settle_line
             )
         later = sorted(
@@ -4078,7 +4089,7 @@ class PPMSPanelView:
         self.state.run_recorder = recorder
         self.state.run_folder = recorder.directory
         self.shell.thread_log(
-            f"PPMS {mode} scan; run folder: {recorder.directory} ({recorder.csv_path.name} and {recorder.log_path.name})"
+            f"PPMS {mode} scan; run folder: {recorder.directory} ({ppms_run_files_text(recorder)})"
         )
         self.shell.thread_log(f"PPMS {mode} scan: each reading waits {settle_text}")
         if frequencies:

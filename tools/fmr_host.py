@@ -134,9 +134,12 @@ SOURCE_REPLACE = (
      "        ttk.Label(scan_controls, text='Sweep A/s (0 = stepped):').grid(row=0, column=7, sticky='e', padx=(14, 2))\n"
      "        ttk.Entry(scan_controls, textvariable=self.stfmr_fmr_sweep_rate_var, width=7).grid(row=0, column=8, sticky='w')\n"
      # The PNA's IF bandwidth (user, 2026-12-18: "add the IF bandwidth box to Transport_FMR", then "default 100Hz pls"); empty = the PNA's own, as before.
-     "        ttk.Label(scan_controls, text=\"IF BW Hz (empty = PNA's):\").grid(row=0, column=9, sticky='e', padx=(14, 2))\n"
-     "        ttk.Entry(scan_controls, textvariable=self.stfmr_fmr_if_bandwidth_var, width=7).grid(row=0, column=10, sticky='w')\n"),
-    ('        scan_controls.columnconfigure(6, weight=1)\n', '        scan_controls.columnconfigure(10, weight=1)\n'),
+     # On a row of its own under the ticks, within their columns: in the ticks' row it made the box too wide for the 1101 px
+     # window and for the two columns of the 2000 px one (GitHub's window tests, bd66898).
+     "        ttk.Label(scan_controls, text='IF BW Hz:').grid(row=1, column=0, sticky='e', pady=(4, 0))\n"
+     "        ttk.Entry(scan_controls, textvariable=self.stfmr_fmr_if_bandwidth_var, width=7).grid(row=1, column=1, columnspan=2, sticky='w', padx=3, pady=(4, 0))\n"
+     "        ttk.Label(scan_controls, text=\"(empty = the PNA's own)\").grid(row=1, column=3, columnspan=6, sticky='w', pady=(4, 0))\n"),
+    ('        scan_controls.columnconfigure(6, weight=1)\n', '        scan_controls.columnconfigure(8, weight=1)\n'),
     # A continuous sweep has a thousand points and more: its plot keeps the line and leaves the markers out.
     ('            for px, py in points:\n                canvas.create_oval(px - 2.5, py - 2.5, px + 2.5, py + 2.5, fill=color, outline=color)\n            legend_columns = max(1, min(4, len(series)))\n',
      '            for px, py in (points if len(points) <= STFMR_FMR_PLOT_MARKER_POINTS or not self.__dict__.get("stfmr_fmr_continuous") else ()):\n                canvas.create_oval(px - 2.5, py - 2.5, px + 2.5, py + 2.5, fill=color, outline=color)\n            legend_columns = max(1, min(4, len(series)))\n'),

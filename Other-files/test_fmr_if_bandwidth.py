@@ -131,12 +131,14 @@ class TheBox(unittest.TestCase):
                 a._fmr_if_bandwidth_input()
             self.assertFalse(hasattr(vna, "if_bandwidth_hz"))
 
-    def test_it_opens_with_100_hz_beside_sweep_a_s(self):
+    def test_it_opens_with_100_hz_under_the_s_parameter_ticks(self):
         """User, 2026-12-18: "default 100Hz pls"."""
         made = inspect.getsource(app.CombinedControlApp).replace("'", '"')
         self.assertIn('self.stfmr_fmr_if_bandwidth_var = tk.StringVar(value="100")', made)
-        self.assertIn('ttk.Label(scan_controls, text="IF BW Hz (empty = PNA"s):").grid(row=0, column=9', made)
-        self.assertIn("ttk.Entry(scan_controls, textvariable=self.stfmr_fmr_if_bandwidth_var, width=7).grid(row=0, column=10", made)
+        # Under the S-parameter ticks, inside their columns: in their row it was too wide for the 1101 px window (bd66898).
+        self.assertIn('ttk.Label(scan_controls, text="IF BW Hz:").grid(row=1, column=0', made)
+        self.assertIn("ttk.Entry(scan_controls, textvariable=self.stfmr_fmr_if_bandwidth_var, width=7).grid(row=1, column=1, columnspan=2", made)
+        self.assertIn('scan_controls.columnconfigure(8, weight=1)', made)
 
     def test_both_scans_and_the_calibration_read_it_and_the_settings_have_it(self):
         for method in (app.CombinedControlApp._stfmr_fmr_inputs, app.CombinedControlApp._stfmr_frequency_inputs, app.CombinedControlApp._fmr_cal_inputs):

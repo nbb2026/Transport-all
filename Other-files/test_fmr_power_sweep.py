@@ -495,6 +495,24 @@ class TimeLeft(continuous.ContinuousSweep):
             a._stfmr_fmr_continuous_drain()
             self.assertTrue(a.stfmr_fmr_status_var.get().endswith("3 readings; 0 s left"))
 
+    def test_the_bar_follows_the_sweeps_and_the_supply_not_the_number_of_readings(self):
+        """User, 2026-12-18, a screenshot of one 8 GHz sweep, -20 to 20 A at 0.05 A/s: "24 s left" with the bar at a third
+        (7671 readings saved of the 20000 counted at 25 a second)."""
+        a = self.state(estimated=800.0)
+        a.stfmr_fmr_started, a.stfmr_fmr_planned_points = 0.0, 20000
+        a.stfmr_fmr_frequencies, a.stfmr_fmr_frequency_index, a.stfmr_fmr_currents = [8e9, 9e9], 0, [-20.0, 20.0]
+        bar = []
+        a._set_stfmr_progress = lambda _progress, done, total: bar.append(done / total)
+
+        def read(current):
+            a.stfmr_fmr_continuous["pending"].put((0.0, 8e9, {1: -10.0}, current, {"field": 0.0, "unit": "G", "unit_code": 1}, {"S21": (-20.0, 0.1, 0.2)}))
+            a._stfmr_fmr_continuous_drain()
+            return bar[-1]
+        a.stfmr_fmr_continuous["to_a"] = 20.0
+        self.assertEqual([read(current) for current in (-20.0, 0.0, 19.0, 18.0, 20.0)], [0.0, 0.25, 0.488, 0.488, 0.5], "half a scan after the first of two sweeps; never back")
+        a.stfmr_fmr_frequency_index, a.stfmr_fmr_continuous["to_a"] = 1, -20.0   # the second sweep runs back
+        self.assertEqual([read(current) for current in (20.0, 10.0, math.nan, -20.0)], [0.5, 0.625, 0.625, 1.0], "a reading without the supply's current keeps the bar")
+
     def test_a_scan_state_without_an_estimate_shows_the_line_as_before(self):
         a = self.state(estimated=None)
         a.stfmr_fmr_started = 0.0

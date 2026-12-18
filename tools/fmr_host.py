@@ -2238,7 +2238,7 @@ class CombinedControlApp:
             if row is None:
                 return
             count = self.stfmr_fmr_index = len(self.stfmr_fmr_rows)
-            self._set_stfmr_progress(self.stfmr_fmr_progress, count, max(count, self.stfmr_fmr_planned_points))
+            self._set_stfmr_progress(self.stfmr_fmr_progress, round(1000 * self._stfmr_fmr_continuous_progress(row)), 1000)
             self.stfmr_gauss_field_var.set(f"{row['field_raw']:+.8g} {row['field_raw_unit']}")
             left = state.get("estimated_s")
             # "readings" for "readings saved" with the time: the line stays within the status label's 48 characters.
@@ -2251,6 +2251,20 @@ class CombinedControlApp:
         except BaseException as error:
             state["error"] = error
             self.stfmr_controllers["lakeshore"].request_stop()
+
+    def _stfmr_fmr_continuous_progress(self, row) -> float:
+        """How far the scan is, 0 to 1: the sweeps done and how far the supply is along this one.  Until 2026-12-18 the bar
+        was the readings saved over the readings expected at 25 a second; the PNA at IF bandwidth 100 Hz with two
+        S-parameters gives about 13, so the bar ended a scan near its middle (user's screenshot: "50 s left" at a third)."""
+        state, currents = self.stfmr_fmr_continuous, self.__dict__.get("stfmr_fmr_currents") or [0.0]
+        sweeps, done = max(1, len(self.__dict__.get("stfmr_fmr_frequencies") or ())), self.__dict__.get("stfmr_fmr_frequency_index", 0)
+        span, current, along = abs(currents[-1] - currents[0]), row.get("magnet_measured_current_a"), state.get("along", 0.0)
+        if state.get("along_sweep") != done:
+            along = 0.0
+        if span > 0.0 and isinstance(current, (int, float)):
+            along = max(along, min(1.0, 1.0 - abs(state.get("to_a", currents[-1]) - current) / span))   # never back within a sweep
+        state["along"], state["along_sweep"] = along, done
+        return min(1.0, (done + along) / sweeps)
 
     def _stfmr_fmr_continuous_done(self, future, frequency_hz: float) -> None:
         self.stfmr_fmr_future = None

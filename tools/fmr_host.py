@@ -1330,7 +1330,7 @@ class CombinedControlApp:
             "switch on the calibration of each frequency they measure; a frequency with none is measured uncorrected. "
             "No amplifier between the PNA and the ECal: it takes +10 dBm at most. Check reads the error terms of the saved "
             "calibrations (dB; in brackets the change from the calibration before; ! = look at the cables and connectors) "
-            f"and adds them to Documents/Transport_FMR/{FMR_CAL_CHECK_FILE}.")
+            f"and adds them to {FMR_CAL_CHECK_FILE} in the folder you choose (the change is from that file: keep to one folder).")
         ).grid(row=3, column=0, sticky="w", pady=(pad, 0))
         results = ttk.LabelFrame(tab, text="Calibrations", padding=pad)
         results.grid(row=1, column=0, sticky="nsew", padx=pad, pady=pad)
@@ -1469,11 +1469,19 @@ class CombinedControlApp:
         if not vna.connected or self._fmr_page_busy("fmr"):
             messagebox.showerror(FMR_CAL_TAB_TEXT, "An FMR scan is running: check when it has ended" if vna.connected else "Connect the PNA first (Instrument connections)", parent=self.root)
             return
+        # The folder is asked at each press (user, 2026-12-18, with the first check's line on screen: "when click check, choose the
+        # file folder to save pls."); it opens on the last one chosen, else the FMR scans' folder, else Documents/Transport_FMR.
+        state = self.__dict__
+        first = state.get("fmr_cal_check_directory") or state.get("stfmr_fmr_save_directory") or (fmr_cal_check_path().parent if fmr_cal_check_path().parent.is_dir() else None)
+        folder = filedialog.askdirectory(parent=self.root, title=f"Select the folder for the check's file ({FMR_CAL_CHECK_FILE})", **({"initialdir": str(first)} if first else {}))
+        if not folder:
+            return
+        self.fmr_cal_check_directory = Path(folder)
         self.fmr_cal_running = True
         for button in (self.fmr_cal_button, self.fmr_cal_list_button, self.fmr_cal_check_button):
             button.configure(state="disabled")
         self.fmr_cal_stop_button.configure(state="normal")
-        path, checked_at = fmr_cal_check_path(), time.strftime("%Y-%m-%d %H:%M:%S")
+        path, checked_at = Path(folder) / FMR_CAL_CHECK_FILE, time.strftime("%Y-%m-%d %H:%M:%S")
 
         def job():
             lines, sets = [], []

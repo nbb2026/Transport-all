@@ -331,6 +331,8 @@ class TheCheck(unittest.TestCase):
         self.assertIn("stale = vna._read_errors()", source, "an old error on the PNA is not the check's (review)")
         self.assertIn('self.fmr_cal_stop_button.configure(state="normal")', source, "Stop works during a check (review)")
         self.assertEqual(app.fmr_cal_check_path().name, "PNA_cal_check.csv")
+        self.assertLess(source.index("filedialog.askdirectory("), source.index("self.fmr_cal_running = True"), "the folder is asked first (user, 2026-12-18); no folder, no check")
+        self.assertIn("path, checked_at = Path(folder) / FMR_CAL_CHECK_FILE", source)
 
 
 class TheTab(unittest.TestCase):

@@ -105,7 +105,7 @@ on the STFMR page.
   **Check** (2026-12-18) reads the error terms of every saved TFMR_ set by name (`CSET:ETER:CAT?`, `CSET:ETER?`: queries only,
   nothing is selected or changed on the PNA), lists them in dB with the change from the calibration before, marks with "!" a
   directivity above -10 dB, a source or load match above -6 dB, a tracking term more than 10 dB from 0 or 0.5 dB from the
-  calibration before, and appends them to `PNA_cal_check.csv` in the folder asked for at each press (user, 2026-12-18; the change is taken from that file). Works on the lab PNA (bench 2026-12-18, 11 sets). **Calibrate** asks for that folder first and, with RF off at the end, adds the error terms of the run's own sets to the file (user, 2026-12-18).
+  calibration before, and appends them to `PNA_cal_check.csv` in the folder asked for at each press (user, 2026-12-18; the change is taken from that file). Works on the lab PNA (bench 2026-12-18, 11 sets). The **List saved** and **Check** buttons were deleted the same day (user: "delete these two buttons pls."); the read-out stays as the end of a calibration run. **Calibrate** asks for that folder first and, with RF off at the end, adds the error terms of the run's own sets to the file (user, 2026-12-18).
   Channel 1's cal register is copied to FMRbackup_ch1_<date>_<time> first (bench 2026-12-11: CH1_CALREG exists; names starting with it are refused, +214).  Every CW set-up of the FMR and FMR frequency scans
   switches on the frequency's TFMR_ set if the PNA has one (logged; pna_cal_set in the scan log); none → as before.  No new CSV
   column.  Not yet tried on the PNA: the cal register's name CH1_CALREG and CSET:COPY from it are from Keysight's help only.

@@ -913,12 +913,6 @@ def fmr_cal_set_khz(name) -> int:
     return int(found.group(1)) * {"ghz": 1000000, "mhz": 1000, "khz": 1}[found.group(2).lower()] if found else 0
 
 
-def fmr_cal_set_listed(name) -> str:
-    """One set in "List saved": a set under a name the scans no longer look for (TFMR_5000000kHz, before 2026-12-18) says so."""
-    khz = fmr_cal_set_khz(name)
-    return f"{khz / 1e6:g} GHz" if khz and fmr_cal_set_name(khz * 1e3).upper() == str(name).strip().upper() else f"{name} (old name, not used by the scans: calibrate this frequency again)"
-
-
 def fmr_pna_flag(reply) -> bool:
     text = str(reply).strip().strip('"').upper()
     if text in {"1", "+1", "ON"}:
@@ -1323,17 +1317,14 @@ class CombinedControlApp:
         ttk.Button(row, text="Copy from FMR tab", command=self._fmr_cal_copy_fmr).grid(row=0, column=8, padx=(12, 0))
         buttons = ttk.Frame(box)
         buttons.grid(row=1, column=0, sticky="ew", pady=(pad, 0))
-        buttons.columnconfigure(4, weight=1)
+        buttons.columnconfigure(2, weight=1)
         self.fmr_cal_button = ttk.Button(buttons, text="Calibrate ports 1+2", command=self._fmr_cal_start)
         self.fmr_cal_button.grid(row=0, column=0)
         self.fmr_cal_stop_button = ttk.Button(buttons, text="Stop", command=self._fmr_cal_stop, state="disabled")
         self.fmr_cal_stop_button.grid(row=0, column=1, padx=(6, 0))
-        self.fmr_cal_list_button = ttk.Button(buttons, text="List saved", command=self._fmr_cal_list)
-        self.fmr_cal_list_button.grid(row=0, column=2, padx=(6, 0))
-        self.fmr_cal_check_button = ttk.Button(buttons, text="Check", command=self._fmr_cal_check)   # user, 2026-12-18: "can you analysis the calibration file the check the status of PNA?" ... "go ahead"
-        self.fmr_cal_check_button.grid(row=0, column=3, padx=(6, 0))
+        # "List saved" and "Check" stood here until 2026-12-18 (user, with a figure of the two: "delete these two buttons pls."): a run saves its own results.
         self.fmr_cal_status_var = tk.StringVar(value="Not calibrated in this session")
-        ttk.Label(buttons, textvariable=self.fmr_cal_status_var).grid(row=0, column=4, sticky="w", padx=(12, 0))
+        ttk.Label(buttons, textvariable=self.fmr_cal_status_var).grid(row=0, column=2, sticky="w", padx=(12, 0))
         self.fmr_cal_progress = ttk.Progressbar(box, mode="determinate")
         self.fmr_cal_progress.grid(row=2, column=0, sticky="ew", pady=(pad, 0))
         ttk.Label(box, wraplength=self._ui_px(900, 620), justify="left", text=(
@@ -1341,9 +1332,9 @@ class CombinedControlApp:
             "cables (either way round: the PNA finds which). Each frequency is calibrated in CW with one point at this power "
             "and the PNA's present IF bandwidth, and saved on the PNA as TFMR_<f>GHz (TFMR_5GHz). The FMR and FMR frequency scans then "
             "switch on the calibration of each frequency they measure; a frequency with none is measured uncorrected. "
-            "No amplifier between the PNA and the ECal: it takes +10 dBm at most. Check reads the error terms of the saved "
-            "calibrations (dB; in brackets the change from the calibration before; ! = look at the cables and connectors) "
-            f"and adds them to {FMR_CAL_CHECK_FILE} in the folder you choose (the change is from that file: keep to one folder). Calibrate asks for the folder first and adds its results there at the end.")
+            "No amplifier between the PNA and the ECal: it takes +10 dBm at most. Calibrate asks for a folder first; at the end the error "
+            f"terms of the new calibrations are listed below in dB (in brackets the change from the calibration before, from {FMR_CAL_CHECK_FILE} in that "
+            "folder: keep to one folder; ! = look at the cables and connectors) and added to that file.")
         ).grid(row=3, column=0, sticky="w", pady=(pad, 0))
         results = ttk.LabelFrame(tab, text="Calibrations", padding=pad)
         results.grid(row=1, column=0, sticky="nsew", padx=pad, pady=pad)
@@ -1406,8 +1397,6 @@ class CombinedControlApp:
         self.fmr_cal_running = True
         self.fmr_cal_stop_event.clear()
         self.fmr_cal_button.configure(state="disabled")
-        self.fmr_cal_list_button.configure(state="disabled")
-        self.fmr_cal_check_button.configure(state="disabled")
         self.fmr_cal_stop_button.configure(state="normal")
         self.fmr_cal_progress.configure(maximum=len(frequencies), value=0)
         self._fmr_cal_say(f"start: {len(frequencies)} frequencies, {frequencies[0] / 1e9:g} to {frequencies[-1] / 1e9:g} GHz, {power:g} dBm")
@@ -1452,8 +1441,6 @@ class CombinedControlApp:
     def _fmr_cal_done(self, count: int, total: int, error) -> None:
         self.fmr_cal_running = False
         self.fmr_cal_button.configure(state="normal")
-        self.fmr_cal_list_button.configure(state="normal")
-        self.fmr_cal_check_button.configure(state="normal")
         self.fmr_cal_stop_button.configure(state="disabled")
         if error is not None:
             text = f"failed after {count} of {total}: {error}"
@@ -1466,26 +1453,6 @@ class CombinedControlApp:
         if error is not None:
             messagebox.showerror(FMR_CAL_TAB_TEXT, text, parent=self.root)
 
-    def _fmr_cal_list(self) -> None:
-        vna = self.stfmr_controllers["vna"]
-        if not vna.connected or self.fmr_cal_running:
-            if not vna.connected:
-                messagebox.showerror(FMR_CAL_TAB_TEXT, "Connect the PNA first (Instrument connections)", parent=self.root)
-            return
-        self.fmr_cal_list_button.configure(state="disabled")
-
-        def job():
-            try:
-                with vna.lock:
-                    reply = vna._query("CSET:CAT?")
-                names = sorted((name.strip().strip('"') for name in reply.split(",") if name.strip().strip('"').upper().startswith(FMR_CAL_SET_PREFIX)),
-                               key=fmr_cal_set_khz)
-                text = f"saved on the PNA: {', '.join(fmr_cal_set_listed(name) for name in names) if names else 'none'}"
-            except BaseException as error:
-                text = f"the PNA did not list its cal sets: {error}"
-            self.post_ui(lambda: (self._fmr_cal_say(text), self.fmr_cal_list_button.configure(state="disabled" if self.fmr_cal_running else "normal")))
-        threading.Thread(target=job, name="fmr-pna-cal-list", daemon=True).start()
-
     def _fmr_cal_ask_folder(self, whose: str):
         state = self.__dict__
         first = state.get("fmr_cal_check_directory") or state.get("stfmr_fmr_save_directory") or (fmr_cal_check_path().parent if fmr_cal_check_path().parent.is_dir() else None)
@@ -1494,62 +1461,6 @@ class CombinedControlApp:
             return None
         self.fmr_cal_check_directory = Path(folder)
         return self.fmr_cal_check_directory
-
-    def _fmr_cal_check(self) -> None:
-        """Check: the error terms of every saved TFMR_ set read from the PNA, shown in dB and appended to the CSV on the PC.  The
-        tab counts as calibrating meanwhile (no scan, no calibration, no PNA disconnect: they would wait on the PNA's lock)."""
-        vna = self.stfmr_controllers["vna"]
-        if self.fmr_cal_running:
-            return
-        if not vna.connected or self._fmr_page_busy("fmr"):
-            messagebox.showerror(FMR_CAL_TAB_TEXT, "An FMR scan is running: check when it has ended" if vna.connected else "Connect the PNA first (Instrument connections)", parent=self.root)
-            return
-        # The folder is asked at each press (user, 2026-12-18, with the first check's line on screen: "when click check, choose the
-        # file folder to save pls."); it opens on the last one chosen, else the FMR scans' folder, else Documents/Transport_FMR.
-        folder = self._fmr_cal_ask_folder("check's")
-        if folder is None:
-            return
-        self.fmr_cal_running = True
-        for button in (self.fmr_cal_button, self.fmr_cal_list_button, self.fmr_cal_check_button):
-            button.configure(state="disabled")
-        self.fmr_cal_stop_button.configure(state="normal")
-        path, checked_at = folder / FMR_CAL_CHECK_FILE, time.strftime("%Y-%m-%d %H:%M:%S")
-
-        def job():
-            lines, sets = [], []
-            try:
-                with vna.lock:
-                    stale = vna._read_errors()   # an old error (the disconnect's SYST:LOC, -113) is not this check's (review)
-                    reply = vna._query("CSET:CAT?")
-                if stale:
-                    lines.append(f"errors queued on the PNA before the check, read off: {'; '.join(stale)}")
-                names = sorted((name for name in (name.strip().strip('"') for name in reply.split(",")) if fmr_cal_set_khz(name) and fmr_cal_set_name(fmr_cal_set_khz(name) * 1e3).upper() == name.upper()), key=fmr_cal_set_khz)
-                before = fmr_cal_check_before(path)
-                for name in names:
-                    if self.fmr_cal_stop_event.is_set():
-                        lines.append("check stopped")
-                        break
-                    terms = fmr_read_cal_terms(vna, name)
-                    sets.append((name, terms))
-                    lines.append(fmr_cal_check_line(name, terms, before))
-                if sets:
-                    fmr_cal_check_save(path, checked_at, sets)
-                    lines.append(f"check of {len(sets)} calibrations added to {path}")
-                else:
-                    lines.append("check: no calibration saved on the PNA")
-            except BaseException as error:
-                lines.append(f"check failed: {error}")
-            self.post_ui(lambda: self._fmr_cal_check_done(lines))
-        self.fmr_cal_stop_event.clear()
-        threading.Thread(target=job, name="fmr-pna-cal-check", daemon=True).start()
-
-    def _fmr_cal_check_done(self, lines) -> None:
-        self.fmr_cal_running = False
-        for button in (self.fmr_cal_button, self.fmr_cal_list_button, self.fmr_cal_check_button):
-            button.configure(state="normal")
-        self.fmr_cal_stop_button.configure(state="disabled")
-        for line in lines:
-            self._fmr_cal_say(line)
 
     # ---- the connections panel above the tabs ----
     def _fmr_flow_connections(self, _event=None, force: bool = False) -> None:

@@ -86,8 +86,6 @@ class Names(unittest.TestCase):
         self.assertEqual(app.fmr_cal_set_name(3.2505e9), "TFMR_3250500kHz")
         self.assertEqual(app.fmr_cal_set_name(2999999999.9999), "TFMR_3GHz", "float dust does not make another name")
         self.assertEqual([app.fmr_cal_set_khz(name) for name in ("TFMR_3GHz", "TFMR_3250MHz", "TFMR_3250500kHz", "TFMR_3000" + "000kHz", "TFMR_x")], [3000000, 3250000, 3250500, 3000000, 0])
-        self.assertEqual(app.fmr_cal_set_listed("TFMR_12GHz"), "12 GHz")
-        self.assertIn("old name", app.fmr_cal_set_listed("TFMR_5000" + "000kHz"))
 
     def test_flags(self):
         for reply, value in (("1", True), ("+1", True), ("ON", True), ('"0"', False), ("+0", False), ("OFF", False)):
@@ -338,17 +336,13 @@ class TheCheck(unittest.TestCase):
             self.assertEqual((len(lines), lines[0][:12], lines[1]), (2, "3 GHz (dB): ", f"results of 1 calibrations added to {path}"))
             self.assertEqual(app.fmr_cal_results_saved(pna, [], path, "x"), [])
 
-    def test_the_button_does_not_run_on_the_tk_thread_and_holds_the_tab(self):
-        source = inspect.getsource(app.CombinedControlApp._fmr_cal_check)
-        self.assertIn("threading.Thread(target=job", source)
-        self.assertIn("self.fmr_cal_running = True", source)
-        self.assertIn('self._fmr_page_busy("fmr")', source)
-        self.assertIn("self.fmr_cal_running = False", inspect.getsource(app.CombinedControlApp._fmr_cal_check_done))
-        self.assertIn("stale = vna._read_errors()", source, "an old error on the PNA is not the check's (review)")
-        self.assertIn('self.fmr_cal_stop_button.configure(state="normal")', source, "Stop works during a check (review)")
-        self.assertEqual(app.fmr_cal_check_path().name, "PNA_cal_check.csv")
-        self.assertLess(source.index("self._fmr_cal_ask_folder("), source.index("self.fmr_cal_running = True"), "the folder is asked first (user, 2026-12-18); no folder, no check")
-        self.assertIn("path, checked_at = folder / FMR_CAL_CHECK_FILE", source)
+    def test_list_saved_and_check_are_gone(self):
+        """User, 2026-12-18, with a figure of the two buttons: "delete these two buttons pls."."""
+        source = inspect.getsource(app.CombinedControlApp._fmr_build_cal_tab).replace("'", '"')
+        for text in ('text="List saved"', 'text="Check"', "fmr_cal_list_button", "fmr_cal_check_button"):
+            self.assertNotIn(text, source)
+        for name in ("_fmr_cal_list", "_fmr_cal_check", "_fmr_cal_check_done"):
+            self.assertFalse(hasattr(app.CombinedControlApp, name), name)
         self.assertIn("filedialog.askdirectory(", inspect.getsource(app.CombinedControlApp._fmr_cal_ask_folder))
 
 
@@ -380,7 +374,6 @@ class TheTab(unittest.TestCase):
         source = inspect.getsource(app.CombinedControlApp.disconnect_stfmr_device)
         self.assertIn('if key == "vna" and self.__dict__.get("fmr_cal_running") and not self.closing:', source)
         self.assertIn("cal_stop.set()", inspect.getsource(app.CombinedControlApp.safe_close_stfmr))
-        self.assertIn("threading.Thread(target=job", inspect.getsource(app.CombinedControlApp._fmr_cal_list), "not on the Tk thread (review)")
 
     def test_the_scans_log_the_calibration_used(self):
         self.assertIn('pna_cal_set=self.stfmr_controllers["vna"].__dict__.get("cal_set", "")', inspect.getsource(app.CombinedControlApp).replace("'", '"'))

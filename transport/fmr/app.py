@@ -13106,15 +13106,17 @@ class CombinedControlApp:
         ttk.Button(row, text="Copy from FMR tab", command=self._fmr_cal_copy_fmr).grid(row=0, column=8, padx=(12, 0))
         buttons = ttk.Frame(box)
         buttons.grid(row=1, column=0, sticky="ew", pady=(pad, 0))
-        buttons.columnconfigure(3, weight=1)
+        buttons.columnconfigure(4, weight=1)
         self.fmr_cal_button = ttk.Button(buttons, text="Calibrate ports 1+2", command=self._fmr_cal_start)
         self.fmr_cal_button.grid(row=0, column=0)
         self.fmr_cal_stop_button = ttk.Button(buttons, text="Stop", command=self._fmr_cal_stop, state="disabled")
         self.fmr_cal_stop_button.grid(row=0, column=1, padx=(6, 0))
         self.fmr_cal_list_button = ttk.Button(buttons, text="List saved", command=self._fmr_cal_list)
         self.fmr_cal_list_button.grid(row=0, column=2, padx=(6, 0))
+        self.fmr_cal_check_button = ttk.Button(buttons, text="Check", command=self._fmr_cal_check)   # user, 2026-12-18: "can you analysis the calibration file the check the status of PNA?" ... "go ahead"
+        self.fmr_cal_check_button.grid(row=0, column=3, padx=(6, 0))
         self.fmr_cal_status_var = tk.StringVar(value="Not calibrated in this session")
-        ttk.Label(buttons, textvariable=self.fmr_cal_status_var).grid(row=0, column=3, sticky="w", padx=(12, 0))
+        ttk.Label(buttons, textvariable=self.fmr_cal_status_var).grid(row=0, column=4, sticky="w", padx=(12, 0))
         self.fmr_cal_progress = ttk.Progressbar(box, mode="determinate")
         self.fmr_cal_progress.grid(row=2, column=0, sticky="ew", pady=(pad, 0))
         ttk.Label(box, wraplength=self._ui_px(900, 620), justify="left", text=(
@@ -13122,7 +13124,9 @@ class CombinedControlApp:
             "cables (either way round: the PNA finds which). Each frequency is calibrated in CW with one point at this power "
             "and the PNA's present IF bandwidth, and saved on the PNA as TFMR_<f>GHz (TFMR_5GHz). The FMR and FMR frequency scans then "
             "switch on the calibration of each frequency they measure; a frequency with none is measured uncorrected. "
-            "No amplifier between the PNA and the ECal: it takes +10 dBm at most.")
+            "No amplifier between the PNA and the ECal: it takes +10 dBm at most. Check reads the error terms of the saved "
+            "calibrations (dB; in brackets the change from the calibration before; ! = look at the cables and connectors) "
+            f"and adds them to Documents/Transport_FMR/{FMR_CAL_CHECK_FILE}.")
         ).grid(row=3, column=0, sticky="w", pady=(pad, 0))
         results = ttk.LabelFrame(tab, text="Calibrations", padding=pad)
         results.grid(row=1, column=0, sticky="nsew", padx=pad, pady=pad)
@@ -13175,6 +13179,7 @@ class CombinedControlApp:
         self.fmr_cal_stop_event.clear()
         self.fmr_cal_button.configure(state="disabled")
         self.fmr_cal_list_button.configure(state="disabled")
+        self.fmr_cal_check_button.configure(state="disabled")
         self.fmr_cal_stop_button.configure(state="normal")
         self.fmr_cal_progress.configure(maximum=len(frequencies), value=0)
         self._fmr_cal_say(f"start: {len(frequencies)} frequencies, {frequencies[0] / 1e9:g} to {frequencies[-1] / 1e9:g} GHz, {power:g} dBm")
@@ -13210,6 +13215,7 @@ class CombinedControlApp:
         self.fmr_cal_running = False
         self.fmr_cal_button.configure(state="normal")
         self.fmr_cal_list_button.configure(state="normal")
+        self.fmr_cal_check_button.configure(state="normal")
         self.fmr_cal_stop_button.configure(state="disabled")
         if error is not None:
             text = f"failed after {count} of {total}: {error}"
@@ -13240,6 +13246,55 @@ class CombinedControlApp:
                 text = f"the PNA did not list its cal sets: {error}"
             self.post_ui(lambda: (self._fmr_cal_say(text), self.fmr_cal_list_button.configure(state="disabled" if self.fmr_cal_running else "normal")))
         threading.Thread(target=job, name="fmr-pna-cal-list", daemon=True).start()
+    def _fmr_cal_check(self) -> None:
+        """Check: the error terms of every saved TFMR_ set read from the PNA, shown in dB and appended to the CSV on the PC.  The
+        tab counts as calibrating meanwhile (no scan, no calibration, no PNA disconnect: they would wait on the PNA's lock)."""
+        vna = self.stfmr_controllers["vna"]
+        if self.fmr_cal_running:
+            return
+        if not vna.connected or self._fmr_page_busy("fmr"):
+            messagebox.showerror(FMR_CAL_TAB_TEXT, "An FMR scan is running: check when it has ended" if vna.connected else "Connect the PNA first (Instrument connections)", parent=self.root)
+            return
+        self.fmr_cal_running = True
+        for button in (self.fmr_cal_button, self.fmr_cal_list_button, self.fmr_cal_check_button):
+            button.configure(state="disabled")
+        self.fmr_cal_stop_button.configure(state="normal")
+        path, checked_at = fmr_cal_check_path(), time.strftime("%Y-%m-%d %H:%M:%S")
+
+        def job():
+            lines, sets = [], []
+            try:
+                with vna.lock:
+                    stale = vna._read_errors()   # an old error (the disconnect's SYST:LOC, -113) is not this check's (review)
+                    reply = vna._query("CSET:CAT?")
+                if stale:
+                    lines.append(f"errors queued on the PNA before the check, read off: {'; '.join(stale)}")
+                names = sorted((name for name in (name.strip().strip('"') for name in reply.split(",")) if fmr_cal_set_khz(name) and fmr_cal_set_name(fmr_cal_set_khz(name) * 1e3).upper() == name.upper()), key=fmr_cal_set_khz)
+                before = fmr_cal_check_before(path)
+                for name in names:
+                    if self.fmr_cal_stop_event.is_set():
+                        lines.append("check stopped")
+                        break
+                    terms = fmr_read_cal_terms(vna, name)
+                    sets.append((name, terms))
+                    lines.append(fmr_cal_check_line(name, terms, before))
+                if sets:
+                    fmr_cal_check_save(path, checked_at, sets)
+                    lines.append(f"check of {len(sets)} calibrations added to {path}")
+                else:
+                    lines.append("check: no calibration saved on the PNA")
+            except BaseException as error:
+                lines.append(f"check failed: {error}")
+            self.post_ui(lambda: self._fmr_cal_check_done(lines))
+        self.fmr_cal_stop_event.clear()
+        threading.Thread(target=job, name="fmr-pna-cal-check", daemon=True).start()
+    def _fmr_cal_check_done(self, lines) -> None:
+        self.fmr_cal_running = False
+        for button in (self.fmr_cal_button, self.fmr_cal_list_button, self.fmr_cal_check_button):
+            button.configure(state="normal")
+        self.fmr_cal_stop_button.configure(state="disabled")
+        for line in lines:
+            self._fmr_cal_say(line)
     def _fmr_flow_connections(self, _event=None, force: bool = False) -> None:
         """The rows in as many columns as the window has room for (see fmr_connection_plan), filled top to bottom."""
         state = self.__dict__
@@ -15307,6 +15362,88 @@ def fmr_delete_old_cal_sets(vna) -> list:
         except Exception as error:
             vna.logger(f"PNA: the calibrations under the old names were not all deleted ({error}); the calibration goes on")
     return deleted
+FMR_CAL_CHECK_FILE = "PNA_cal_check.csv"
+FMR_CAL_CHECK_COLUMNS = ("checked_at", "cal_set", "frequency_ghz", "term", "real", "imag", "db")
+FMR_CAL_TERM_SHORT = (("Directivity", "Dir"), ("SourceMatch", "SrcM"), ("ReflectionTracking", "RefT"), ("LoadMatch", "LoadM"), ("TransmissionTracking", "TransT"))
+FMR_CAL_TERM_MAX_DB = {"Dir": -10.0, "SrcM": -6.0, "LoadM": -6.0}
+FMR_CAL_TRACKING_MAX_ABS_DB = 10.0
+FMR_CAL_TRACKING_MAX_CHANGE_DB = 0.5
+def fmr_cal_check_path() -> Path:
+    return Path.home() / "Documents" / "Transport_FMR" / FMR_CAL_CHECK_FILE
+def fmr_cal_term_short(term) -> str:
+    text = str(term)
+    for long, short in FMR_CAL_TERM_SHORT:
+        if text.startswith(long):
+            return short + text[len(long):]
+    return text
+def fmr_cal_term_db(value) -> float:
+    return 20.0 * math.log10(max(abs(value), 1e-12))
+def fmr_read_cal_terms(vna, name) -> list:
+    """The error terms of one saved cal set, read by name (CSET:ETERm:CATalog? and CSET:ETERm? "<set>","<term>": nothing is
+    selected or changed on the PNA): [(term, complex)], the first point of each (the sets have one point)."""
+    with vna.lock:
+        try:
+            terms = [term.strip().strip('"').strip() for term in re.split(r",(?![^(\[]*[)\]])", str(vna._query(f'CSET:ETER:CAT? "{name}"')))]   # "Directivity(1,1),SourceMatch(1,1)": not the commas in brackets
+            terms = [term for term in terms if term]
+            found = []
+            for term in terms:
+                numbers = [float(part) for part in str(vna._query(f'CSET:ETER? "{name}","{term}"')).strip().strip('"').split(",")[:2]]
+                if len(numbers) != 2 or not all(math.isfinite(number) for number in numbers):
+                    raise RuntimeError(f"{term}: not a real and an imaginary part")
+                found.append((term, complex(*numbers)))
+        except Exception as error:
+            try:
+                queued = vna._read_errors()
+            except Exception:
+                queued = []
+            raise RuntimeError(f"the PNA did not give the error terms of {name}: {error}{' (' + '; '.join(queued) + ')' if queued else ''}") from error
+        errors = vna._read_errors()
+        if errors or not found:
+            raise RuntimeError(f"the PNA did not give the error terms of {name}{': ' + '; '.join(errors) if errors else ': it lists none'}")
+        return found
+def fmr_cal_check_before(path) -> dict:
+    """The checks saved so far: (cal set, term) -> its (real, imag) texts in the order they were written."""
+    before = {}
+    try:
+        with open(path, newline="", encoding="utf-8") as handle:
+            for row in csv.DictReader(handle):
+                before.setdefault((row.get("cal_set", ""), row.get("term", "")), []).append((row.get("real", ""), row.get("imag", "")))
+    except (OSError, csv.Error, UnicodeDecodeError):
+        pass
+    return before
+def fmr_cal_check_line(name, terms, before) -> str:
+    """One set's line in the Calibrations box: each term in dB, its change from the calibration saved before (the last check
+    whose numbers differ) where there is one, and "!" where FMR_CAL_TERM_MAX_DB / FMR_CAL_TRACKING_* say to look."""
+    parts = []
+    for term, value in terms:
+        short, db = fmr_cal_term_short(term), fmr_cal_term_db(value)
+        kind = short.split("(")[0]
+        change = None
+        for real, imag in reversed(before.get((name, term), ())):   # the last one saved that is another calibration (numbers, not texts: a CSV saved again from Excel has them shortened; review)
+            try:
+                earlier = complex(float(real), float(imag))
+            except ValueError:
+                continue
+            if abs(earlier - value) > 1e-5 * max(abs(value), abs(earlier), 1e-12):
+                change = db - fmr_cal_term_db(earlier)
+                break
+        tracking = kind in ("RefT", "TransT")
+        marked = (kind in FMR_CAL_TERM_MAX_DB and db > FMR_CAL_TERM_MAX_DB[kind]) or (tracking and abs(db) > FMR_CAL_TRACKING_MAX_ABS_DB) or (
+            tracking and change is not None and abs(change) > FMR_CAL_TRACKING_MAX_CHANGE_DB)
+        parts.append(f"{short} {db:.2f}{'' if change is None else f' ({change:+.2f})'}{' !' if marked else ''}")
+    return f"{fmr_cal_set_khz(name) / 1e6:.10g} GHz (dB):  " + "   ".join(parts)
+def fmr_cal_check_save(path, checked_at, sets) -> None:
+    """The check appended to the CSV on the PC: one row for each set and term."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = not path.exists() or path.stat().st_size == 0
+    with open(path, "a", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        if new:
+            writer.writerow(FMR_CAL_CHECK_COLUMNS)
+        for name, terms in sets:
+            for term, value in terms:
+                writer.writerow((checked_at, name, f"{fmr_cal_set_khz(name) / 1e6:.10g}", term, repr(value.real), repr(value.imag), f"{fmr_cal_term_db(value):.4f}"))
 def fmr_ecal_one_frequency(vna, frequency_hz, power_dbm) -> str:
     """One 2-port ECal (SOLT, ports 1 and 2) at a CW frequency, saved as its TFMR_ cal set and left on; RF stays on."""
     name, label = fmr_cal_set_name(frequency_hz), f"{float(frequency_hz) / 1e9:g} GHz"

@@ -102,6 +102,10 @@ on the STFMR page.
 - "PNA cal" tab, left of FMR (user, 2026-12-11: "can you make a program to auto perform it?" with the N4694A ECal; one calibration
   per frequency, the user's choice).  Calibrate ports 1+2: for each frequency of Start/Stop/Step GHz it sets CW, 1 point, the typed
   power (both ports) and runs the one-shot ECal (SENS1:CORR:COLL:GUID:ECAL:ACQ SOLT,1,2), then saves it as cal set TFMR_5GHz (TFMR_2500MHz for 2.5 GHz; TFMR_<kHz>kHz before 2026-12-18: those sets are no longer used and are deleted on the PNA when a calibration run starts, user 2026-12-18; calibrate again).
+  **Check** (2026-12-18) reads the error terms of every saved TFMR_ set by name (`CSET:ETER:CAT?`, `CSET:ETER?`: queries only,
+  nothing is selected or changed on the PNA), lists them in dB with the change from the calibration before, marks with "!" a
+  directivity above -10 dB, a source or load match above -6 dB, a tracking term more than 10 dB from 0 or 0.5 dB from the
+  calibration before, and appends them to `Documents/Transport_FMR/PNA_cal_check.csv`. Not yet seen on the lab PNA.
   Channel 1's cal register is copied to FMRbackup_ch1_<date>_<time> first (bench 2026-12-11: CH1_CALREG exists; names starting with it are refused, +214).  Every CW set-up of the FMR and FMR frequency scans
   switches on the frequency's TFMR_ set if the PNA has one (logged; pna_cal_set in the scan log); none → as before.  No new CSV
   column.  Not yet tried on the PNA: the cal register's name CH1_CALREG and CSET:COPY from it are from Keysight's help only.

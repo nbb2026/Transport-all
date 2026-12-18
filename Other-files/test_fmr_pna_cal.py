@@ -4,6 +4,8 @@
 What is sent to the PNA is checked here on a stand-in session that records the commands; nothing has been tried on the
 PNA itself.  No Tk window opens."""
 import inspect
+import tempfile
+from pathlib import Path
 import unittest
 
 from test_ppms_motor_debug import app
@@ -16,6 +18,7 @@ class Instrument:
         self.on_at, self.cw_hz = on_at, cw_hz   # on_at: what switches correction on (chosen / switched / stimulus / never)
         self.commands, self.sets, self.errors, self.active, self.correction = [], set(sets), list(errors), active, False
         self.exists_fails, self.opc_fails, self.timeout = exists_fails, opc_fails, 20000
+        self.terms = None   # error terms of every set: {term: reply}; None = a PNA without CSET:ETERm
 
     def active_with_stimulus(self):
         return self.on_at == "switched" or any(c.endswith(",1") for c in self.commands if isinstance(c, str) and c.startswith("SENS1:CORR:CSET:ACT "))
@@ -58,6 +61,12 @@ class Instrument:
             return "1" if self.correction else "0"
         if command == "SENS1:FREQ:CW?":
             return f"{self.cw_hz:+.11E}"
+        if command.startswith("CSET:ETER:CAT? "):
+            if self.terms is None:
+                raise TimeoutError("VI_ERROR_TMO")
+            return '"' + ",".join(self.terms) + '"'
+        if command.startswith("CSET:ETER? "):
+            return self.terms[command.split('"')[3]]
         if command == "CSET:CAT?":
             return '"' + ",".join(sorted(self.sets)) + '"'
         return "1"
@@ -263,6 +272,65 @@ class TheEcal(unittest.TestCase):
 
     def test_power_of_all_four_s_parameters_means_both_ports_are_driven(self):
         self.assertEqual(app.STFMRPNAFMRController.source_ports_for(app.STFMR_S_PARAMETERS), (1, 2))
+
+
+class TheCheck(unittest.TestCase):
+    """User, 2026-12-18: "can you analysis the calibration file the check the status of PNA?" ... "go ahead"."""
+    TERMS = {"Directivity(1,1)": "+1.0E-02,+0.0E+00", "SourceMatch(1,1)": "+0.0E+00,-1.0E-01", "ReflectionTracking(1,1)": "+1.0E+00,+0.0E+00",
+             "LoadMatch(2,1)": "+7.0E-01,+0.0E+00", "TransmissionTracking(2,1)": "+5.0E-01,+0.0E+00"}
+
+    def read(self, terms=TERMS, **options):
+        pna, fake, lines = controller(sets={"TFMR_3GHz"}, **options)
+        fake.terms = terms
+        return pna, fake, lines
+
+    def test_terms_are_read_by_name_and_nothing_else_is_sent(self):
+        pna, fake, _ = self.read()
+        terms = app.fmr_read_cal_terms(pna, "TFMR_3GHz")
+        self.assertEqual(terms[0], ("Directivity(1,1)", complex(0.01, 0.0)))
+        self.assertEqual(terms[1], ("SourceMatch(1,1)", complex(0.0, -0.1)))
+        self.assertEqual(fake.commands, ['CSET:ETER:CAT? "TFMR_3GHz"'] + [f'CSET:ETER? "TFMR_3GHz","{term}"' for term in self.TERMS] + ["SYST:ERR?"])
+        self.assertEqual([c for c in fake.commands if not c.endswith("?") and "? " not in c], [], "queries only: nothing selected or changed on the PNA")
+
+    def test_a_pna_without_the_command_says_so_with_its_errors(self):
+        pna, fake, _ = self.read(terms=None, errors=['-113,"Undefined header"'])
+        with self.assertRaisesRegex(RuntimeError, "did not give the error terms of TFMR_3GHz: VI_ERROR_TMO .-113"):
+            app.fmr_read_cal_terms(pna, "TFMR_3GHz")
+        pna, fake, _ = self.read(terms={"Directivity(1,1)": "1.0"})
+        with self.assertRaisesRegex(RuntimeError, "not a real and an imaginary part"):
+            app.fmr_read_cal_terms(pna, "TFMR_3GHz")
+
+    def test_the_line_in_db_with_marks_and_the_change_from_the_calibration_before(self):
+        pna, _, _ = self.read()
+        terms = app.fmr_read_cal_terms(pna, "TFMR_3GHz")
+        self.assertEqual(app.fmr_cal_check_line("TFMR_3GHz", terms, {}),
+                         "3 GHz (dB):  Dir(1,1) -40.00   SrcM(1,1) -20.00   RefT(1,1) 0.00   LoadM(2,1) -3.10 !   TransT(2,1) -6.02")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sub" / app.FMR_CAL_CHECK_FILE
+            earlier = [(term, value * 2 if term.startswith("Trans") else value) for term, value in terms]
+            app.fmr_cal_check_save(path, "2026-12-17 10:00:00", [("TFMR_3GHz", earlier)])
+            app.fmr_cal_check_save(path, "2026-12-18 10:00:00", [("TFMR_3GHz", terms)])
+            app.fmr_cal_check_save(path, "2026-12-18 11:00:00", [("TFMR_3GHz", terms)])   # checked twice: still compared with the calibration before
+            rows = path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(rows[0], ",".join(app.FMR_CAL_CHECK_COLUMNS))
+            self.assertEqual(len(rows), 1 + 3 * len(terms))
+            self.assertEqual(rows[1], "2026-12-17 10:00:00,TFMR_3GHz,3,\"Directivity(1,1)\",0.01,0.0,-40.0000")
+            line = app.fmr_cal_check_line("TFMR_3GHz", terms, app.fmr_cal_check_before(path))
+            shortened = {key: [(f"{float(real):.6g}", f"{float(imag):.6g}") for real, imag in pairs] for key, pairs in app.fmr_cal_check_before(path).items()}
+            self.assertEqual(app.fmr_cal_check_line("TFMR_3GHz", terms, shortened), line, "a CSV saved again from Excel (review)")
+        self.assertTrue(app.fmr_cal_check_line("TFMR_2500001kHz", terms, {}).startswith("2.500001 GHz"))
+        self.assertTrue(line.endswith("RefT(1,1) 0.00   LoadM(2,1) -3.10 !   TransT(2,1) -6.02 (-6.02) !"), line)
+        self.assertEqual(app.fmr_cal_check_before("/no/such/file.csv"), {})
+
+    def test_the_button_does_not_run_on_the_tk_thread_and_holds_the_tab(self):
+        source = inspect.getsource(app.CombinedControlApp._fmr_cal_check)
+        self.assertIn("threading.Thread(target=job", source)
+        self.assertIn("self.fmr_cal_running = True", source)
+        self.assertIn('self._fmr_page_busy("fmr")', source)
+        self.assertIn("self.fmr_cal_running = False", inspect.getsource(app.CombinedControlApp._fmr_cal_check_done))
+        self.assertIn("stale = vna._read_errors()", source, "an old error on the PNA is not the check's (review)")
+        self.assertIn('self.fmr_cal_stop_button.configure(state="normal")', source, "Stop works during a check (review)")
+        self.assertEqual(app.fmr_cal_check_path().name, "PNA_cal_check.csv")
 
 
 class TheTab(unittest.TestCase):

@@ -125,14 +125,18 @@ SOURCE_REPLACE = (
     ('    def start_stfmr_fmr_scan(self) -> None:\n', '    def _start_stfmr_fmr_stepped_scan(self) -> None:\n'),
     ('        self.stfmr_fmr_acquire_var = tk.StringVar(value=f"{STFMR_FMR_DEFAULT_ACQUIRE_S:g}")\n',
      '        self.stfmr_fmr_acquire_var = tk.StringVar(value=f"{STFMR_FMR_DEFAULT_ACQUIRE_S:g}")\n'
-     '        self.stfmr_fmr_sweep_rate_var = tk.StringVar(value=f"{STFMR_FMR_DEFAULT_SWEEP_RATE_A_S:g}")\n'),
+     '        self.stfmr_fmr_sweep_rate_var = tk.StringVar(value=f"{STFMR_FMR_DEFAULT_SWEEP_RATE_A_S:g}")\n'
+     '        self.stfmr_fmr_if_bandwidth_var = tk.StringVar(value="100")\n'),
     # Its box, in the row of the S-parameter ticks.
     ("            ttk.Checkbutton(scan_controls, text=name, variable=self.stfmr_fmr_sparam_vars[name]).grid(row=0, column=index, padx=3, sticky='w')\n",
      "            ttk.Checkbutton(scan_controls, text=name, variable=self.stfmr_fmr_sparam_vars[name]).grid(row=0, column=index, padx=3, sticky='w')\n"
      "        self._stfmr_fmr_port_box(scan_controls, 5)\n"
      "        ttk.Label(scan_controls, text='Sweep A/s (0 = stepped):').grid(row=0, column=7, sticky='e', padx=(14, 2))\n"
-     "        ttk.Entry(scan_controls, textvariable=self.stfmr_fmr_sweep_rate_var, width=7).grid(row=0, column=8, sticky='w')\n"),
-    ('        scan_controls.columnconfigure(6, weight=1)\n', '        scan_controls.columnconfigure(8, weight=1)\n'),
+     "        ttk.Entry(scan_controls, textvariable=self.stfmr_fmr_sweep_rate_var, width=7).grid(row=0, column=8, sticky='w')\n"
+     # The PNA's IF bandwidth (user, 2026-12-18: "add the IF bandwidth box to Transport_FMR", then "default 100Hz pls"); empty = the PNA's own, as before.
+     "        ttk.Label(scan_controls, text=\"IF BW Hz (empty = PNA's):\").grid(row=0, column=9, sticky='e', padx=(14, 2))\n"
+     "        ttk.Entry(scan_controls, textvariable=self.stfmr_fmr_if_bandwidth_var, width=7).grid(row=0, column=10, sticky='w')\n"),
+    ('        scan_controls.columnconfigure(6, weight=1)\n', '        scan_controls.columnconfigure(10, weight=1)\n'),
     # A continuous sweep has a thousand points and more: its plot keeps the line and leaves the markers out.
     ('            for px, py in points:\n                canvas.create_oval(px - 2.5, py - 2.5, px + 2.5, py + 2.5, fill=color, outline=color)\n            legend_columns = max(1, min(4, len(series)))\n',
      '            for px, py in (points if len(points) <= STFMR_FMR_PLOT_MARKER_POINTS or not self.__dict__.get("stfmr_fmr_continuous") else ()):\n                canvas.create_oval(px - 2.5, py - 2.5, px + 2.5, py + 2.5, fill=color, outline=color)\n            legend_columns = max(1, min(4, len(series)))\n'),
@@ -588,12 +592,15 @@ SOURCE_REPLACE = (
     # PNA calibration (user, 2026-12-11: "can you make a program to auto perform it?" with the N4694A ECal; one calibration
     # for each frequency, chosen by the user, because a change of sweep type turns a swept calibration off and the scans
     # measure in CW).  Each CW set-up switches on the cal set the "PNA cal" tab saved for its frequency, if there is one.
+    # The IF bandwidth typed (None = the PNA's own) in every run's settings.
+    ('            "voltage_limit_v": voltage_limit,\n            **details,\n',
+     '            "voltage_limit_v": voltage_limit,\n            "pna_if_bandwidth_hz": self.__dict__.get("fmr_if_bandwidth_hz"),\n            **details,\n'),
     ("                raise RuntimeError(f\"the PNA refused part of the FMR set-up: {'; '.join(errors)}\")\n            self._write(\"OUTP ON\")\n",
-     "                raise RuntimeError(f\"the PNA refused part of the FMR set-up: {'; '.join(errors)}\")\n            fmr_apply_cal_set(self, frequency, power, source_ports)\n            self._write(\"OUTP ON\")\n"),
+     "                raise RuntimeError(f\"the PNA refused part of the FMR set-up: {'; '.join(errors)}\")\n            fmr_set_if_bandwidth(self)\n            fmr_set_if_bandwidth(self, fmr_apply_cal_set(self, frequency, power, source_ports))\n            self._write(\"OUTP ON\")\n"),
     ("        missing = [key for key in required if not self.stfmr_controllers[key].connected]\n",
-     "        self._fmr_cal_not_running()\n        missing = [key for key in required if not self.stfmr_controllers[key].connected]\n"),
+     "        self._fmr_cal_not_running()\n        self._fmr_if_bandwidth_input()\n        missing = [key for key in required if not self.stfmr_controllers[key].connected]\n"),
     ("        if any(not self.stfmr_controllers[key].connected for key in required):\n            raise RuntimeError(f'Connect the {self._stfmr_supply_label()}, 475 and PNA before starting the frequency sweep')\n",
-     "        self._fmr_cal_not_running()\n        if any(not self.stfmr_controllers[key].connected for key in required):\n            raise RuntimeError(f'Connect the {self._stfmr_supply_label()}, 475 and PNA before starting the frequency sweep')\n"),
+     "        self._fmr_cal_not_running()\n        self._fmr_if_bandwidth_input()\n        if any(not self.stfmr_controllers[key].connected for key in required):\n            raise RuntimeError(f'Connect the {self._stfmr_supply_label()}, 475 and PNA before starting the frequency sweep')\n"),
 )
 REPLACE = {
     "'NH.ProfChen.MagnetoElectroOpticalMicrowaveTransport'": "'NH.ProfChen.TransportFMR'",
@@ -1154,6 +1161,28 @@ def fmr_cal_results_saved(vna, names, path, checked_at) -> list:
     return lines
 
 
+def fmr_set_if_bandwidth(vna, cal_set=None) -> None:
+    """Called by the PNA's CW set-up (lock held), before the frequency's cal set is switched on and once more after it (a set
+    chosen with its own stimulus brings its own IF bandwidth back): the IF bandwidth typed on the FMR tab, if any.  The PNA
+    takes a step of its own; what it then answers is logged.  Not seen on the PNA when written (2026-12-18)."""
+    wanted = vna.__dict__.get("if_bandwidth_hz")
+    if not wanted:
+        return
+    present = vna._first_float(vna._query("SENS1:BAND?"))
+    if not math.isclose(present, wanted, rel_tol=1e-6) and vna.__dict__.get("if_bandwidth_said") != (wanted, present):   # not again once the PNA has answered its own step
+        vna._write(f"SENS1:BAND {float(wanted):.12g}")
+        present = vna._first_float(vna._query("SENS1:BAND?"))
+        errors = vna._read_errors()
+        if errors:
+            raise RuntimeError(f"the PNA refused the IF bandwidth {wanted:g} Hz ({'; '.join(errors)}): change IF BW Hz on the FMR tab or empty the box")
+        if cal_set and not fmr_pna_flag(vna._query("SENS1:CORR:STAT?")):
+            raise RuntimeError(f"the PNA switched the calibration {cal_set} off when the IF bandwidth was set to {present:g} Hz: "
+                               f"calibrate again on the {FMR_CAL_TAB_TEXT} tab with this IF BW Hz, or empty the box")
+    if vna.__dict__.get("if_bandwidth_said") != (wanted, present):
+        vna.if_bandwidth_said = (wanted, present)
+        vna.logger(f"PNA: IF bandwidth {present:g} Hz" + ("" if math.isclose(present, wanted, rel_tol=1e-6) else f" (the PNA's step for the {wanted:g} Hz typed)"))
+
+
 def fmr_ecal_one_frequency(vna, frequency_hz, power_dbm) -> str:
     """One 2-port ECal (SOLT, ports 1 and 2) at a CW frequency, saved as its TFMR_ cal set and left on; RF stays on."""
     name, label = fmr_cal_set_name(frequency_hz), f"{float(frequency_hz) / 1e9:g} GHz"
@@ -1331,7 +1360,7 @@ class CombinedControlApp:
         ttk.Label(box, wraplength=self._ui_px(900, 620), justify="left", text=(
             "Plug the ECal module's USB cable into the PNA and put its ports A and B on the ends of the port 1 and port 2 "
             "cables (either way round: the PNA finds which). Each frequency is calibrated in CW with one point at this power "
-            "and the PNA's present IF bandwidth, and saved on the PNA as TFMR_<f>GHz (TFMR_5GHz). The FMR and FMR frequency scans then "
+            "and the FMR tab's IF BW Hz (empty: the PNA's present IF bandwidth), and saved on the PNA as TFMR_<f>GHz (TFMR_5GHz). The FMR and FMR frequency scans then "
             "switch on the calibration of each frequency they measure; a frequency with none is measured uncorrected. "
             "No amplifier between the PNA and the ECal: it takes +10 dBm at most. Calibrate asks for a folder first; at the end the error "
             f"terms of the new calibrations are listed below in dB (in brackets the change from the calibration before, from {FMR_CAL_CHECK_FILE} in that "
@@ -1363,12 +1392,27 @@ class CombinedControlApp:
         if self.__dict__.get("fmr_cal_running"):
             raise RuntimeError(f"The PNA is being calibrated ({FMR_CAL_TAB_TEXT} tab): wait for it to end or press Stop there")
 
+    def _fmr_if_bandwidth_input(self):
+        """The FMR tab's "IF BW Hz" box, read at each start of a scan or a calibration: the PNA's CW set-up sends it
+        (fmr_set_if_bandwidth); empty = the PNA keeps its own."""
+        variable = self.__dict__.get("stfmr_fmr_if_bandwidth_var")
+        text = str(variable.get()).strip() if variable is not None else ""
+        try:
+            value = float(text) if text else None
+        except ValueError:
+            raise ValueError(f'IF BW Hz: "{text}" is not a number (empty = the PNA keeps its own IF bandwidth)') from None
+        if value is not None and not (math.isfinite(value) and value > 0.0):
+            raise ValueError("IF BW Hz must be above 0 (empty = the PNA keeps its own IF bandwidth)")
+        self.stfmr_controllers["vna"].if_bandwidth_hz = self.fmr_if_bandwidth_hz = value
+        return value
+
     def _fmr_cal_inputs(self):
         vna = self.stfmr_controllers["vna"]
         if not vna.connected:
             raise RuntimeError("Connect the PNA first (Instrument connections)")
         if self._fmr_page_busy("fmr"):
             raise RuntimeError("An FMR scan is running: calibrate when it has ended")
+        self._fmr_if_bandwidth_input()
         frequencies = self._build_stfmr_frequency_points(self.fmr_cal_start_var.get(), self.fmr_cal_stop_var.get(), self.fmr_cal_step_var.get())
         power = float(self.fmr_cal_power_var.get())
         if not math.isfinite(power) or power > min(STFMR_PNA_MAX_POWER_DBM, FMR_ECAL_MAX_POWER_DBM):
@@ -2082,7 +2126,8 @@ class CombinedControlApp:
             travel.step(start_a)
             pna = vna.start_continuous(selected)
             pna["cal_set"] = vna.__dict__.get("cal_set", "")   # the PNA cal tab's calibration of this frequency, if any
-            if pna["sweep_time_s"] > STFMR_FMR_CONTINUOUS_POINT_S:
+            # With a 2-port calibration on the PNA sweeps forward and reverse before a trace is new: twice the sweep time.
+            if pna["sweep_time_s"] * (2 if pna["cal_set"] else 1) > STFMR_FMR_CONTINUOUS_POINT_S:
                 self.thread_log(f"FMR continuous sweep, {label}: one PNA sweep takes {pna['sweep_time_s']:g} s (IF bandwidth {pna['if_bandwidth_hz']:g} Hz), longer than "
                                 f"the {STFMR_FMR_CONTINUOUS_POINT_S:g} s between two readings: readings will repeat; raise the PNA's IF bandwidth")
             say(f"{label}: sweeping the {name} to {end_a:+g} A at {state['rate_a_s']:g} A/s")

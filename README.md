@@ -122,6 +122,12 @@ on the STFMR page.
   port 1 output or port2. if port 1 output then measure the S11 and S21"): Port 1 ticks S11 and S21, Port 2 ticks S22
   and S12 ("Port 1 + 2" deleted 2026-12-10 night). The PNA drives only the port the ticked S-parameters
   need; the ticks can still be changed by hand.
+- **IF BW Hz** box beside Sweep A/s (user, 2026-12-18: "add the IF bandwidth box to Transport_FMR", "default 100Hz
+  pls"): the PNA's IF bandwidth for the FMR and FMR frequency scans and for the PNA cal tab's calibrations, sent in
+  each CW set-up (`SENS1:BAND`, read back; the PNA takes a step of its own, which is logged) and saved in the run's
+  settings as `pna_if_bandwidth_hz`. It opens with 100; empty = the PNA keeps its own and is sent nothing. A set
+  calibrated at another IF bandwidth still switches on; if setting the bandwidth switches correction off the scan
+  stops and says so. Not tried on the PNA when written.
 - The pages open on Output port "Port 1", S11 and S21 ticked (user, 2026-12-18, after the PNA cal results showed the
   S12 path much weaker in raw signal than S21; 2026-12-10 night it was "default use port 2", earlier that day all
   four, "default click them all").

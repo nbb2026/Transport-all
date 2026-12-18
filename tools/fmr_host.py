@@ -568,11 +568,12 @@ SOURCE_REPLACE = (
      '        plot.grid(row=0, column=0, sticky="nsew")\n        plot.rowconfigure(0, weight=1)\n        plot.columnconfigure(0, weight=1)\n        self.stfmr_fmr_canvas'),
     ('        frequency_plot = ttk.LabelFrame(plots, text=\'S-parameter magnitude (dB) vs Frequency (GHz)\', padding=5)\n        frequency_plot.grid(row=0, column=1, sticky="nsew", padx=(3, 0))\n',
      '        frequency_plot = ttk.LabelFrame(frequency_page, text=\'S-parameter magnitude (dB) vs Frequency (GHz)\', padding=5)\n        frequency_plot.grid(row=1, column=0, sticky="nsew")\n'),
-    # The FMR pages open on Output port "Port 2", S22 and S12 ticked (user, 2026-12-10 night: "default use port 2";
+    # The FMR pages open on Output port "Port 1", S11 and S21 ticked (user, 2026-12-18: "change it pls", after the PNA cal
+    # results showed the S12 path about 50 dB weaker in raw signal than S21; 2026-12-10 night it was "default use port 2",
     # earlier that day all four, "default click them all", that morning "default use S12", before that S21 alone).
     ("        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name == 'S21') for name in STFMR_S_PARAMETERS}\n",
-     "        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name in STFMR_FMR_PORT_PARAMETERS['Port 2']) for name in STFMR_S_PARAMETERS}\n"
-     "        self.stfmr_fmr_port_var = tk.StringVar(value='Port 2')\n"),
+     "        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name in STFMR_FMR_PORT_PARAMETERS['Port 1']) for name in STFMR_S_PARAMETERS}\n"
+     "        self.stfmr_fmr_port_var = tk.StringVar(value='Port 1')\n"),
     # The plot: one curve for each (power, frequency, S-parameter); the power is in the legend when there is more than one.
     ("        frequencies = sorted({float(row['pna_frequency_hz']) for row in rows})\n        series_count = max(1, len(frequencies) * max(1, len(selected)))\n",
      "        frequencies = sorted({float(row['pna_frequency_hz']) for row in rows})\n"
@@ -1541,7 +1542,7 @@ class CombinedControlApp:
         """Two plots on the FMR tab (user, 2026-12-10: "default two figure for S vs magnetic field: S11 and S21; S22 and
         S12"): what port 1 drives on the left, what port 2 drives on the right."""
         port = self.__dict__.get("stfmr_fmr_port_var")
-        pair = FMR_S_PLOTS.get(port.get() if port is not None else "Port 2", FMR_S_PLOTS["Port 2"])
+        pair = FMR_S_PLOTS.get(port.get() if port is not None else "Port 1", FMR_S_PLOTS["Port 1"])
         for canvas, name in zip((self.__dict__.get("stfmr_fmr_canvas"), self.__dict__.get("stfmr_fmr_port2_canvas")), pair):
             if canvas is not None:
                 try:
@@ -1628,9 +1629,9 @@ class CombinedControlApp:
     def _fmr_two_s_plots(self) -> None:
         plot = self.stfmr_fmr_canvas.master
         plots = plot.master
-        plot.configure(text=fmr_s_plot_title(FMR_S_PLOTS['Port 2'][0]))
+        plot.configure(text=fmr_s_plot_title(FMR_S_PLOTS['Port 1'][0]))
         plot.grid_configure(padx=(0, self._ui_px(3, 2)))
-        second = ttk.LabelFrame(plots, text=fmr_s_plot_title(FMR_S_PLOTS['Port 2'][1]), padding=5)
+        second = ttk.LabelFrame(plots, text=fmr_s_plot_title(FMR_S_PLOTS['Port 1'][1]), padding=5)
         second.grid(row=0, column=1, sticky="nsew", padx=(self._ui_px(3, 2), 0))
         second.rowconfigure(0, weight=1)
         second.columnconfigure(0, weight=1)

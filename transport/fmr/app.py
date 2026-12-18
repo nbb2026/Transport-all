@@ -6349,8 +6349,8 @@ class CombinedControlApp:
         self.stfmr_fmr_run_directory: Path | None = None
         self.stfmr_frequency_recorder: ScanRunRecorder | None = None
         self.stfmr_frequency_run_directory: Path | None = None
-        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name in STFMR_FMR_PORT_PARAMETERS['Port 2']) for name in STFMR_S_PARAMETERS}
-        self.stfmr_fmr_port_var = tk.StringVar(value='Port 2')
+        self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name in STFMR_FMR_PORT_PARAMETERS['Port 1']) for name in STFMR_S_PARAMETERS}
+        self.stfmr_fmr_port_var = tk.StringVar(value='Port 1')
         self.stfmr_fmr_status_var = tk.StringVar(value="Not scanned yet")
         self.stfmr_fmr_progress = None
         self.stfmr_fmr_rows: list[dict[str, object]] = []
@@ -11796,7 +11796,7 @@ class CombinedControlApp:
         """Two plots on the FMR tab (user, 2026-12-10: "default two figure for S vs magnetic field: S11 and S21; S22 and
         S12"): what port 1 drives on the left, what port 2 drives on the right."""
         port = self.__dict__.get("stfmr_fmr_port_var")
-        pair = FMR_S_PLOTS.get(port.get() if port is not None else "Port 2", FMR_S_PLOTS["Port 2"])
+        pair = FMR_S_PLOTS.get(port.get() if port is not None else "Port 1", FMR_S_PLOTS["Port 1"])
         for canvas, name in zip((self.__dict__.get("stfmr_fmr_canvas"), self.__dict__.get("stfmr_fmr_port2_canvas")), pair):
             if canvas is not None:
                 try:
@@ -13390,9 +13390,9 @@ class CombinedControlApp:
     def _fmr_two_s_plots(self) -> None:
         plot = self.stfmr_fmr_canvas.master
         plots = plot.master
-        plot.configure(text=fmr_s_plot_title(FMR_S_PLOTS['Port 2'][0]))
+        plot.configure(text=fmr_s_plot_title(FMR_S_PLOTS['Port 1'][0]))
         plot.grid_configure(padx=(0, self._ui_px(3, 2)))
-        second = ttk.LabelFrame(plots, text=fmr_s_plot_title(FMR_S_PLOTS['Port 2'][1]), padding=5)
+        second = ttk.LabelFrame(plots, text=fmr_s_plot_title(FMR_S_PLOTS['Port 1'][1]), padding=5)
         second.grid(row=0, column=1, sticky="nsew", padx=(self._ui_px(3, 2), 0))
         second.rowconfigure(0, weight=1)
         second.columnconfigure(0, weight=1)

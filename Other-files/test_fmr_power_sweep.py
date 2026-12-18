@@ -121,12 +121,12 @@ class ThePage(unittest.TestCase):
             self.assertIn(line, made)
         self.assertGreaterEqual(app.LAKESHORE_MAGNET_MODELS["648"]["max_current_a"], 20.0)
 
-    def test_the_page_opens_on_port_2_with_s22_and_s12_ticked(self):
-        """User, 2026-12-10 night: "default use port 2" (earlier "default click them all", that morning "default use S12")."""
+    def test_the_page_opens_on_port_1_with_s11_and_s21_ticked(self):
+        """User, 2026-12-18: Port 1 by default ("change it pls"; 2026-12-10 night it was "default use port 2")."""
         made = inspect.getsource(app.CombinedControlApp.__init__).replace("'", '"')
-        self.assertIn('self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name in STFMR_FMR_PORT_PARAMETERS["Port 2"]) for name in STFMR_S_PARAMETERS}', made)
-        self.assertIn('self.stfmr_fmr_port_var = tk.StringVar(value="Port 2")', made)
-        self.assertEqual(set(app.STFMR_FMR_PORT_PARAMETERS["Port 2"]), {"S22", "S12"})
+        self.assertIn('self.stfmr_fmr_sparam_vars = {name: tk.BooleanVar(value=name in STFMR_FMR_PORT_PARAMETERS["Port 1"]) for name in STFMR_S_PARAMETERS}', made)
+        self.assertIn('self.stfmr_fmr_port_var = tk.StringVar(value="Port 1")', made)
+        self.assertEqual(set(app.STFMR_FMR_PORT_PARAMETERS["Port 1"]), {"S11", "S21"})
 
     def test_output_port_ticks_the_s_parameters_of_that_port(self):
         """User, 2026-12-10: "add a selection for port 1 output or port2. if port 1 output then measure the S11 and S21"."""

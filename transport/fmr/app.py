@@ -6346,6 +6346,8 @@ class CombinedControlApp:
         self.stfmr_fmr_acquire_var = tk.StringVar(value=f"{STFMR_FMR_DEFAULT_ACQUIRE_S:g}")
         self.stfmr_fmr_sweep_rate_var = tk.StringVar(value=f"{STFMR_FMR_DEFAULT_SWEEP_RATE_A_S:g}")
         self.stfmr_fmr_if_bandwidth_var = tk.StringVar(value="100")
+        self.stfmr_fmr_bin_var = tk.StringVar(value=f"{FMR_PLOT_DEFAULT_BIN_G:g}")
+        self.stfmr_fmr_bin_var.trace_add("write", lambda *_: self._redraw_stfmr_fmr_plot() if self.__dict__.get("stfmr_fmr_rows") else None)
         self.stfmr_fmr_save_directory: Path | None = None
         self.stfmr_fmr_recorder: ScanRunRecorder | None = None
         self.stfmr_fmr_run_directory: Path | None = None
@@ -6845,7 +6847,9 @@ class CombinedControlApp:
         ttk.Entry(scan_controls, textvariable=self.stfmr_fmr_sweep_rate_var, width=7).grid(row=0, column=8, sticky='w')
         ttk.Label(scan_controls, text='IF BW Hz:').grid(row=1, column=0, sticky='e', pady=(4, 0))
         ttk.Entry(scan_controls, textvariable=self.stfmr_fmr_if_bandwidth_var, width=7).grid(row=1, column=1, columnspan=2, sticky='w', padx=3, pady=(4, 0))
-        ttk.Label(scan_controls, text="(empty = the PNA's own)").grid(row=1, column=3, columnspan=6, sticky='w', pady=(4, 0))
+        ttk.Label(scan_controls, text="(empty = the PNA's own)").grid(row=1, column=3, columnspan=4, sticky='w', pady=(4, 0))
+        ttk.Label(scan_controls, text='Plot bin G (0 = every reading):').grid(row=1, column=7, sticky='e', padx=(14, 2), pady=(4, 0))
+        ttk.Entry(scan_controls, textvariable=self.stfmr_fmr_bin_var, width=7).grid(row=1, column=8, sticky='w', pady=(4, 0))
         sweep_buttons = ttk.Frame(scan)
         sweep_buttons.grid(row=3, column=0, columnspan=15, sticky="w", pady=(4, 0))
         self.stfmr_fmr_start_button = ttk.Button(sweep_buttons, text='Start multi-frequency sweep', command=self.start_stfmr_fmr_scan, state='disabled')
@@ -13335,6 +13339,14 @@ class CombinedControlApp:
         gauss.lift(output)
         self.fmr_scan_pair = (upper, scans, right)
         self._arrange_pair_by_width(upper, scans, right, gap=self._ui_px(6, 4), stack_gap=self._ui_px(4, 3))
+    def _fmr_plot_bin_g(self) -> float:
+        """The "Plot bin G" box; what is not a number above 0 (empty, 0, a number half typed) = every reading its own point."""
+        variable = self.__dict__.get("stfmr_fmr_bin_var")
+        try:
+            value = float(str(variable.get()).strip()) if variable is not None else FMR_PLOT_DEFAULT_BIN_G
+        except ValueError:
+            return 0.0
+        return value if math.isfinite(value) and value > 0.0 else 0.0
     def _fmr_draw_s_plot(self, canvas, names) -> None:
         try:
             canvas.delete("all")
@@ -13394,19 +13406,20 @@ class CombinedControlApp:
                 and math.isfinite(float(row[name]))
                 and row.get('pna_power_dbm') == power_dbm
             ]
-            # A continuous sweep's long series is drawn as points alone, no line joining them, and one point for each field
-            # value: the readings the 475 gave the same field are averaged for the plot (user, 2026-12-18, of a noisy sweep:
-            # "can you use point to show it?", "each field use one point pls."; until then the line alone).  The saved rows
-            # are every reading, as before.  A stepped scan and a short sweep keep the line with its round markers.
+            # A continuous sweep's long series is drawn as points alone, no line joining them, one point for each field step
+            # of "Plot bin G" (counted from 0 G): the mean field and mean dB of the readings in the step (user, 2026-12-18, of
+            # a noisy sweep: "can you use point to show it?", "each field use one point pls.", then "fixed field step,
+            # default 1 G"; until then the line alone).  Bin 0 = every reading its own point.  The saved rows are every
+            # reading, as before.  A stepped scan and a short sweep keep the line with its round markers.
             dots = len(points) > STFMR_FMR_PLOT_MARKER_POINTS and bool(self.__dict__.get("stfmr_fmr_continuous"))
             flat = [coordinate for point in points for coordinate in point]
             if len(points) >= 2 and not dots:
                 canvas.create_line(*flat, fill=color, width=2)
-            at_field = {}
-            for px, py in (points if dots else ()):
-                at_field.setdefault(px, []).append(py)
-            for px, heights in at_field.items():
-                py = sum(heights) / len(heights)
+            bin_px, zero_px, steps = self._fmr_plot_bin_g() * (right - left) / (x_max - x_min), x_pixel(0.0), {}
+            for index, (px, py) in enumerate(points if dots else ()):
+                steps.setdefault(round((px - zero_px) / bin_px) if bin_px > 0.0 else index, []).append((px, py))
+            for step in steps.values():
+                px, py = sum(point[0] for point in step) / len(step), sum(point[1] for point in step) / len(step)
                 canvas.create_rectangle(px - 1, py - 1, px + 1, py + 1, fill=color, outline=color)
             for px, py in (() if dots else points):
                 canvas.create_oval(px - 2.5, py - 2.5, px + 2.5, py + 2.5, fill=color, outline=color)
@@ -15096,6 +15109,7 @@ def main() -> None:
     finally:
         app.safe_close_hardware()
         app.executor.shutdown(wait=False, cancel_futures=True)
+FMR_PLOT_DEFAULT_BIN_G = 1.0                # the plot's field step of a continuous sweep (user, 2026-12-18)
 STFMR_FMR_DEFAULT_POWER_START_DBM = STFMR_FMR_DEFAULT_POWER_STOP_DBM = -5.0
 STFMR_FMR_DEFAULT_POWER_STEP_DB = 2.0
 STFMR_FMR_PORT_PARAMETERS = {"Port 1": ("S11", "S21"), "Port 2": ("S22", "S12")}

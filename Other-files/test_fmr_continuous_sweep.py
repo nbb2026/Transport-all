@@ -15,6 +15,7 @@ test_lakeshore_pages' FMR harness: the real scan methods on a bare page, the
 real LS648 controller on FakeLS64x (its ramp on a virtual clock), a real
 one-thread worker, a stand-in PNA and a 475 that reads 300 G per ampere of the
 supply's output.  No VISA session, no window."""
+import inspect
 import math
 import queue
 import threading
@@ -586,8 +587,9 @@ class PnaCommandTests(unittest.TestCase):
 
 
 class PlotTests(unittest.TestCase):
-    def draw(self, count, continuous=True):
+    def draw(self, count, continuous=True, bin_g="0"):
         obj = app.CombinedControlApp.__new__(app.CombinedControlApp)
+        obj.stfmr_fmr_bin_var = mock.Mock(**{"get.return_value": bin_g})
         obj.stfmr_fmr_continuous = dict(error=None) if continuous else None
         canvas = obj.stfmr_fmr_canvas = mock.Mock()
         canvas.winfo_width.return_value, canvas.winfo_height.return_value = 900, 400
@@ -607,11 +609,34 @@ class PlotTests(unittest.TestCase):
         self.assertEqual(canvas.create_oval.call_count, 0)
         self.assertFalse([call for call in canvas.create_line.call_args_list if len(call.args) > 4], "no line joins the points")
         squares = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#0072b2"]
-        self.assertEqual(len(squares), limit + 1, "one small square for each field")
+        self.assertEqual(len(squares), limit + 1, "bin 0: one small square for each reading")
         self.assertTrue(all(abs(call.args[2] - call.args[0] - 2) < 1e-6 and abs(call.args[3] - call.args[1] - 2) < 1e-6 for call in squares), "3 px squares")
+
+    def test_one_point_for_each_field_step_at_the_mean_of_its_readings(self):
+        """User, 2026-12-18: "yes, fixed field step, default 1 G"."""
+        self.assertEqual(app.FMR_PLOT_DEFAULT_BIN_G, 1.0)
+        made = inspect.getsource(app.CombinedControlApp).replace("'", '"')
+        self.assertIn('self.stfmr_fmr_bin_var = tk.StringVar(value=f"{FMR_PLOT_DEFAULT_BIN_G:g}")', made)
+        self.assertIn('ttk.Label(scan_controls, text="Plot bin G (0 = every reading):").grid(row=1, column=7', made)
+        count = 4 * (app.STFMR_FMR_PLOT_MARKER_POINTS + 100)   # a reading every 0.25 G, fields 0 … 399.75 G
+        for bin_g, points in (("1", 401), ("5", 81), ("0", count), ("", count), ("1e", count), ("-2", count)):
+            with self.subTest(bin_g=bin_g):
+                obj = app.CombinedControlApp.__new__(app.CombinedControlApp)
+                obj.stfmr_fmr_continuous = dict(error=None)
+                obj.stfmr_fmr_bin_var = mock.Mock(**{"get.return_value": bin_g})
+                canvas = obj.stfmr_fmr_canvas = mock.Mock()
+                canvas.winfo_width.return_value, canvas.winfo_height.return_value = 900, 400
+                obj.stfmr_fmr_selected = ("S21",)
+                obj.stfmr_fmr_port_var = mock.Mock(**{"get.return_value": "Port 1"})
+                obj.stfmr_fmr_rows = [dict(measured_field_g=0.25 * n, pna_frequency_hz=3e9, S21=-20.0 + (n % 2)) for n in range(count)]
+                obj._redraw_stfmr_fmr_plot()
+                squares = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#0072b2"]
+                self.assertEqual(len(squares), points)
+                self.assertEqual(len(obj.stfmr_fmr_rows), count, "the readings themselves are untouched")
 
     def test_readings_at_the_same_field_are_one_point_at_their_mean(self):
         obj = app.CombinedControlApp.__new__(app.CombinedControlApp)
+        obj.stfmr_fmr_bin_var = mock.Mock(**{"get.return_value": "1"})
         obj.stfmr_fmr_continuous = dict(error=None)
         canvas = obj.stfmr_fmr_canvas = mock.Mock()
         canvas.winfo_width.return_value, canvas.winfo_height.return_value = 900, 400

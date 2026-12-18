@@ -126,7 +126,9 @@ SOURCE_REPLACE = (
     ('        self.stfmr_fmr_acquire_var = tk.StringVar(value=f"{STFMR_FMR_DEFAULT_ACQUIRE_S:g}")\n',
      '        self.stfmr_fmr_acquire_var = tk.StringVar(value=f"{STFMR_FMR_DEFAULT_ACQUIRE_S:g}")\n'
      '        self.stfmr_fmr_sweep_rate_var = tk.StringVar(value=f"{STFMR_FMR_DEFAULT_SWEEP_RATE_A_S:g}")\n'
-     '        self.stfmr_fmr_if_bandwidth_var = tk.StringVar(value="100")\n'),
+     '        self.stfmr_fmr_if_bandwidth_var = tk.StringVar(value="100")\n'
+     '        self.stfmr_fmr_bin_var = tk.StringVar(value=f"{FMR_PLOT_DEFAULT_BIN_G:g}")\n'
+     '        self.stfmr_fmr_bin_var.trace_add("write", lambda *_: self._redraw_stfmr_fmr_plot() if self.__dict__.get("stfmr_fmr_rows") else None)\n'),
     # Its box, in the row of the S-parameter ticks.
     ("            ttk.Checkbutton(scan_controls, text=name, variable=self.stfmr_fmr_sparam_vars[name]).grid(row=0, column=index, padx=3, sticky='w')\n",
      "            ttk.Checkbutton(scan_controls, text=name, variable=self.stfmr_fmr_sparam_vars[name]).grid(row=0, column=index, padx=3, sticky='w')\n"
@@ -138,7 +140,10 @@ SOURCE_REPLACE = (
      # window and for the two columns of the 2000 px one (GitHub's window tests, bd66898).
      "        ttk.Label(scan_controls, text='IF BW Hz:').grid(row=1, column=0, sticky='e', pady=(4, 0))\n"
      "        ttk.Entry(scan_controls, textvariable=self.stfmr_fmr_if_bandwidth_var, width=7).grid(row=1, column=1, columnspan=2, sticky='w', padx=3, pady=(4, 0))\n"
-     "        ttk.Label(scan_controls, text=\"(empty = the PNA's own)\").grid(row=1, column=3, columnspan=6, sticky='w', pady=(4, 0))\n"),
+     "        ttk.Label(scan_controls, text=\"(empty = the PNA's own)\").grid(row=1, column=3, columnspan=4, sticky='w', pady=(4, 0))\n"
+     # The plot's field step (user, 2026-12-18: "yes, fixed field step, default 1 G"), under Sweep A/s in the same two columns.
+     "        ttk.Label(scan_controls, text='Plot bin G (0 = every reading):').grid(row=1, column=7, sticky='e', padx=(14, 2), pady=(4, 0))\n"
+     "        ttk.Entry(scan_controls, textvariable=self.stfmr_fmr_bin_var, width=7).grid(row=1, column=8, sticky='w', pady=(4, 0))\n"),
     ('        scan_controls.columnconfigure(6, weight=1)\n', '        scan_controls.columnconfigure(8, weight=1)\n'),
     # A continuous sweep has a thousand points and more: its plot keeps the line and leaves the markers out.
     ('            for px, py in points:\n                canvas.create_oval(px - 2.5, py - 2.5, px + 2.5, py + 2.5, fill=color, outline=color)\n            legend_columns = max(1, min(4, len(series)))\n',
@@ -638,6 +643,7 @@ STFMR_FMR_CONTINUOUS_DRAIN_MS = 300         # how often the window takes the new
 STFMR_FMR_CONTINUOUS_DRAIN_BUDGET_S = 0.1   # ... and for how long at most, so that Stop is answered when the disk is slow
 STFMR_FMR_CONTINUOUS_JOIN_S = 30.0          # waited for the reading thread after a ramp (the PNA's time-out is 20 s)
 STFMR_FMR_CONTINUOUS_MAX_POINTS = 100_000   # as the stepped scan's limit
+FMR_PLOT_DEFAULT_BIN_G = 1.0                # the plot's field step of a continuous sweep (user, 2026-12-18)
 STFMR_FMR_PLOT_MARKER_POINTS = 300          # a continuous sweep's series longer than this is drawn as its points alone
 # ---- The FMR page's power sweep ----
 # User, 2026-12-10: "add P start end step in FMR module like STFMR pls".  The scan box's one "PNA power dBm" is three
@@ -1598,6 +1604,15 @@ class CombinedControlApp:
                     pass
                 self._fmr_draw_s_plot(canvas, (name,))
 
+    def _fmr_plot_bin_g(self) -> float:
+        """The "Plot bin G" box; what is not a number above 0 (empty, 0, a number half typed) = every reading its own point."""
+        variable = self.__dict__.get("stfmr_fmr_bin_var")
+        try:
+            value = float(str(variable.get()).strip()) if variable is not None else FMR_PLOT_DEFAULT_BIN_G
+        except ValueError:
+            return 0.0
+        return value if math.isfinite(value) and value > 0.0 else 0.0
+
     def _fmr_draw_s_plot(self, canvas, names) -> None:
         try:
             canvas.delete("all")
@@ -1657,19 +1672,20 @@ class CombinedControlApp:
                 and math.isfinite(float(row[name]))
                 and row.get('pna_power_dbm') == power_dbm
             ]
-            # A continuous sweep's long series is drawn as points alone, no line joining them, and one point for each field
-            # value: the readings the 475 gave the same field are averaged for the plot (user, 2026-12-18, of a noisy sweep:
-            # "can you use point to show it?", "each field use one point pls."; until then the line alone).  The saved rows
-            # are every reading, as before.  A stepped scan and a short sweep keep the line with its round markers.
+            # A continuous sweep's long series is drawn as points alone, no line joining them, one point for each field step
+            # of "Plot bin G" (counted from 0 G): the mean field and mean dB of the readings in the step (user, 2026-12-18, of
+            # a noisy sweep: "can you use point to show it?", "each field use one point pls.", then "fixed field step,
+            # default 1 G"; until then the line alone).  Bin 0 = every reading its own point.  The saved rows are every
+            # reading, as before.  A stepped scan and a short sweep keep the line with its round markers.
             dots = len(points) > STFMR_FMR_PLOT_MARKER_POINTS and bool(self.__dict__.get("stfmr_fmr_continuous"))
             flat = [coordinate for point in points for coordinate in point]
             if len(points) >= 2 and not dots:
                 canvas.create_line(*flat, fill=color, width=2)
-            at_field = {}
-            for px, py in (points if dots else ()):
-                at_field.setdefault(px, []).append(py)
-            for px, heights in at_field.items():
-                py = sum(heights) / len(heights)
+            bin_px, zero_px, steps = self._fmr_plot_bin_g() * (right - left) / (x_max - x_min), x_pixel(0.0), {}
+            for index, (px, py) in enumerate(points if dots else ()):
+                steps.setdefault(round((px - zero_px) / bin_px) if bin_px > 0.0 else index, []).append((px, py))
+            for step in steps.values():
+                px, py = sum(point[0] for point in step) / len(step), sum(point[1] for point in step) / len(step)
                 canvas.create_rectangle(px - 1, py - 1, px + 1, py + 1, fill=color, outline=color)
             for px, py in (() if dots else points):
                 canvas.create_oval(px - 2.5, py - 2.5, px + 2.5, py + 2.5, fill=color, outline=color)

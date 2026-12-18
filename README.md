@@ -227,8 +227,10 @@ what the lab's LabVIEW FMR program does, read from an NI I/O Trace of it:
   thread that talks to the PNA and the 475 only; a reading or a CSV row that
   fails stops the ramp and ends the scan, zeroed. The window writes the new
   rows every 0.3 s, for 0.1 s at most each time, so Stop is answered on a slow
-  disk too. The plot draws a continuous sweep of more than 300 points as its
-  line alone. Readings of the last 0.3 s before the window is closed during a
+  disk too. The plot draws a continuous sweep of more than 300 points as points
+  alone, one for each field value (readings the 475 gave the same field are
+  averaged for the plot only; user, 2026-12-18: "can you use point to show
+  it?", "each field use one point pls."). Readings of the last 0.3 s before the window is closed during a
   sweep are not written.
 - Code: `tools/fmr_host.py` (the block "The continuous field sweep"). Tests:
   `test_fmr_continuous_sweep.py`. Not yet run on the instruments.
@@ -314,7 +316,7 @@ online to write the code and some settings for instruments").
   sweep are not written (those not yet handed to the window: up to 0.3 s,
   and those still waiting for the supply's next current reading). A plot that
   cannot be drawn does not end a sweep: the rows are saved and the log says
-  so. Plots draw a sweep of more than 300 points as its line alone.
+  so. The FMR tab's plots draw a continuous sweep of more than 300 points as points alone, one for each field value (readings at the same field averaged for the plot only; user, 2026-12-18); the STFMR page draws it as its line alone.
 - Code: `tools/fmr_host.py` (the block "The STFMR page's continuous field
   sweep"). Tests: `test_stfmr_continuous_sweep.py`. **Not yet run on the
   instruments**: the reading rate, the 475's answers without the wait and two

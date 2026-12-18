@@ -638,7 +638,7 @@ STFMR_FMR_CONTINUOUS_DRAIN_MS = 300         # how often the window takes the new
 STFMR_FMR_CONTINUOUS_DRAIN_BUDGET_S = 0.1   # ... and for how long at most, so that Stop is answered when the disk is slow
 STFMR_FMR_CONTINUOUS_JOIN_S = 30.0          # waited for the reading thread after a ramp (the PNA's time-out is 20 s)
 STFMR_FMR_CONTINUOUS_MAX_POINTS = 100_000   # as the stepped scan's limit
-STFMR_FMR_PLOT_MARKER_POINTS = 300          # a series longer than this is drawn as its line alone
+STFMR_FMR_PLOT_MARKER_POINTS = 300          # a continuous sweep's series longer than this is drawn as its points alone
 # ---- The FMR page's power sweep ----
 # User, 2026-12-10: "add P start end step in FMR module like STFMR pls".  The scan box's one "PNA power dBm" is three
 # boxes, P start dBm, P stop dBm and P step dB, as on the STFMR page.  With P start = P stop the scan is the one it
@@ -1657,10 +1657,21 @@ class CombinedControlApp:
                 and math.isfinite(float(row[name]))
                 and row.get('pna_power_dbm') == power_dbm
             ]
+            # A continuous sweep's long series is drawn as points alone, no line joining them, and one point for each field
+            # value: the readings the 475 gave the same field are averaged for the plot (user, 2026-12-18, of a noisy sweep:
+            # "can you use point to show it?", "each field use one point pls."; until then the line alone).  The saved rows
+            # are every reading, as before.  A stepped scan and a short sweep keep the line with its round markers.
+            dots = len(points) > STFMR_FMR_PLOT_MARKER_POINTS and bool(self.__dict__.get("stfmr_fmr_continuous"))
             flat = [coordinate for point in points for coordinate in point]
-            if len(points) >= 2:
+            if len(points) >= 2 and not dots:
                 canvas.create_line(*flat, fill=color, width=2)
-            for px, py in (points if len(points) <= STFMR_FMR_PLOT_MARKER_POINTS or not self.__dict__.get("stfmr_fmr_continuous") else ()):
+            at_field = {}
+            for px, py in (points if dots else ()):
+                at_field.setdefault(px, []).append(py)
+            for px, heights in at_field.items():
+                py = sum(heights) / len(heights)
+                canvas.create_rectangle(px - 1, py - 1, px + 1, py + 1, fill=color, outline=color)
+            for px, py in (() if dots else points):
                 canvas.create_oval(px - 2.5, py - 2.5, px + 2.5, py + 2.5, fill=color, outline=color)
             legend_columns = max(1, min(4, len(series)))
             legend_row = legend_index // legend_columns

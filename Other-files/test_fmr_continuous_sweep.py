@@ -597,13 +597,33 @@ class PlotTests(unittest.TestCase):
         obj._redraw_stfmr_fmr_plot()
         return canvas
 
-    def test_a_long_sweep_is_drawn_as_its_line_alone(self):
+    def test_a_long_sweep_is_drawn_as_its_points_alone(self):
+        """User, 2026-12-18: "can you use point to show it?" (a noisy sweep drawn as a line), "each field use one point pls."."""
         limit = app.STFMR_FMR_PLOT_MARKER_POINTS
-        self.assertEqual(self.draw(limit).create_oval.call_count, limit)
+        short = self.draw(limit)
+        self.assertEqual(short.create_oval.call_count, limit)
+        self.assertEqual(len([call for call in short.create_line.call_args_list if len(call.args) == 2 * limit]), 1, "a short sweep keeps its line")
         canvas = self.draw(limit + 1)
         self.assertEqual(canvas.create_oval.call_count, 0)
-        lines = [call for call in canvas.create_line.call_args_list if len(call.args) == 2 * (limit + 1)]
-        self.assertEqual(len(lines), 1, "the curve itself")
+        self.assertFalse([call for call in canvas.create_line.call_args_list if len(call.args) > 4], "no line joins the points")
+        squares = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#0072b2"]
+        self.assertEqual(len(squares), limit + 1, "one small square for each field")
+        self.assertTrue(all(abs(call.args[2] - call.args[0] - 2) < 1e-6 and abs(call.args[3] - call.args[1] - 2) < 1e-6 for call in squares), "3 px squares")
+
+    def test_readings_at_the_same_field_are_one_point_at_their_mean(self):
+        obj = app.CombinedControlApp.__new__(app.CombinedControlApp)
+        obj.stfmr_fmr_continuous = dict(error=None)
+        canvas = obj.stfmr_fmr_canvas = mock.Mock()
+        canvas.winfo_width.return_value, canvas.winfo_height.return_value = 900, 400
+        obj.stfmr_fmr_selected = ("S21",)
+        obj.stfmr_fmr_port_var = mock.Mock(**{"get.return_value": "Port 1"})
+        count = app.STFMR_FMR_PLOT_MARKER_POINTS + 100   # two readings at each field, 1 dB apart
+        obj.stfmr_fmr_rows = [dict(measured_field_g=float(n // 2), pna_frequency_hz=3e9, S21=-20.0 + (n % 2)) for n in range(count)]
+        obj._redraw_stfmr_fmr_plot()
+        squares = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#0072b2"]
+        self.assertEqual(len(squares), count // 2, "one point a field")
+        self.assertEqual(len({round(call.args[1], 6) for call in squares}), 1, "all at the mean, -19.5 dB")
+        self.assertEqual(len(obj.stfmr_fmr_rows), count, "the readings themselves are untouched")
 
     def test_a_stepped_scan_keeps_every_marker(self):
         count = app.STFMR_FMR_PLOT_MARKER_POINTS + 50

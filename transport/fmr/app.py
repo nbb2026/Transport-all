@@ -13595,13 +13595,17 @@ class CombinedControlApp:
         except BaseException as error:
             messagebox.showerror("STFMR FMR", str(error), parent=self.root)
             return
-        travel_s = (abs(start_a) + (count - 1) * abs(end_a - start_a) + abs(end_a)) / travel_rate
+        # The sweeps alternate in direction (user, 2026-12-18: "first frequency from -20A to 20A then next frequency 20A to
+        # -20A. it will save many times"): no ramp back to Start A between two frequencies; the last sweep ends at
+        # Stop A when the sweeps are odd in number, at Start A when even.
+        travel_s = (abs(start_a) + abs(end_a if count % 2 else start_a)) / travel_rate
         estimated = count * (sweep_s + STFMR_FMR_CONTINUOUS_OVERHEAD_S) + travel_s
         if not self._ask_scan_start("Start STFMR FMR scan", f"PNA: {frequencies[0] / 1e9:g} → "
                 f"{frequencies[-1] / 1e9:g} GHz, {len(frequencies)} frequencies\n"
                 f"{fmr_power_text(powers)}\n"
                 f"Current: {start_a:g} → {end_a:g} A in one continuous ramp at {sweep_rate:g} A/s for each frequency "
-                f"({sweep_s:.0f} s); the {name} goes to {start_a:g} A, and to 0 A at the end, at {travel_rate:g} A/s\n"
+                f"({sweep_s:.0f} s), the next frequency back from {end_a:g} to {start_a:g} A and so on in turn; "
+                f"the {name} goes to {start_a:g} A, and to 0 A at the end, at {travel_rate:g} A/s\n"
                 f"S-parameters: {', '.join(selected)}\n"
                 f"During the ramp the PNA sweeps freely and its dB and Re, Im and the 475 are read about "
                 f"{1.0 / STFMR_FMR_CONTINUOUS_POINT_S:.0f} times a second (about {planned} readings); Step A, Settle s "
@@ -13610,7 +13614,7 @@ class CombinedControlApp:
                 "off. The run folder and file name are asked next.", f'at least {self._format_scan_duration(estimated)}', parent=self.root):
             return
         settings = self._stfmr_fmr_settings(
-            "fmr", selected, frequencies, power_dbm, limit, **self._stfmr_fmr_power_settings(powers), sweep="continuous", current_start_a=start_a, current_stop_a=end_a,
+            "fmr", selected, frequencies, power_dbm, limit, **self._stfmr_fmr_power_settings(powers), sweep="continuous", sweep_direction="alternating", current_start_a=start_a, current_stop_a=end_a,
             sweep_rate_a_s=sweep_rate, travel_rate_a_s=travel_rate, read_wait_s=STFMR_FMR_CONTINUOUS_WAIT_S,
             gauss475_dc_resolution_in_sweep=GAUSS475_FAST_DC_RESOLUTION, gauss475_time_constant_s=GAUSS475_FAST_TIME_CONSTANT_S,
             level_db="20 log10 |S| of the Re, Im read (CALC1:DATA? SDATA)",
@@ -13661,19 +13665,21 @@ class CombinedControlApp:
         frequency_hz = self.stfmr_fmr_frequencies[self.stfmr_fmr_frequency_index]
         self.stfmr_fmr_power_dbm = self._stfmr_fmr_pass_power()   # every reading of the last sweep is saved by now (_stfmr_fmr_continuous_done)
         self.stfmr_fmr_status_var.set(f"{frequency_hz / 1e9:g} GHz: configuring the PNA")
+        backward = bool(self.stfmr_fmr_frequency_index % 2)   # every second sweep runs back from Stop A to Start A
+        self.stfmr_fmr_continuous["to_a"] = self.stfmr_fmr_currents[0 if backward else -1]
         self._stfmr_fmr_continuous_timer()
         try:
-            future = self.stfmr_executor.submit(self._stfmr_fmr_continuous_job, frequency_hz)
+            future = self.stfmr_executor.submit(self._stfmr_fmr_continuous_job, frequency_hz, backward)
         except BaseException as error:
             self._stfmr_fmr_continuous_timer(cancel=True)
             self._finish_stfmr_fmr_scan(error=error)
             return
         self.stfmr_fmr_future = future
         future.add_done_callback(lambda _future: self.post_ui(lambda: self._stfmr_fmr_continuous_done(future, frequency_hz)))
-    def _stfmr_fmr_continuous_job(self, frequency_hz: float) -> dict[str, object]:
+    def _stfmr_fmr_continuous_job(self, frequency_hz: float, backward: bool = False) -> dict[str, object]:
         state, stop_event, controllers = self.stfmr_fmr_continuous, self.stfmr_fmr_stop_event, self.stfmr_controllers
         vna, gauss, selected = controllers["vna"], controllers["gauss"], self.stfmr_fmr_selected
-        start_a, end_a = self.stfmr_fmr_currents
+        start_a, end_a = reversed(self.stfmr_fmr_currents) if backward else self.stfmr_fmr_currents   # every second sweep runs back
         label, name = f"{frequency_hz / 1e9:g} GHz", self.stfmr_scan_supply_label
 
         def say(text: str) -> None:
@@ -13776,7 +13782,7 @@ class CombinedControlApp:
                     break
                 row = {
                     "index": len(self.stfmr_fmr_rows) + 1, "elapsed_s": stamp - self.stfmr_fmr_started,
-                    "current_setpoint_a": self.stfmr_fmr_currents[-1], "pna_frequency_hz": frequency_hz,
+                    "current_setpoint_a": state.get("to_a", self.stfmr_fmr_currents[-1]), "pna_frequency_hz": frequency_hz,
                     "pna_power_dbm": self.stfmr_fmr_power_dbm,
                     "pna_actual_power_dbm": ";".join(f"port{port}={actual:g}" for port, actual in sorted(powers.items())),
                     "field_raw": float(field["field"]), "field_raw_unit": str(field["unit"]),
@@ -13822,6 +13828,7 @@ class CombinedControlApp:
             self.stfmr_fmr_actual_power_by_port = dict(result["powers"])
             self._stfmr_fmr_scan_log(
                 "fmr", "sweep_saved", frequency_hz=frequency_hz, power_dbm=self.stfmr_fmr_power_dbm, frequency_index=self.stfmr_fmr_frequency_index + 1,
+                current_to_a=state.get("to_a", self.stfmr_fmr_currents[-1]),
                 points_saved=len(self.stfmr_fmr_rows), pna=result["pna"], ramp=result["ramp"],
                 actual_power_dbm={str(port): actual for port, actual in self.stfmr_fmr_actual_power_by_port.items()})
             self._show_stfmr_lakeshore_state()

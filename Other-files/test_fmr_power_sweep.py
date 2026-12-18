@@ -436,8 +436,8 @@ class ContinuousScan(continuous.ContinuousSweep):
         self.assertIn("PNA stimulus power: -10, -20 dBm (2 powers); the whole f × A sweep runs at each, in this order\n", question)
         configured = [entry[2:] for entry in a.log if entry[:2] == ("pna", "configure")]
         self.assertEqual(configured, [(5e9, -10.0), (6e9, -10.0), (5e9, -20.0), (6e9, -20.0)])
-        one = ["RATE 5.0000", "SETI -0.500", "RATE 0.2000", "SETI 0.500"]
-        self.assertEqual(fake.sent(), [*one] * 4 + ["RATE 5.0000", "SETI 0.000"])
+        # The four sweeps alternate in direction (user, 2026-12-18); after an even number the supply is at Start A.
+        self.assertEqual(fake.sent(), ["RATE 5.0000", "SETI -0.500", "RATE 0.2000", "SETI 0.500", "SETI -0.500", "SETI 0.500", "SETI -0.500", "RATE 5.0000", "SETI 0.000"])
         header, rows = self.table()
         self.assertEqual(header[:len(a._stfmr_fmr_csv_fields())], list(a._stfmr_fmr_csv_fields()))
         # Every reading has the power of its own sweep, and the four sweeps follow one another in the file.
@@ -447,7 +447,8 @@ class ContinuousScan(continuous.ContinuousSweep):
             sweep = [row for row in rows if (float(row["pna_frequency_hz"]), float(row["pna_power_dbm"])) == (frequency, power)]
             fields = [float(row["measured_field_g"]) for row in sweep]
             self.assertGreaterEqual(len(sweep), 5)
-            self.assertEqual(fields, sorted(fields), "one rising ramp")
+            self.assertIn(fields, (sorted(fields), sorted(fields, reverse=True)), "one ramp, one way")
+            self.assertEqual(fields[0] < fields[-1], configured.index((frequency, power)) % 2 == 0, "every second sweep runs back")
             self.assertEqual({row["pna_actual_power_dbm"] for row in sweep}, {f"port1={power:g}"})
         events = self.events(self.folder)
         self.assertEqual([e["event"] for e in events], ["run_prepared", "scan_started"] + ["sweep_saved"] * 4 + ["outputs_zeroed", "run_finished"])
@@ -455,7 +456,7 @@ class ContinuousScan(continuous.ContinuousSweep):
         settings = events[0]["settings"]
         self.assertEqual((settings["pna_power_dbm"], settings["pna_powers_dbm"]), (-10.0, [-10.0, -20.0]))
         self.assertEqual(settings["total_points"], 4 * round(5.0 / app.STFMR_FMR_CONTINUOUS_POINT_S))
-        self.assertTrue(math.isclose(settings["estimated_s"], 4 * (5.0 + app.STFMR_FMR_CONTINUOUS_OVERHEAD_S) + (0.5 + 3 * 1.0 + 0.5) / 5.0))
+        self.assertTrue(math.isclose(settings["estimated_s"], 4 * (5.0 + app.STFMR_FMR_CONTINUOUS_OVERHEAD_S) + (0.5 + 0.5) / 5.0), "no ramp back between two sweeps")
 
 
 class TimeLeft(continuous.ContinuousSweep):

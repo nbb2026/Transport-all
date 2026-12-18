@@ -156,13 +156,14 @@ class SweepTests(ContinuousSweep):
         self.run_scan(a)
         self.error.assert_not_called()
         question = self.confirm.call_args.args[1]
-        self.assertIn("Current: -0.5 → 0.5 A in one continuous ramp at 0.2 A/s for each frequency (5 s)", question)
+        self.assertIn("Current: -0.5 → 0.5 A in one continuous ramp at 0.2 A/s for each frequency (5 s), the next frequency back from 0.5 to -0.5 A and so on in turn", question)
         self.assertIn("the LS648 goes to -0.5 A, and to 0 A at the end, at 5 A/s", question)
         self.assertIn("Step A, Settle s and Acquire s are not used", question)
         self.assertIn("the LS648 is ramped to 0 A and the PNA RF switched off", question)
-        # The supply: to the start at Rate A/s, the sweep at Sweep A/s, for each frequency; then to zero.
-        one = ["RATE 5.0000", "SETI -0.500", "RATE 0.2000", "SETI 0.500"]
-        self.assertEqual(fake.sent(), [*one, *one, "RATE 5.0000", "SETI 0.000"])
+        # The supply: to the start at Rate A/s, the sweep at Sweep A/s, the next frequency's sweep straight back (user,
+        # 2026-12-18: "first frequency from -20A to 20A then next frequency 20A to -20A"; the rate is read back before
+        # each ramp and is still Sweep A/s, so no RATE is sent again); then to zero.
+        self.assertEqual(fake.sent(), ["RATE 5.0000", "SETI -0.500", "RATE 0.2000", "SETI 0.500", "SETI -0.500", "RATE 5.0000", "SETI 0.000"])
         self.assertEqual(fake.page_threads(), {a.stfmr_executor.ident}, "the supply is the worker's alone")
         self.assertFalse([entry for entry in a.log if entry[0] == "4886"], "the 4886 is sent nothing")
         self.assertLessEqual(abs(fake.current), 0.01)
@@ -190,21 +191,22 @@ class SweepTests(ContinuousSweep):
         self.assertEqual(tuple(header), (*a._stfmr_fmr_csv_fields(), "S11_re", "S11_im", "S12_re", "S12_im",
                                          "S21_re", "S21_im", "S22_re", "S22_im"))
         self.assertEqual([row["index"] for row in rows], [str(n) for n in range(1, len(rows) + 1)])
-        for frequency in ("5000000000.0", "6000000000.0"):
+        for frequency, sign in (("5000000000.0", 1.0), ("6000000000.0", -1.0)):
             sweep = [row for row in rows if row["pna_frequency_hz"] == frequency]
-            fields = [float(row["measured_field_g"]) for row in sweep]
+            fields = [sign * float(row["measured_field_g"]) for row in sweep]
             self.assertGreaterEqual(len(sweep), 5, "read during the ramp, not only at its ends")
-            self.assertEqual(fields, sorted(fields), "the field only rises")
+            self.assertEqual(fields, sorted(fields), "the field only rises in the first sweep and only falls in the second")
             self.assertLess(fields[0], -100.0)
             self.assertAlmostEqual(fields[-1], 150.0, places=6, msg="the last reading is taken at the end current")
             self.assertGreater(len(set(fields)), 3, "fields in between")
+            self.assertEqual({row["current_setpoint_a"] for row in sweep}, {"0.5" if sign > 0 else "-0.5"}, "where its own ramp goes")
         for row in rows:
             n = round(-20.0 - float(row["S21"]))
             self.assertAlmostEqual(float(row["S21_re"]), 0.01 * n)
             self.assertAlmostEqual(float(row["S21_im"]), -0.02 * n)
             self.assertTrue(all(math.isnan(float(row[key])) for key in ("S11", "S11_re", "S11_im", "S22_im")))
-            self.assertEqual((row["magnet_supply"], row["current_setpoint_a"], row["acquire_s"], row["pna_reading_count"],
-                              row["pna_actual_power_dbm"]), ("LS648", "0.5", "0.0", "1", "port1=-10"))
+            self.assertEqual((row["magnet_supply"], row["acquire_s"], row["pna_reading_count"],
+                              row["pna_actual_power_dbm"]), ("LS648", "0.0", "1", "port1=-10"))
         elapsed = [float(row["elapsed_s"]) for row in rows]
         self.assertEqual(elapsed, sorted(elapsed))
         # The log: the settings, one entry for each sweep, no entry for each reading.

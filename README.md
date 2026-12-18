@@ -163,6 +163,12 @@ what the lab's LabVIEW FMR program does, read from an NI I/O Trace of it:
   the S-parameter ticks; it starts at 0.2, the LabVIEW program's ramp rate),
   Start makes one ramp for each frequency: the supply goes to Start A at the
   supply box's Rate A/s, then to Stop A at Sweep A/s, and to 0 A at the end.
+  Since 2026-12-18 the next frequency's ramp runs straight back, Stop A to
+  Start A, and so on in turn (user: "first frequency from -20A to 20A then next
+  frequency 20A to -20A. it will save many times"): no ramp back between two
+  frequencies. The 475's lag (below) is therefore to opposite sides for
+  neighbouring frequencies; the log has `sweep_direction` and, for each
+  `sweep_saved`, `current_to_a`, and `current_setpoint_a` is each ramp's own end.
 - During the ramp the PNA sweeps its one point freely (no trigger) and the
   program reads it as Re and Im (`CALC1:DATA? SDATA`), then the 475
   (`RDGFIELD?`), and waits 20 ms: about 25 readings a second, about every 1 G

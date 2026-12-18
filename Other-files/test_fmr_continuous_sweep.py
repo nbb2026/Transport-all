@@ -287,7 +287,7 @@ class SweepTests(ContinuousSweep):
         a, controller, fake = self.make_ls(sweep="0.0001")
         a._stfmr_fmr_inputs = lambda: (("S21",), [5e9], -10.0, [-1.0, 1.0], 5.0, 0.2, 0.0)
         a.start_stfmr_fmr_scan()
-        self.assertIn("more than 100000: raise Sweep A/s", self.error.call_args.args[1])
+        self.assertIn(f"more than {app.STFMR_FMR_CONTINUOUS_MAX_POINTS}: raise Sweep A/s", self.error.call_args.args[1])
         self.assertEqual(fake.sent(), [])
         self.confirm.assert_not_called()
 
@@ -599,7 +599,7 @@ class PlotTests(unittest.TestCase):
         obj._redraw_stfmr_fmr_plot()
         return canvas
 
-    def test_a_long_sweep_is_drawn_as_its_points_alone(self):
+    def test_a_long_sweep_is_drawn_as_markers_joined_by_a_line(self):
         """User, 2026-12-18: "can you use point to show it?" (a noisy sweep drawn as a line), "each field use one point pls."."""
         limit = app.STFMR_FMR_PLOT_MARKER_POINTS
         short = self.draw(limit)
@@ -607,7 +607,8 @@ class PlotTests(unittest.TestCase):
         self.assertEqual(len([call for call in short.create_line.call_args_list if len(call.args) == 2 * limit]), 1, "a short sweep keeps its line")
         canvas = self.draw(limit + 1)
         self.assertEqual(canvas.create_oval.call_count, 0)
-        self.assertFalse([call for call in canvas.create_line.call_args_list if len(call.args) > 4], "no line joins the points")
+        joined = [call for call in canvas.create_line.call_args_list if len(call.args) > 4]
+        self.assertEqual([(len(call.args), call.kwargs["width"]) for call in joined], [(2 * (limit + 1), 1)], 'a thin line joins the markers (user: "Use markers connected by lines")')
         squares = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#0072b2"]
         self.assertEqual(len(squares), limit + 1, "bin 0: one small square for each reading")
         self.assertTrue(all(abs(call.args[2] - call.args[0] - 2) < 1e-6 and abs(call.args[3] - call.args[1] - 2) < 1e-6 for call in squares), "3 px squares")
@@ -632,6 +633,7 @@ class PlotTests(unittest.TestCase):
                 obj._redraw_stfmr_fmr_plot()
                 squares = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#0072b2"]
                 self.assertEqual(len(squares), points)
+                self.assertEqual([len(call.args) for call in canvas.create_line.call_args_list if len(call.args) > 4], [2 * points], "the line goes through the steps' means")
                 self.assertEqual(len(obj.stfmr_fmr_rows), count, "the readings themselves are untouched")
 
     def test_readings_at_the_same_field_are_one_point_at_their_mean(self):
@@ -658,7 +660,8 @@ class PlotTests(unittest.TestCase):
 class BoxTests(unittest.TestCase):
     def test_the_box_and_its_start_value(self):
         source = open(app.__file__, encoding="utf-8").read()
-        self.assertEqual(app.STFMR_FMR_DEFAULT_SWEEP_RATE_A_S, 0.2, "the LabVIEW files' Ramp Rate_A/s")
+        self.assertEqual(app.STFMR_FMR_DEFAULT_SWEEP_RATE_A_S, 0.05, 'user, 2026-12-18: "default Sweep A/s 0.05 pls." (0.2 before)')
+        self.assertGreaterEqual(app.STFMR_FMR_CONTINUOUS_MAX_POINTS, 11 * (40.0 / 0.05) / app.STFMR_FMR_CONTINUOUS_POINT_S, "2-12 GHz over ±20 A starts at the default rate")
         self.assertEqual((app.STFMR_FMR_CONTINUOUS_WAIT_S, app.STFMR_FMR_CONTINUOUS_POINT_S), (0.02, 0.04),
                          "about 25 readings a second (the LabVIEW loop: a 50 ms wait, 85 ms a pass)")
         self.assertIn('self.stfmr_fmr_sweep_rate_var = tk.StringVar(value=f"{STFMR_FMR_DEFAULT_SWEEP_RATE_A_S:g}")', source)

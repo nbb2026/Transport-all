@@ -1850,11 +1850,11 @@ STFMR_FMR_MAX_ACQUIRE_S = 3600.0
 STFMR_FMR_CONTINUOUS_OVERHEAD_S = 3.0       # counted for each frequency: the PNA set-up and the ends of the two ramps
 STFMR_FMR_CONTINUOUS_POINT_S = 0.04         # one pass and its wait: what the expected number of readings is counted with
 STFMR_FMR_CONTINUOUS_WAIT_S = 0.02          # waited after each pass
-STFMR_FMR_DEFAULT_SWEEP_RATE_A_S = 0.2      # the LabVIEW files' "Ramp Rate_A/s"
+STFMR_FMR_DEFAULT_SWEEP_RATE_A_S = 0.05     # user, 2026-12-18: "default Sweep A/s 0.05 pls." (0.2 before, the LabVIEW files' "Ramp Rate_A/s")
 STFMR_FMR_CONTINUOUS_DRAIN_BUDGET_S = 0.1   # ... and for how long at most, so that Stop is answered when the disk is slow
 STFMR_FMR_CONTINUOUS_DRAIN_MS = 300         # how often the window takes the new readings: CSV rows, plot, status
 STFMR_FMR_CONTINUOUS_JOIN_S = 30.0          # waited for the reading thread after a ramp (the PNA's time-out is 20 s)
-STFMR_FMR_CONTINUOUS_MAX_POINTS = 100_000   # as the stepped scan's limit
+STFMR_FMR_CONTINUOUS_MAX_POINTS = 300_000   # 100 000 (the stepped scan's limit) until the 0.05 A/s default: 2-12 GHz over ±20 A counts 220 000
 STFMR_FMR_PLOT_MARKER_POINTS = 300          # a continuous sweep's series longer than this is drawn as its points alone
 STFMR_FMR_PLOT_REST_FACTOR = 4.0            # after a redraw the plot rests this many times as long as the redraw took
 def stfmr_fmr_read_while_ramping(read, done, emit, wait_s) -> int:
@@ -13389,28 +13389,18 @@ class CombinedControlApp:
             canvas.create_text(left - 8, py, text=format_nice_tick(tick, y_step), anchor='e')
         palette = ('#0072b2', '#d55e00', '#009e73', '#cc79a7', '#e69f00', '#56b4e9', '#7b3294', '#1b9e77', '#d73027', '#4575b4', '#66a61e', '#e7298a')
         series = [(power_dbm, frequency_hz, name) for power_dbm in powers for frequency_hz in frequencies for name in selected]
+        sweeps = {}   # the rows of each (power, frequency), found in one pass: a slow sweep saves ten thousand rows a frequency
+        for row in rows:
+            sweeps.setdefault((row.get('pna_power_dbm'), float(row["pna_frequency_hz"])), []).append(row)
         for legend_index, (power_dbm, frequency_hz, name) in enumerate(series):
             color = palette[legend_index % len(palette)]
-            points = [
-                (
-                    x_pixel(float(row["measured_field_g"])),
-                    y_pixel(float(row[name])),
-                )
-                for row in rows
-                if math.isclose(
-                    float(row["pna_frequency_hz"]),
-                    frequency_hz,
-                    rel_tol=0.0,
-                    abs_tol=0.5,
-                )
-                and math.isfinite(float(row[name]))
-                and row.get('pna_power_dbm') == power_dbm
-            ]
-            # A continuous sweep's long series is drawn as points alone, no line joining them, one point for each field step
-            # of "Plot bin G" (counted from 0 G): the mean field and mean dB of the readings in the step (user, 2026-12-18, of
-            # a noisy sweep: "can you use point to show it?", "each field use one point pls.", then "fixed field step,
-            # default 1 G"; until then the line alone).  Bin 0 = every reading its own point.  The saved rows are every
-            # reading, as before.  A stepped scan and a short sweep keep the line with its round markers.
+            points = [(x_pixel(float(row["measured_field_g"])), y_pixel(float(row[name]))) for row in sweeps.get((power_dbm, frequency_hz), ()) if math.isfinite(float(row[name]))]
+            # A continuous sweep's long series is drawn as one point for each field step of "Plot bin G" (counted from 0 G), the
+            # mean field and mean dB of the readings in the step, as small square markers joined by a thin line in the order
+            # measured (user, 2026-12-18, of a noisy sweep: "can you use point to show it?", "each field use one point pls.",
+            # "fixed field step, default 1 G", then "Use markers connected by lines for real-time plotting."; until that
+            # day the line through every reading).  Bin 0 = every reading its own point.  The saved rows are every reading,
+            # as before.  A stepped scan and a short sweep keep the line with its round markers.
             dots = len(points) > STFMR_FMR_PLOT_MARKER_POINTS and bool(self.__dict__.get("stfmr_fmr_continuous"))
             flat = [coordinate for point in points for coordinate in point]
             if len(points) >= 2 and not dots:
@@ -13418,8 +13408,10 @@ class CombinedControlApp:
             bin_px, zero_px, steps = self._fmr_plot_bin_g() * (right - left) / (x_max - x_min), x_pixel(0.0), {}
             for index, (px, py) in enumerate(points if dots else ()):
                 steps.setdefault(round((px - zero_px) / bin_px) if bin_px > 0.0 else index, []).append((px, py))
-            for step in steps.values():
-                px, py = sum(point[0] for point in step) / len(step), sum(point[1] for point in step) / len(step)
+            means = [(sum(point[0] for point in step) / len(step), sum(point[1] for point in step) / len(step)) for step in steps.values()]
+            if len(means) >= 2:
+                canvas.create_line(*[coordinate for point in means for coordinate in point], fill=color, width=1)
+            for px, py in means:
                 canvas.create_rectangle(px - 1, py - 1, px + 1, py + 1, fill=color, outline=color)
             for px, py in (() if dots else points):
                 canvas.create_oval(px - 2.5, py - 2.5, px + 2.5, py + 2.5, fill=color, outline=color)
@@ -13922,9 +13914,9 @@ class CombinedControlApp:
         passes = max(len(angles_deg), 1) * len(modulation_frequencies_hz) * len(powers_dbm) * len(frequencies_ghz)
         sweep_s, point_s = abs(end_a - start_a) / rate, STFMR_LOCKIN_CONTINUOUS_POINT_S[meter]
         planned = passes * loops * max(1, int(round(sweep_s / point_s)))
-        if planned > STFMR_FMR_CONTINUOUS_MAX_POINTS:
+        if planned > STFMR_LOCKIN_CONTINUOUS_MAX_POINTS:
             raise ValueError(f"At {rate:g} A/s the {passes * loops} ramps take {passes * loops * sweep_s:.0f} s and about {planned} readings, more than "
-                             f"{STFMR_FMR_CONTINUOUS_MAX_POINTS}: raise Sweep A/s, narrow Start A to Stop A or measure fewer frequencies")
+                             f"{STFMR_LOCKIN_CONTINUOUS_MAX_POINTS}: raise Sweep A/s, narrow Start A to Stop A or measure fewer frequencies")
         travel_rate = self._stfmr_lockin_supply().rate_a_s
         last_a = end_a if loops % 2 else start_a
         travel_s = passes * (lakeshore_scan_ramp_seconds([0.0, start_a], travel_rate) + lakeshore_scan_ramp_seconds([last_a, 0.0], travel_rate))
@@ -15109,6 +15101,7 @@ def main() -> None:
     finally:
         app.safe_close_hardware()
         app.executor.shutdown(wait=False, cancel_futures=True)
+STFMR_LOCKIN_CONTINUOUS_MAX_POINTS = 100_000   # the STFMR page's sweep keeps the stepped scan's limit
 FMR_PLOT_DEFAULT_BIN_G = 1.0                # the plot's field step of a continuous sweep (user, 2026-12-18)
 STFMR_FMR_DEFAULT_POWER_START_DBM = STFMR_FMR_DEFAULT_POWER_STOP_DBM = -5.0
 STFMR_FMR_DEFAULT_POWER_STEP_DB = 2.0

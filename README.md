@@ -166,7 +166,7 @@ measure like the labview pls. the field sweep should be very fast"). This is
 what the lab's LabVIEW FMR program does, read from an NI I/O Trace of it:
 
 - With the **LS648** chosen and a rate above 0 in **Sweep A/s** (in the row of
-  the S-parameter ticks; it starts at 0.2, the LabVIEW program's ramp rate),
+  the S-parameter ticks; it starts at 0.05 since 2026-12-18, user: "default Sweep A/s 0.05 pls."; 0.2, the LabVIEW program's ramp rate, before),
   Start makes one ramp for each frequency: the supply goes to Start A at the
   supply box's Rate A/s, then to Stop A at Sweep A/s, and to 0 A at the end.
   Since 2026-12-18 the next frequency's ramp runs straight back, Stop A to
@@ -227,8 +227,9 @@ what the lab's LabVIEW FMR program does, read from an NI I/O Trace of it:
   thread that talks to the PNA and the 475 only; a reading or a CSV row that
   fails stops the ramp and ends the scan, zeroed. The window writes the new
   rows every 0.3 s, for 0.1 s at most each time, so Stop is answered on a slow
-  disk too. The plot draws a continuous sweep of more than 300 points as points
-  alone, one for each field step of the **Plot bin G** box (starts at 1 G,
+  disk too. The plot draws a continuous sweep of more than 300 points as small
+  markers joined by a thin line (user: "Use markers connected by lines for
+  real-time plotting."), one for each field step of the **Plot bin G** box (starts at 1 G,
   counted from 0 G; 0 = every reading its own point): the mean field and mean
   dB of the readings in the step, for the plot only, the CSV keeps every
   reading (user, 2026-12-18: "can you use point to show it?", "each field use

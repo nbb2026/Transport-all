@@ -13188,6 +13188,9 @@ class CombinedControlApp:
             backup = fmr_backup_cal_register(vna)
             if backup:
                 self.post_ui(lambda: self._fmr_cal_say(f"channel 1's calibration so far kept as {backup}"))
+            deleted = fmr_delete_old_cal_sets(vna)
+            if deleted:
+                self.post_ui(lambda: self._fmr_cal_say(f"deleted on the PNA, saved under the old names: {', '.join(deleted)}"))
             for index, frequency in enumerate(frequencies):
                 if self.fmr_cal_stop_event.is_set():
                     break
@@ -15285,6 +15288,25 @@ def fmr_backup_cal_register(vna) -> str:
             raise RuntimeError(f"channel 1's calibration ({FMR_CAL_REGISTER}) could not be backed up, so it was not calibrated"
                                f"{' (' + '; '.join(errors) + ')' if errors else ''}")
         return backup
+def fmr_delete_old_cal_sets(vna) -> list:
+    """At the start of a calibration run (user, 2026-12-18: "delete the old TFMR_ kHz sets on the PNA automatically pls."): the
+    sets this program saved under its names of before 2026-12-18 (TFMR_5000000kHz: digits + kHz, a frequency now named in GHz
+    or MHz) are deleted on the PNA; no other set (the user's own, the backups, a TFMR_<n>kHz that is still today's name).
+    Returns the names deleted; one the PNA refuses to delete is logged and does not stop the run."""
+    deleted = []
+    with vna.lock:
+        try:
+            names = [name.strip().strip('"') for name in str(vna._query("CSET:CAT?")).split(",")]
+            for name in (name for name in names if re.fullmatch(rf"{FMR_CAL_SET_PREFIX}\d+kHz", name) and fmr_cal_set_name(fmr_cal_set_khz(name) * 1e3) != name):
+                vna._write(f'CSET:DEL "{name}"')
+                errors = vna._read_errors()
+                if errors or fmr_pna_flag(vna._query(f'CSET:EXIS? "{name}"')):
+                    vna.logger(f"PNA: the old calibration {name} could not be deleted{' (' + '; '.join(errors) + ')' if errors else ''}")
+                else:
+                    deleted.append(name)
+        except Exception as error:
+            vna.logger(f"PNA: the calibrations under the old names were not all deleted ({error}); the calibration goes on")
+    return deleted
 def fmr_ecal_one_frequency(vna, frequency_hz, power_dbm) -> str:
     """One 2-port ECal (SOLT, ports 1 and 2) at a CW frequency, saved as its TFMR_ cal set and left on; RF stays on."""
     name, label = fmr_cal_set_name(frequency_hz), f"{float(frequency_hz) / 1e9:g} GHz"

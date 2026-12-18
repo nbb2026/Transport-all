@@ -160,6 +160,32 @@ class SwitchedOnInTheScans(unittest.TestCase):
 
 
 class TheEcal(unittest.TestCase):
+    def test_a_pna_that_does_not_list_its_sets_does_not_stop_the_run(self):
+        pna, fake, lines = controller()
+        fake.query = lambda command: (_ for _ in ()).throw(TimeoutError("VI_ERROR_TMO"))
+        self.assertEqual(app.fmr_delete_old_cal_sets(pna), [])
+        self.assertEqual(len(lines), 1)
+        self.assertIn("VI_ERROR_TMO", lines[0])
+
+    def test_a_run_deletes_only_this_programs_sets_under_the_old_names(self):
+        """User, 2026-12-18: "delete the old TFMR_ kHz sets on the PNA automatically pls."."""
+        old = ["TFMR_4000" + "000kHz", "TFMR_2500" + "000kHz"]
+        keep = {"CH1_CALREG", "FMRbackup_ch1_20261211_135510", "TFMR_4GHz", "TFMR_2500MHz", "TFMR_3250500kHz", "TFMR_mine_5000000kHz", "My cal 5000000kHz", "TFMR_5000000kHz_copy"}
+        pna, fake, lines = controller(sets=keep | set(old))
+        self.assertEqual(sorted(app.fmr_delete_old_cal_sets(pna)), sorted(old))
+        self.assertEqual(fake.sets, keep)
+        self.assertEqual(sorted(c for c in fake.commands if c.startswith("CSET:DEL")), sorted(f'CSET:DEL "{name}"' for name in old))
+        self.assertEqual(lines, [])
+        pna, fake, lines = controller(sets=keep)
+        self.assertEqual((app.fmr_delete_old_cal_sets(pna), fake.commands), ([], ["CSET:CAT?"]))
+
+    def test_an_old_set_the_pna_keeps_is_logged_and_the_run_goes_on(self):
+        name = "TFMR_4000" + "000kHz"
+        pna, fake, lines = controller(sets={name}, errors=['-221,"Settings conflict"'])
+        fake.sets = type("Kept", (set,), {"discard": lambda self, name: None})(fake.sets)
+        self.assertEqual(app.fmr_delete_old_cal_sets(pna), [])
+        self.assertEqual(lines, [f'PNA: the old calibration {name} could not be deleted (-221,"Settings conflict")'])
+
     def run_one(self, **options):
         pna, fake, _ = controller(**options)
         pna.configure_cw = lambda *args: fake.commands.append(("configure_cw",) + args)

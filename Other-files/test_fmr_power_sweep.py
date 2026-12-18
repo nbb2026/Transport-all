@@ -130,17 +130,23 @@ class ThePage(unittest.TestCase):
 
     def test_output_port_ticks_the_s_parameters_of_that_port(self):
         """User, 2026-12-10: "add a selection for port 1 output or port2. if port 1 output then measure the S11 and S21"."""
-        self.assertEqual(app.STFMR_FMR_PORT_CHOICES, ("Port 1", "Port 2"), "Port 1 + 2 deleted (user, 2026-12-10 night)")
+        self.assertEqual(app.STFMR_FMR_PORT_CHOICES, ("Port 1", "Port 2", "Port 1+2"), 'user, 2026-12-18: "add a Port1+2 mode" (the old "Port 1 + 2" was deleted 2026-12-10 night)')
         made = inspect.getsource(app.CombinedControlApp.__init__).replace("'", '"')
         a = fmr_run.bare_app()
         a.stfmr_fmr_port_var = fmr_run.Var("Port 1")
         a.stfmr_fmr_sparam_vars = {name: fmr_run.Var(True) for name in app.STFMR_S_PARAMETERS}
-        for port, ticked, driven in (("Port 1", {"S11", "S21"}, (1,)), ("Port 2", {"S22", "S12"}, (2,))):
+        for port, ticked, driven in (("Port 1", {"S11", "S21"}, (1,)), ("Port 2", {"S22", "S12"}, (2,)), ("Port 1+2", {"S11", "S21", "S22", "S12"}, (1, 2))):
             a.stfmr_fmr_port_var.set(port)
             a._stfmr_fmr_port_changed()
             chosen = {name for name, variable in a.stfmr_fmr_sparam_vars.items() if variable.get()}
             self.assertEqual(chosen, ticked, port)
             self.assertEqual(app.STFMRPNAFMRController.source_ports_for(chosen), driven, "the PNA drives that port alone")
+        # "Port 1+2": the continuous scan measures what port 1 drives in a first sweep, what port 2 drives in a second.
+        four = ("S11", "S12", "S21", "S22")
+        self.assertEqual(app.fmr_port_passes(four, "Port 1+2"), [("S11", "S21"), ("S12", "S22")])
+        self.assertEqual(app.fmr_port_passes(("S12", "S21"), "Port 1+2"), [("S21",), ("S12",)], "ticks changed by hand: still port 1 first")
+        self.assertEqual(app.fmr_port_passes(("S11", "S21"), "Port 1+2"), [("S11", "S21")], "nothing of port 2 ticked: one sweep")
+        self.assertEqual([app.fmr_port_passes(four, port) for port in ("Port 1", "Port 2", "")], [[four]] * 3, "any other choice: one sweep with everything ticked")
         page = inspect.getsource(app.CombinedControlApp.build_stfmr_ui).replace("'", '"')
         self.assertIn("self._stfmr_fmr_port_box(scan_controls, 5)", page)
         self.assertIn("self._stfmr_fmr_port_box(fixed_ticks, 5)", page)
@@ -202,7 +208,11 @@ class TwoPlots(unittest.TestCase):
     def test_one_s_parameter_a_plot_by_the_output_port(self):
         """User, 2026-12-10 night: "when I select output as port 2, left part show S12, right show S22. when I select
         output as port 1, left show S21, right show S11"."""
-        self.assertEqual(app.FMR_S_PLOTS, {"Port 1": ("S21", "S11"), "Port 2": ("S12", "S22")})
+        self.assertEqual(app.FMR_S_PLOTS, {"Port 1": ("S21", "S11"), "Port 2": ("S12", "S22"), "Port 1+2": (("S21", "S12"), ("S11", "S22"))})
+        both = self.draw(("S11", "S12", "S21", "S22"), "Port 1+2")
+        self.assertEqual(both[:2], (["S12", "S21"], ["S11", "S22"]), "Port 1+2: transmission left, reflection right")
+        self.assertEqual([app.fmr_s_plot_title(names) for names in app.FMR_S_PLOTS["Port 1+2"]],
+                         ["S21, S12 (transmission) vs measured field (G)", "S11, S22 (reflection) vs measured field (G)"])
         self.assertEqual(self.draw(("S22", "S12"))[:2], (["S12"], ["S22"]))
         self.assertEqual(self.draw(("S11", "S21"), "Port 1")[:2], (["S21"], ["S11"]))
         a = fmr_run.bare_app()
@@ -422,6 +432,36 @@ class FixedFieldSweep(fmr_run.FmrRun):
 
 
 class ContinuousScan(continuous.ContinuousSweep):
+    def test_port_1_plus_2_sweeps_each_frequency_twice_port_1_first(self):
+        """User, 2026-12-18: "add a Port1+2 mode which first use port 1 to output to get data and then port 2."."""
+        a, _controller, fake = self.make_ls()
+        configured = []
+
+        def configure_cw(frequency_hz, selected, power_dbm):
+            configured.append((frequency_hz, tuple(selected)))
+            return {int(selected[0][2]): power_dbm}
+        a.stfmr_controllers["vna"].configure_cw = configure_cw
+        a.stfmr_fmr_port_var = fmr_run.Var("Port 1+2")
+        a._stfmr_fmr_inputs = lambda: (("S11", "S12", "S21", "S22"), [5e9, 6e9], -10.0, [-0.5, 0.0, 0.5], 5.0, 0.2, 0.0)
+        self.run_scan(a)
+        self.error.assert_not_called()
+        self.assertIn("Output port 1+2: each frequency is swept twice, first with port 1 driving (S11, S21), then with port 2 (S12, S22)\n", self.confirm.call_args.args[1])
+        self.assertEqual(configured, [(5e9, ("S11", "S21")), (5e9, ("S12", "S22")), (6e9, ("S11", "S21")), (6e9, ("S12", "S22"))])
+        self.assertEqual(fake.sent(), ["RATE 5.0000", "SETI -0.500", "RATE 0.2000", "SETI 0.500", "SETI -0.500", "SETI 0.500", "SETI -0.500", "RATE 5.0000", "SETI 0.000"])
+        _header, rows = self.table()
+        for frequency in (5e9, 6e9):
+            sweep = [row for row in rows if float(row["pna_frequency_hz"]) == frequency]
+            first = [row for row in sweep if not math.isnan(float(row["S21"]))]
+            second = [row for row in sweep if not math.isnan(float(row["S12"]))]
+            self.assertTrue(len(first) >= 5 and len(second) >= 5 and len(first) + len(second) == len(sweep))
+            self.assertLess(max(int(row["index"]) for row in first), min(int(row["index"]) for row in second), "port 1's sweep first")
+            self.assertTrue(all(math.isnan(float(row["S12"])) and math.isnan(float(row["S22"])) and not math.isnan(float(row["S11"])) for row in first))
+            self.assertTrue(all(math.isnan(float(row["S21"])) and math.isnan(float(row["S11"])) and not math.isnan(float(row["S22"])) for row in second))
+            self.assertEqual({row["pna_actual_power_dbm"] for row in first} | {row["pna_actual_power_dbm"] for row in second}, {"port1=-10", "port2=-10"})
+        events = self.events(self.folder)
+        self.assertEqual(events[0]["settings"]["sweep_s_parameters"], [["S11", "S21"], ["S12", "S22"]])
+        self.assertEqual([e["s_parameters"] for e in events if e["event"] == "sweep_saved"], [["S11", "S21"], ["S12", "S22"]] * 2)
+
     def test_one_ramp_for_each_frequency_at_each_power(self):
         a, _controller, fake = self.make_ls()
 

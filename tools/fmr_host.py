@@ -662,9 +662,21 @@ STFMR_FMR_DEFAULT_POWER_STEP_DB = 2.0
 # output then measure the S11 and S21"): choosing a port ticks the two S-parameters measured with that port driving
 # (the PNA drives the port an S-parameter names second, so nothing else is sent for it).  The ticks can still be
 # changed by hand afterwards.  The page opens on both ports, all four ticked ("default click them all", the same day).
-# "Port 1 + 2" deleted (user, 2026-12-10 night).
-STFMR_FMR_PORT_PARAMETERS = {"Port 1": ("S11", "S21"), "Port 2": ("S22", "S12")}
+# "Port 1 + 2" deleted (user, 2026-12-10 night).  "Port 1+2" since 2026-12-18 (user: "add a Port1+2 mode which first use
+# port 1 to output to get data and then port 2."): all four ticked; the continuous scan sweeps each frequency twice, first
+# with port 1 driving (its ticked S-parameters alone measured), then with port 2 (fmr_port_passes).  The stepped scan and
+# the fixed-field frequency sweep measure the four at each point, port 1 then port 2, as four ticks always did.
+FMR_BOTH_PORTS = "Port 1+2"
+STFMR_FMR_PORT_PARAMETERS = {"Port 1": ("S11", "S21"), "Port 2": ("S22", "S12"), FMR_BOTH_PORTS: ("S11", "S21", "S22", "S12")}
 STFMR_FMR_PORT_CHOICES = tuple(STFMR_FMR_PORT_PARAMETERS)
+
+
+def fmr_port_passes(selected, port) -> list[tuple[str, ...]]:
+    """What each field sweep of one frequency measures: everything ticked in one sweep, or with "Port 1+2" what port 1
+    drives in a first sweep and what port 2 drives in a second."""
+    if port != FMR_BOTH_PORTS:
+        return [tuple(selected)]
+    return [part for part in (tuple(name for name in selected if name in STFMR_FMR_PORT_PARAMETERS[key]) for key in ("Port 1", "Port 2")) if part] or [tuple(selected)]
 STFMR_FMR_MAX_POWERS = 1000                 # as the STFMR page
 STFMR_PNA_POWER_RESOLUTION_DIGITS = 2       # the list's values are rounded to 0.01 dB
 
@@ -855,11 +867,14 @@ FMR_CONNECTION_MAX_COLUMNS = 3
 # The FMR tab's S vs field plots: what port 1 drives, what port 2 drives (user, 2026-12-10).  The second plot is saved
 # beside the first: <stem>_plot_right_snapshot.png at a scan's end, <name>_plot_right.png with Save CSV + PNG.
 # One S-parameter a plot, by the Output port (user, 2026-12-10 night): Port 2 → S12 left, S22 right; Port 1 → S21 left, S11 right.
-def fmr_s_plot_title(name: str) -> str:
-    return f"{name} (port {name[-1]} drives) vs measured field (G)"
+# "Port 1+2": transmission of both ports on the left, reflection of both on the right.
+def fmr_s_plot_title(name) -> str:
+    if isinstance(name, str):
+        return f"{name} (port {name[-1]} drives) vs measured field (G)"
+    return f"{', '.join(name)} ({'transmission' if name[0][1] != name[0][2] else 'reflection'}) vs measured field (G)"
 
 
-FMR_S_PLOTS = {"Port 1": ("S21", "S11"), "Port 2": ("S12", "S22")}
+FMR_S_PLOTS = {"Port 1": ("S21", "S11"), "Port 2": ("S12", "S22"), FMR_BOTH_PORTS: (("S21", "S12"), ("S11", "S22"))}
 # The lamps of the panel above the tabs are counted by the tab row's "N of M instruments connected" under this name;
 # the STFMR page's never-shown twins of the shared rows are not counted.
 FMR_CONNECTIONS_PAGE = "Connections"
@@ -1603,7 +1618,7 @@ class CombinedControlApp:
                     canvas.master.configure(text=fmr_s_plot_title(name))
                 except (AttributeError, tk.TclError):
                     pass
-                self._fmr_draw_s_plot(canvas, (name,))
+                self._fmr_draw_s_plot(canvas, (name,) if isinstance(name, str) else name)
 
     def _fmr_plot_bin_g(self) -> float:
         """The "Plot bin G" box; what is not a number above 0 (empty, 0, a number half typed) = every reading its own point."""
@@ -2017,7 +2032,9 @@ class CombinedControlApp:
             powers = self._stfmr_fmr_powers(power_dbm)
             start_a, end_a = currents[0], currents[-1]
             supply = self._stfmr_supply()
-            name, travel_rate, count = self._stfmr_supply_label(), supply.rate_a_s, len(powers) * len(frequencies)   # count: the field sweeps
+            port_variable = self.__dict__.get("stfmr_fmr_port_var")
+            port_passes = fmr_port_passes(selected, port_variable.get() if port_variable is not None else "")
+            name, travel_rate, count = self._stfmr_supply_label(), supply.rate_a_s, len(powers) * len(frequencies) * len(port_passes)   # count: the field sweeps
             sweep_s = abs(end_a - start_a) / sweep_rate
             planned = count * max(1, int(round(sweep_s / STFMR_FMR_CONTINUOUS_POINT_S)))
             if start_a == end_a:
@@ -2040,14 +2057,15 @@ class CombinedControlApp:
                 f"({sweep_s:.0f} s), the next frequency back from {end_a:g} to {start_a:g} A and so on in turn; "
                 f"the {name} goes to {start_a:g} A, and to 0 A at the end, at {travel_rate:g} A/s\n"
                 f"S-parameters: {', '.join(selected)}\n"
-                f"During the ramp the PNA sweeps freely and its dB and Re, Im and the 475 are read about "
+                + (f"Output port 1+2: each frequency is swept twice, first with port 1 driving ({', '.join(port_passes[0])}), then with port 2 ({', '.join(port_passes[1])})\n" if len(port_passes) > 1 else "")
+                + f"During the ramp the PNA sweeps freely and its dB and Re, Im and the 475 are read about "
                 f"{1.0 / STFMR_FMR_CONTINUOUS_POINT_S:.0f} times a second (about {planned} readings); Step A, Settle s "
                 f"and Acquire s are not used\nEstimated at least: {estimated:.1f} s"
                 f"\n\nAt the end (completed, stopped or failed) the {name} is ramped to 0 A and the PNA RF switched "
                 "off. The run folder and file name are asked next.", f'at least {self._format_scan_duration(estimated)}', parent=self.root):
             return
         settings = self._stfmr_fmr_settings(
-            "fmr", selected, frequencies, power_dbm, limit, **self._stfmr_fmr_power_settings(powers), sweep="continuous", sweep_direction="alternating", current_start_a=start_a, current_stop_a=end_a,
+            "fmr", selected, frequencies, power_dbm, limit, **self._stfmr_fmr_power_settings(powers), sweep="continuous", sweep_direction="alternating", sweep_s_parameters=[list(part) for part in port_passes], current_start_a=start_a, current_stop_a=end_a,
             sweep_rate_a_s=sweep_rate, travel_rate_a_s=travel_rate, read_wait_s=STFMR_FMR_CONTINUOUS_WAIT_S,
             gauss475_dc_resolution_in_sweep=GAUSS475_FAST_DC_RESOLUTION, gauss475_time_constant_s=GAUSS475_FAST_TIME_CONSTANT_S,
             level_db="20 log10 |S| of the Re, Im read (CALC1:DATA? SDATA)",
@@ -2059,7 +2077,9 @@ class CombinedControlApp:
         self.stfmr_fmr_selected = selected
         self.stfmr_fmr_power_dbm = power_dbm
         self.stfmr_fmr_actual_power_by_port.clear()
-        self.stfmr_fmr_frequencies, self.stfmr_fmr_powers = fmr_power_passes(powers, frequencies)
+        # One entry for each field sweep: with "Port 1+2" every (power, frequency) twice, port 1's sweep then port 2's.
+        passes = [(frequency, power, part) for frequency, power in zip(*fmr_power_passes(powers, frequencies)) for part in port_passes]
+        self.stfmr_fmr_frequencies, self.stfmr_fmr_powers, self.stfmr_fmr_pass_selected = [item[0] for item in passes], [item[1] for item in passes], [item[2] for item in passes]
         self.stfmr_fmr_currents = [start_a, end_a]
         self.stfmr_fmr_voltage_limit_v = limit
         self.stfmr_fmr_settle_s = self.stfmr_fmr_acquire_s = 0.0
@@ -2098,12 +2118,15 @@ class CombinedControlApp:
             return
         frequency_hz = self.stfmr_fmr_frequencies[self.stfmr_fmr_frequency_index]
         self.stfmr_fmr_power_dbm = self._stfmr_fmr_pass_power()   # every reading of the last sweep is saved by now (_stfmr_fmr_continuous_done)
+        parts = self.__dict__.get("stfmr_fmr_pass_selected") or ()
+        selected = parts[self.stfmr_fmr_frequency_index] if len(parts) == len(self.stfmr_fmr_frequencies) else self.stfmr_fmr_selected
+        self.stfmr_fmr_continuous["s_parameters"] = selected
         self.stfmr_fmr_status_var.set(f"{frequency_hz / 1e9:g} GHz: configuring the PNA")
         backward = bool(self.stfmr_fmr_frequency_index % 2)   # every second sweep runs back from Stop A to Start A
         self.stfmr_fmr_continuous["to_a"] = self.stfmr_fmr_currents[0 if backward else -1]
         self._stfmr_fmr_continuous_timer()
         try:
-            future = self.stfmr_executor.submit(self._stfmr_fmr_continuous_job, frequency_hz, backward)
+            future = self.stfmr_executor.submit(self._stfmr_fmr_continuous_job, frequency_hz, backward, selected)
         except BaseException as error:
             self._stfmr_fmr_continuous_timer(cancel=True)
             self._finish_stfmr_fmr_scan(error=error)
@@ -2111,9 +2134,9 @@ class CombinedControlApp:
         self.stfmr_fmr_future = future
         future.add_done_callback(lambda _future: self.post_ui(lambda: self._stfmr_fmr_continuous_done(future, frequency_hz)))
 
-    def _stfmr_fmr_continuous_job(self, frequency_hz: float, backward: bool = False) -> dict[str, object]:
+    def _stfmr_fmr_continuous_job(self, frequency_hz: float, backward: bool = False, selected=None) -> dict[str, object]:
         state, stop_event, controllers = self.stfmr_fmr_continuous, self.stfmr_fmr_stop_event, self.stfmr_controllers
-        vna, gauss, selected = controllers["vna"], controllers["gauss"], self.stfmr_fmr_selected
+        vna, gauss, selected = controllers["vna"], controllers["gauss"], selected or self.stfmr_fmr_selected   # "Port 1+2": this sweep's port alone
         start_a, end_a = reversed(self.stfmr_fmr_currents) if backward else self.stfmr_fmr_currents   # every second sweep runs back
         label, name = f"{frequency_hz / 1e9:g} GHz", self.stfmr_scan_supply_label
 
@@ -2282,7 +2305,7 @@ class CombinedControlApp:
             self.stfmr_fmr_actual_power_by_port = dict(result["powers"])
             self._stfmr_fmr_scan_log(
                 "fmr", "sweep_saved", frequency_hz=frequency_hz, power_dbm=self.stfmr_fmr_power_dbm, frequency_index=self.stfmr_fmr_frequency_index + 1,
-                current_to_a=state.get("to_a", self.stfmr_fmr_currents[-1]),
+                current_to_a=state.get("to_a", self.stfmr_fmr_currents[-1]), s_parameters=list(state.get("s_parameters") or self.stfmr_fmr_selected),
                 points_saved=len(self.stfmr_fmr_rows), pna=result["pna"], ramp=result["ramp"],
                 actual_power_dbm={str(port): actual for port, actual in self.stfmr_fmr_actual_power_by_port.items()})
             self._show_stfmr_lakeshore_state()

@@ -218,6 +218,7 @@ class SweepTests(ContinuousSweep):
         self.assertEqual((settings["scan"], settings["sweep"], settings["sweep_rate_a_s"], settings["travel_rate_a_s"],
                           settings["current_start_a"], settings["current_stop_a"]),
                          ("field sweep", "continuous", 0.2, 5.0, -0.5, 0.5))
+        self.assertEqual(settings["sweep_s_parameters"], [["S21"]], "one sweep a frequency unless the Output port is Port 1+2")
         self.assertEqual(events[2]["pna"], {"if_bandwidth_hz": 1000.0, "sweep_time_s": 0.002, "cal_set": ""})  # cal_set: the PNA cal tab (2026-12-11)
         self.assertEqual((events[2]["frequency_hz"], events[3]["frequency_hz"]), (5e9, 6e9))
         self.assertEqual(events[3]["points_saved"], len(rows))

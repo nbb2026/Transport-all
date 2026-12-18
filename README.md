@@ -128,6 +128,12 @@ on the STFMR page.
   settings as `pna_if_bandwidth_hz`. It opens with 100; empty = the PNA keeps its own and is sent nothing. A set
   calibrated at another IF bandwidth still switches on; if setting the bandwidth switches correction off the scan
   stops and says so. Not tried on the PNA when written.
+- Output port **Port 1+2** (user, 2026-12-18: "add a Port1+2 mode which first use port 1 to output to get data and
+  then port 2."): ticks all four. The continuous scan then sweeps each frequency twice, first with port 1 driving
+  (S11, S21 measured, the other two columns empty in those rows), then with port 2 (S22, S12); with the alternating
+  direction port 1's sweeps all run Start A to Stop A and port 2's all back. Plots: S21 and S12 left, S11 and S22
+  right. Log: `sweep_s_parameters` in the settings, `s_parameters` in each `sweep_saved`. The stepped scan and the FMR
+  frequency scan measure the four at each point (the PNA drives port 1, then port 2), as four ticks always did.
 - The pages open on Output port "Port 1", S11 and S21 ticked (user, 2026-12-18, after the PNA cal results showed the
   S12 path much weaker in raw signal than S21; 2026-12-10 night it was "default use port 2", earlier that day all
   four, "default click them all").

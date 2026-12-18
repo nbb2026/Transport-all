@@ -13120,7 +13120,7 @@ class CombinedControlApp:
         ttk.Label(box, wraplength=self._ui_px(900, 620), justify="left", text=(
             "Plug the ECal module's USB cable into the PNA and put its ports A and B on the ends of the port 1 and port 2 "
             "cables (either way round: the PNA finds which). Each frequency is calibrated in CW with one point at this power "
-            "and the PNA's present IF bandwidth, and saved on the PNA as TFMR_<kHz>kHz. The FMR and FMR frequency scans then "
+            "and the PNA's present IF bandwidth, and saved on the PNA as TFMR_<f>GHz (TFMR_5GHz). The FMR and FMR frequency scans then "
             "switch on the calibration of each frequency they measure; a frequency with none is measured uncorrected. "
             "No amplifier between the PNA and the ECal: it takes +10 dBm at most.")
         ).grid(row=3, column=0, sticky="w", pady=(pad, 0))
@@ -13232,7 +13232,7 @@ class CombinedControlApp:
                     reply = vna._query("CSET:CAT?")
                 names = sorted((name.strip().strip('"') for name in reply.split(",") if name.strip().strip('"').upper().startswith(FMR_CAL_SET_PREFIX)),
                                key=fmr_cal_set_khz)
-                text = f"saved on the PNA: {', '.join(f'{fmr_cal_set_khz(name) / 1e6:g} GHz' for name in names) if names else 'none'}"
+                text = f"saved on the PNA: {', '.join(fmr_cal_set_listed(name) for name in names) if names else 'none'}"
             except BaseException as error:
                 text = f"the PNA did not list its cal sets: {error}"
             self.post_ui(lambda: (self._fmr_cal_say(text), self.fmr_cal_list_button.configure(state="disabled" if self.fmr_cal_running else "normal")))
@@ -15174,11 +15174,17 @@ FMR_ECAL_UNGUIDED_COMMANDS = ("CALC1:PAR:SEL '{measurement}'", "SENS1:CORR:COLL:
 FMR_CAL_BACKUP_PREFIX = "FMRbackup_ch1_"   # not CH1_CALREG…: the PNA keeps names that start so for itself (+214, bench 2026-12-11)
 FMR_ECAL_MAX_POWER_DBM = 10.0         # the N4694A's label: +10 dBm max (the program's PNA limit, 0 dBm, is lower)
 def fmr_cal_set_name(frequency_hz) -> str:
-    """The cal set of one CW frequency: TFMR_<kHz>kHz (3 GHz: TFMR_3000000kHz)."""
-    return f"{FMR_CAL_SET_PREFIX}{int(round(float(frequency_hz) / 1e3))}kHz"
+    """The cal set of one CW frequency, in the largest unit that leaves a whole number: TFMR_5GHz, TFMR_2500MHz, TFMR_2500001kHz
+    (user, 2026-12-18: "TFMR_5000000kHz is too long. change it to TFMR_5GHz pls."; no decimal point in a name: not tried on the PNA)."""
+    khz = int(round(float(frequency_hz) / 1e3))
+    return f"{FMR_CAL_SET_PREFIX}{khz // 1000000}GHz" if khz % 1000000 == 0 else f"{FMR_CAL_SET_PREFIX}{khz // 1000}MHz" if khz % 1000 == 0 else f"{FMR_CAL_SET_PREFIX}{khz}kHz"
 def fmr_cal_set_khz(name) -> int:
-    digits = re.sub(r"\D", "", str(name))
-    return int(digits) if digits else 0
+    found = re.fullmatch(rf"{FMR_CAL_SET_PREFIX}(\d+)(GHz|MHz|kHz)", str(name).strip(), re.IGNORECASE)
+    return int(found.group(1)) * {"ghz": 1000000, "mhz": 1000, "khz": 1}[found.group(2).lower()] if found else 0
+def fmr_cal_set_listed(name) -> str:
+    """One set in "List saved": a set under a name the scans no longer look for (TFMR_5000000kHz, before 2026-12-18) says so."""
+    khz = fmr_cal_set_khz(name)
+    return f"{khz / 1e6:g} GHz" if khz and fmr_cal_set_name(khz * 1e3).upper() == str(name).strip().upper() else f"{name} (old name, not used by the scans: calibrate this frequency again)"
 def fmr_pna_flag(reply) -> bool:
     text = str(reply).strip().strip('"').upper()
     if text in {"1", "+1", "ON"}:

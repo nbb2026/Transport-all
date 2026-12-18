@@ -72,10 +72,13 @@ def controller(**options):
 
 class Names(unittest.TestCase):
     def test_one_cal_set_a_frequency_named_in_khz(self):
-        self.assertEqual(app.fmr_cal_set_name(3e9), "TFMR_3000000kHz")
-        self.assertEqual(app.fmr_cal_set_name(3.25e9), "TFMR_3250000kHz")
-        self.assertEqual(app.fmr_cal_set_name(2999999999.9999), "TFMR_3000000kHz", "float dust does not make another name")
-        self.assertEqual(app.fmr_cal_set_khz("TFMR_3250000kHz"), 3250000)
+        self.assertEqual(app.fmr_cal_set_name(3e9), "TFMR_3GHz")   # user, 2026-12-18: "TFMR_5GHz is too long. change it to TFMR_5GHz pls."
+        self.assertEqual(app.fmr_cal_set_name(3.25e9), "TFMR_3250MHz")
+        self.assertEqual(app.fmr_cal_set_name(3.2505e9), "TFMR_3250500kHz")
+        self.assertEqual(app.fmr_cal_set_name(2999999999.9999), "TFMR_3GHz", "float dust does not make another name")
+        self.assertEqual([app.fmr_cal_set_khz(name) for name in ("TFMR_3GHz", "TFMR_3250MHz", "TFMR_3250500kHz", "TFMR_3000" + "000kHz", "TFMR_x")], [3000000, 3250000, 3250500, 3000000, 0])
+        self.assertEqual(app.fmr_cal_set_listed("TFMR_12GHz"), "12 GHz")
+        self.assertIn("old name", app.fmr_cal_set_listed("TFMR_5000" + "000kHz"))
 
     def test_flags(self):
         for reply, value in (("1", True), ("+1", True), ("ON", True), ('"0"', False), ("+0", False), ("OFF", False)):
@@ -86,10 +89,10 @@ class Names(unittest.TestCase):
 
 class SwitchedOnInTheScans(unittest.TestCase):
     def test_the_frequencys_cal_set_is_switched_on_and_checked(self):
-        pna, fake, lines = controller(sets={"TFMR_3000000kHz"})
-        self.assertEqual(app.fmr_apply_cal_set(pna, 3e9), "TFMR_3000000kHz")
-        self.assertEqual(fake.commands, ['CSET:EXIS? "TFMR_3000000kHz"', 'SENS1:CORR:CSET:ACT "TFMR_3000000kHz",0', "SYST:ERR?", "SENS1:CORR:STAT?", "SENS1:FREQ:CW?"])
-        self.assertEqual(lines, ["PNA: calibration TFMR_3000000kHz on for 3 GHz"])
+        pna, fake, lines = controller(sets={"TFMR_3GHz"})
+        self.assertEqual(app.fmr_apply_cal_set(pna, 3e9), "TFMR_3GHz")
+        self.assertEqual(fake.commands, ['CSET:EXIS? "TFMR_3GHz"', 'SENS1:CORR:CSET:ACT "TFMR_3GHz",0', "SYST:ERR?", "SENS1:CORR:STAT?", "SENS1:FREQ:CW?"])
+        self.assertEqual(lines, ["PNA: calibration TFMR_3GHz on for 3 GHz"])
         app.fmr_apply_cal_set(pna, 3e9)
         self.assertEqual(len(lines), 1, "said once while it stays the same")
 
@@ -97,7 +100,7 @@ class SwitchedOnInTheScans(unittest.TestCase):
         pna, fake, lines = controller(active="MyOwnCal")
         fake.correction = True
         self.assertEqual(app.fmr_apply_cal_set(pna, 4e9), "")
-        self.assertEqual(fake.commands, ['CSET:EXIS? "TFMR_4000000kHz"', "SENS1:CORR:CSET:ACT? NAME", "SENS1:CORR:STAT?"])
+        self.assertEqual(fake.commands, ['CSET:EXIS? "TFMR_4GHz"', "SENS1:CORR:CSET:ACT? NAME", "SENS1:CORR:STAT?"])
         self.assertTrue(fake.correction, "a calibration the user made by hand is not touched")
         self.assertEqual(lines, ["PNA: no TFMR_ calibration for 4 GHz: the PNA's own correction MyOwnCal stays on"], "not called uncorrected (review)")
         self.assertEqual(pna.cal_set, "none (MyOwnCal on)", "what the scan's log gets")
@@ -105,38 +108,38 @@ class SwitchedOnInTheScans(unittest.TestCase):
         self.assertEqual(len(lines), 1)
 
     def test_another_frequencys_cal_set_is_switched_off(self):
-        pna, fake, lines = controller(sets={"TFMR_3000000kHz"})
+        pna, fake, lines = controller(sets={"TFMR_3GHz"})
         app.fmr_apply_cal_set(pna, 3e9)
         fake.commands.clear()
         self.assertEqual(app.fmr_apply_cal_set(pna, 4e9), "")
-        self.assertEqual(fake.commands, ['CSET:EXIS? "TFMR_4000000kHz"', "SENS1:CORR:CSET:ACT? NAME", "SENS1:CORR:STAT?", "SENS1:CORR:STAT OFF"])
+        self.assertEqual(fake.commands, ['CSET:EXIS? "TFMR_4GHz"', "SENS1:CORR:CSET:ACT? NAME", "SENS1:CORR:STAT?", "SENS1:CORR:STAT OFF"])
         self.assertFalse(fake.correction)
         self.assertEqual(lines[-1], "PNA: no TFMR_ calibration for 4 GHz: measured uncorrected")
 
     def test_a_cal_set_that_will_not_switch_on_stops_the_scan_and_says_what_was_tried(self):
-        pna, fake, _ = controller(sets={"TFMR_3000000kHz"}, errors=['-221,"Settings conflict"'], on_at="never")
+        pna, fake, _ = controller(sets={"TFMR_3GHz"}, errors=['-221,"Settings conflict"'], on_at="never")
         pna.measurements = {"S12": "TRANSPORT_FMR_S12", "S22": "TRANSPORT_FMR_S22"}
-        with self.assertRaisesRegex(RuntimeError, "TFMR_3000000kHz for 3 GHz could not be switched on .chosen: -221.*correction off for S12, S22 . "
+        with self.assertRaisesRegex(RuntimeError, "TFMR_3GHz for 3 GHz could not be switched on .chosen: -221.*correction off for S12, S22 . "
                                     "correction switched on: no error, correction off for S12, S22 . chosen with its stimulus: .*PNA cal tab"):
             app.fmr_apply_cal_set(pna, 3e9, -5.0, (2,))
 
     def test_chosen_but_correction_off_is_switched_on_for_each_measurement(self):
-        """Bench, 2026-12-11: at the scan's second frequency "TFMR_4000000kHz for 4 GHz could not be switched on", with no PNA error."""
-        pna, fake, lines = controller(sets={"TFMR_4000000kHz"}, on_at="switched", cw_hz=4e9)
+        """Bench, 2026-12-11: at the scan's second frequency "TFMR_4GHz for 4 GHz could not be switched on", with no PNA error."""
+        pna, fake, lines = controller(sets={"TFMR_4GHz"}, on_at="switched", cw_hz=4e9)
         pna.measurements = {"S12": "TRANSPORT_FMR_S12", "S22": "TRANSPORT_FMR_S22"}
-        self.assertEqual(app.fmr_apply_cal_set(pna, 4e9, -5.0, (2,)), "TFMR_4000000kHz")
+        self.assertEqual(app.fmr_apply_cal_set(pna, 4e9, -5.0, (2,)), "TFMR_4GHz")
         self.assertEqual(fake.commands[1:], [
-            'SENS1:CORR:CSET:ACT "TFMR_4000000kHz",0', "SYST:ERR?", "CALC1:PAR:SEL 'TRANSPORT_FMR_S12'", "SENS1:CORR:STAT?", "CALC1:PAR:SEL 'TRANSPORT_FMR_S22'", "SENS1:CORR:STAT?",
+            'SENS1:CORR:CSET:ACT "TFMR_4GHz",0', "SYST:ERR?", "CALC1:PAR:SEL 'TRANSPORT_FMR_S12'", "SENS1:CORR:STAT?", "CALC1:PAR:SEL 'TRANSPORT_FMR_S22'", "SENS1:CORR:STAT?",
             "CALC1:PAR:SEL 'TRANSPORT_FMR_S12'", "SENS1:CORR:STAT ON", "CALC1:PAR:SEL 'TRANSPORT_FMR_S22'", "SENS1:CORR:STAT ON", "SYST:ERR?",
             "CALC1:PAR:SEL 'TRANSPORT_FMR_S12'", "SENS1:CORR:STAT?", "CALC1:PAR:SEL 'TRANSPORT_FMR_S22'", "SENS1:CORR:STAT?", "SENS1:FREQ:CW?"])
         self.assertIn("correction switched on: no error, correction on", lines[0])
 
     def test_last_the_set_is_chosen_with_its_own_stimulus_and_the_power_sent_again(self):
-        pna, fake, lines = controller(sets={"TFMR_4000000kHz"}, on_at="stimulus", cw_hz=4e9)
-        self.assertEqual(app.fmr_apply_cal_set(pna, 4e9, -7.0, (2,)), "TFMR_4000000kHz")
-        at = fake.commands.index('SENS1:CORR:CSET:ACT "TFMR_4000000kHz",1')
+        pna, fake, lines = controller(sets={"TFMR_4GHz"}, on_at="stimulus", cw_hz=4e9)
+        self.assertEqual(app.fmr_apply_cal_set(pna, 4e9, -7.0, (2,)), "TFMR_4GHz")
+        at = fake.commands.index('SENS1:CORR:CSET:ACT "TFMR_4GHz",1')
         self.assertEqual(fake.commands[at + 1:at + 3], ["SOUR1:POW2 -7", "SENS1:CORR:STAT ON"])
-        pna, fake, lines = controller(sets={"TFMR_4000000kHz"}, on_at="stimulus", cw_hz=5e9)
+        pna, fake, lines = controller(sets={"TFMR_4GHz"}, on_at="stimulus", cw_hz=5e9)
         with self.assertRaisesRegex(RuntimeError, "moved the PNA to 5 GHz, not 4 GHz"):
             app.fmr_apply_cal_set(pna, 4e9, -7.0, (2,))
 
@@ -147,8 +150,8 @@ class SwitchedOnInTheScans(unittest.TestCase):
         fake.commands.clear()
         self.assertEqual(app.fmr_apply_cal_set(pna, 4e9), "")
         self.assertEqual(fake.commands, [])
-        pna.instrument = Instrument(sets={"TFMR_4000000kHz"}, cw_hz=4e9)   # connected again (review: the mark must not outlive the connection)
-        self.assertEqual(app.fmr_apply_cal_set(pna, 4e9), "TFMR_4000000kHz")
+        pna.instrument = Instrument(sets={"TFMR_4GHz"}, cw_hz=4e9)   # connected again (review: the mark must not outlive the connection)
+        self.assertEqual(app.fmr_apply_cal_set(pna, 4e9), "TFMR_4GHz")
 
     def test_it_is_done_in_the_cw_set_up_before_the_rf_goes_on(self):
         source = inspect.getsource(app.STFMRPNAFMRController.configure_cw)
@@ -164,12 +167,12 @@ class TheEcal(unittest.TestCase):
 
     def test_cw_on_both_ports_then_one_ecal_then_saved_under_the_frequency(self):
         pna, fake, name = self.run_one()
-        self.assertEqual(name, "TFMR_3000000kHz")
+        self.assertEqual(name, "TFMR_3GHz")
         self.assertEqual(fake.commands, [
-            'CSET:DEL "TFMR_3000000kHz"', ("configure_cw", 3e9, app.STFMR_S_PARAMETERS, -5.0),
+            'CSET:DEL "TFMR_3GHz"', ("configure_cw", 3e9, app.STFMR_S_PARAMETERS, -5.0),
             "SENS1:CORR:COLL:GUID:ECAL:ACQ SOLT,1,2", "*OPC?", "SYST:ERR?", "SENS1:CORR:CSET:ACT? NAME",
-            'CSET:DEL "TFMR_3000000kHz"', 'CSET:COPY "CH1_CALREG","TFMR_3000000kHz"', 'SENS1:CORR:CSET:ACT "TFMR_3000000kHz",0',
-            "SYST:ERR?", 'CSET:EXIS? "TFMR_3000000kHz"', "SENS1:CORR:STAT?"])
+            'CSET:DEL "TFMR_3GHz"', 'CSET:COPY "CH1_CALREG","TFMR_3GHz"', 'SENS1:CORR:CSET:ACT "TFMR_3GHz",0',
+            "SYST:ERR?", 'CSET:EXIS? "TFMR_3GHz"', "SENS1:CORR:STAT?"])
         self.assertEqual(fake.timeout, 20000, "the long time-out is for the ECal only")
         self.assertEqual(pna.cal_set, name)
 
@@ -178,7 +181,7 @@ class TheEcal(unittest.TestCase):
         pna, fake, lines = controller(errors=['-113,"Undefined header;SENS1:CORR:COLL:GUID:ECAL:<Err>ACQ SOLT,1,2"'])
         pna.configure_cw = lambda *args: None
         pna.measurements = {"S21": "TRANSPORT_FMR_S21"}
-        self.assertEqual(app.fmr_ecal_one_frequency(pna, 3e9, -5.0), "TFMR_3000000kHz")
+        self.assertEqual(app.fmr_ecal_one_frequency(pna, 3e9, -5.0), "TFMR_3GHz")
         start = fake.commands.index("SENS1:CORR:COLL:GUID:ECAL:ACQ SOLT,1,2")
         self.assertEqual(fake.commands[start:start + 10], [
             "SENS1:CORR:COLL:GUID:ECAL:ACQ SOLT,1,2", "*OPC?", "SYST:ERR?", "SYST:ERR?",
@@ -192,7 +195,7 @@ class TheEcal(unittest.TestCase):
 
     def test_an_old_set_is_deleted_before_the_cw_set_up(self):
         """Review, 2026-12-11: an old set that will not switch on must not block its own recalibration."""
-        pna, fake, _ = controller(sets={"TFMR_3000000kHz"})
+        pna, fake, _ = controller(sets={"TFMR_3GHz"})
         seen = []
         pna.configure_cw = lambda *args: seen.append(set(fake.sets))
         app.fmr_ecal_one_frequency(pna, 3e9, -5.0)

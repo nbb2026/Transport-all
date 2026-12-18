@@ -322,6 +322,22 @@ class TheCheck(unittest.TestCase):
         self.assertTrue(line.endswith("RefT(1,1) 0.00   LoadM(2,1) -3.10 !   TransT(2,1) -6.02 (-6.02) !"), line)
         self.assertEqual(app.fmr_cal_check_before("/no/such/file.csv"), {})
 
+    def test_a_calibration_run_asks_the_folder_first_and_saves_its_results_at_the_end(self):
+        """User, 2026-12-18: "when I click calibrate button, first to choose file folder, then auto save the result after finishing the calibration."."""
+        start = inspect.getsource(app.CombinedControlApp._fmr_cal_start)
+        self.assertLess(start.index("self._fmr_cal_inputs()"), start.index("self._fmr_cal_ask_folder("))
+        self.assertLess(start.index("self._fmr_cal_ask_folder("), start.index("messagebox.askyesno("))
+        self.assertIn("folder / FMR_CAL_CHECK_FILE), name=", start)
+        job = inspect.getsource(app.CombinedControlApp._fmr_cal_job)
+        self.assertLess(job.index("vna.rf_off_read_back()"), job.index("fmr_cal_results_saved(vna, names, results_path"), "read back with RF off")
+        pna, fake, _ = self.read()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / app.FMR_CAL_CHECK_FILE
+            lines = app.fmr_cal_results_saved(pna, ["TFMR_3GHz"], path, "2026-12-18 19:00:00")
+            self.assertEqual(len(path.read_text(encoding="utf-8").splitlines()), 1 + len(self.TERMS))
+            self.assertEqual((len(lines), lines[0][:12], lines[1]), (2, "3 GHz (dB): ", f"results of 1 calibrations added to {path}"))
+            self.assertEqual(app.fmr_cal_results_saved(pna, [], path, "x"), [])
+
     def test_the_button_does_not_run_on_the_tk_thread_and_holds_the_tab(self):
         source = inspect.getsource(app.CombinedControlApp._fmr_cal_check)
         self.assertIn("threading.Thread(target=job", source)
@@ -331,8 +347,9 @@ class TheCheck(unittest.TestCase):
         self.assertIn("stale = vna._read_errors()", source, "an old error on the PNA is not the check's (review)")
         self.assertIn('self.fmr_cal_stop_button.configure(state="normal")', source, "Stop works during a check (review)")
         self.assertEqual(app.fmr_cal_check_path().name, "PNA_cal_check.csv")
-        self.assertLess(source.index("filedialog.askdirectory("), source.index("self.fmr_cal_running = True"), "the folder is asked first (user, 2026-12-18); no folder, no check")
-        self.assertIn("path, checked_at = Path(folder) / FMR_CAL_CHECK_FILE", source)
+        self.assertLess(source.index("self._fmr_cal_ask_folder("), source.index("self.fmr_cal_running = True"), "the folder is asked first (user, 2026-12-18); no folder, no check")
+        self.assertIn("path, checked_at = folder / FMR_CAL_CHECK_FILE", source)
+        self.assertIn("filedialog.askdirectory(", inspect.getsource(app.CombinedControlApp._fmr_cal_ask_folder))
 
 
 class TheTab(unittest.TestCase):

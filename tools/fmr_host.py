@@ -1146,6 +1146,19 @@ def fmr_cal_check_save(path, checked_at, sets) -> None:
                 writer.writerow((checked_at, name, f"{fmr_cal_set_khz(name) / 1e6:.10g}", term, repr(value.real), repr(value.imag), f"{fmr_cal_term_db(value):.4f}"))
 
 
+def fmr_cal_results_saved(vna, names, path, checked_at) -> list:
+    """After a calibration run: the error terms of the sets it saved, read back and appended to the file; the box's lines."""
+    before, sets, lines = fmr_cal_check_before(path), [], []
+    for name in names:
+        terms = fmr_read_cal_terms(vna, name)
+        sets.append((name, terms))
+        lines.append(fmr_cal_check_line(name, terms, before))
+    if sets:
+        fmr_cal_check_save(path, checked_at, sets)
+        lines.append(f"results of {len(sets)} calibrations added to {path}")
+    return lines
+
+
 def fmr_ecal_one_frequency(vna, frequency_hz, power_dbm) -> str:
     """One 2-port ECal (SOLT, ports 1 and 2) at a CW frequency, saved as its TFMR_ cal set and left on; RF stays on."""
     name, label = fmr_cal_set_name(frequency_hz), f"{float(frequency_hz) / 1e9:g} GHz"
@@ -1330,7 +1343,7 @@ class CombinedControlApp:
             "switch on the calibration of each frequency they measure; a frequency with none is measured uncorrected. "
             "No amplifier between the PNA and the ECal: it takes +10 dBm at most. Check reads the error terms of the saved "
             "calibrations (dB; in brackets the change from the calibration before; ! = look at the cables and connectors) "
-            f"and adds them to {FMR_CAL_CHECK_FILE} in the folder you choose (the change is from that file: keep to one folder).")
+            f"and adds them to {FMR_CAL_CHECK_FILE} in the folder you choose (the change is from that file: keep to one folder). Calibrate asks for the folder first and adds its results there at the end.")
         ).grid(row=3, column=0, sticky="w", pady=(pad, 0))
         results = ttk.LabelFrame(tab, text="Calibrations", padding=pad)
         results.grid(row=1, column=0, sticky="nsew", padx=pad, pady=pad)
@@ -1378,10 +1391,16 @@ class CombinedControlApp:
         except (RuntimeError, ValueError) as error:
             messagebox.showerror(FMR_CAL_TAB_TEXT, str(error), parent=self.root)
             return
+        # User, 2026-12-18: "when I click calibrate button, first to choose file folder, then auto save the result after finishing
+        # the calibration."  No folder, no calibration; the results are the error terms Check reads, of this run's sets.
+        folder = self._fmr_cal_ask_folder("calibration results'")
+        if folder is None:
+            return
         if not messagebox.askyesno(FMR_CAL_TAB_TEXT, f"Calibrate ports 1 and 2 at {len(frequencies)} frequencies, {frequencies[0] / 1e9:g} to "
                                    f"{frequencies[-1] / 1e9:g} GHz, at {power:g} dBm?\n\nThe ECal module must be on the two cables now; the PNA "
                                    "RF is on during the calibration and off at the end. Calibrations of the same frequencies saved before are replaced; "
-                                   f"channel 1's calibration register is overwritten (it is first copied to {FMR_CAL_BACKUP_PREFIX}<date>_<time>).",
+                                   f"channel 1's calibration register is overwritten (it is first copied to {FMR_CAL_BACKUP_PREFIX}<date>_<time>).\n\n"
+                                   f"At the end the results (error terms) are added to {folder / FMR_CAL_CHECK_FILE}.",
                                    parent=self.root):
             return
         self.fmr_cal_running = True
@@ -1392,14 +1411,14 @@ class CombinedControlApp:
         self.fmr_cal_stop_button.configure(state="normal")
         self.fmr_cal_progress.configure(maximum=len(frequencies), value=0)
         self._fmr_cal_say(f"start: {len(frequencies)} frequencies, {frequencies[0] / 1e9:g} to {frequencies[-1] / 1e9:g} GHz, {power:g} dBm")
-        threading.Thread(target=self._fmr_cal_job, args=(vna, list(frequencies), power), name="fmr-pna-cal", daemon=True).start()
+        threading.Thread(target=self._fmr_cal_job, args=(vna, list(frequencies), power, folder / FMR_CAL_CHECK_FILE), name="fmr-pna-cal", daemon=True).start()
 
     def _fmr_cal_stop(self) -> None:
         self.fmr_cal_stop_event.set()
         self.fmr_cal_status_var.set("Stopping after this frequency")
 
-    def _fmr_cal_job(self, vna, frequencies, power) -> None:
-        done, error = [], None
+    def _fmr_cal_job(self, vna, frequencies, power, results_path=None) -> None:
+        done, names, error = [], [], None
         try:
             backup = fmr_backup_cal_register(vna)
             if backup:
@@ -1413,6 +1432,7 @@ class CombinedControlApp:
                 self.post_ui(lambda f=frequency, i=index: self.fmr_cal_status_var.set(f"{f / 1e9:g} GHz: ECal running ({i + 1} of {len(frequencies)})"))
                 name = fmr_ecal_one_frequency(vna, frequency, power)
                 done.append(frequency)
+                names.append(name)
                 self.post_ui(lambda f=frequency, n=name, k=len(done): (self._fmr_cal_say(f"{f / 1e9:g} GHz calibrated, saved as {n}"), self.fmr_cal_progress.configure(value=k)))
         except BaseException as caught:
             error = caught
@@ -1421,6 +1441,12 @@ class CombinedControlApp:
                 vna.rf_off_read_back()
             except BaseException as caught:
                 error = error or caught
+            if results_path is not None and names:   # with RF off; a failure here is said in the box and is not the calibration's
+                try:
+                    lines = fmr_cal_results_saved(vna, names, results_path, time.strftime("%Y-%m-%d %H:%M:%S"))
+                except BaseException as caught:
+                    lines = [f"the results were not saved: {caught}"]
+                self.post_ui(lambda: [self._fmr_cal_say(line) for line in lines])
             self.post_ui(lambda: self._fmr_cal_done(len(done), len(frequencies), error))
 
     def _fmr_cal_done(self, count: int, total: int, error) -> None:
@@ -1460,6 +1486,15 @@ class CombinedControlApp:
             self.post_ui(lambda: (self._fmr_cal_say(text), self.fmr_cal_list_button.configure(state="disabled" if self.fmr_cal_running else "normal")))
         threading.Thread(target=job, name="fmr-pna-cal-list", daemon=True).start()
 
+    def _fmr_cal_ask_folder(self, whose: str):
+        state = self.__dict__
+        first = state.get("fmr_cal_check_directory") or state.get("stfmr_fmr_save_directory") or (fmr_cal_check_path().parent if fmr_cal_check_path().parent.is_dir() else None)
+        folder = filedialog.askdirectory(parent=self.root, title=f"Select the folder for the {whose} file ({FMR_CAL_CHECK_FILE})", **({"initialdir": str(first)} if first else {}))
+        if not folder:
+            return None
+        self.fmr_cal_check_directory = Path(folder)
+        return self.fmr_cal_check_directory
+
     def _fmr_cal_check(self) -> None:
         """Check: the error terms of every saved TFMR_ set read from the PNA, shown in dB and appended to the CSV on the PC.  The
         tab counts as calibrating meanwhile (no scan, no calibration, no PNA disconnect: they would wait on the PNA's lock)."""
@@ -1471,17 +1506,14 @@ class CombinedControlApp:
             return
         # The folder is asked at each press (user, 2026-12-18, with the first check's line on screen: "when click check, choose the
         # file folder to save pls."); it opens on the last one chosen, else the FMR scans' folder, else Documents/Transport_FMR.
-        state = self.__dict__
-        first = state.get("fmr_cal_check_directory") or state.get("stfmr_fmr_save_directory") or (fmr_cal_check_path().parent if fmr_cal_check_path().parent.is_dir() else None)
-        folder = filedialog.askdirectory(parent=self.root, title=f"Select the folder for the check's file ({FMR_CAL_CHECK_FILE})", **({"initialdir": str(first)} if first else {}))
-        if not folder:
+        folder = self._fmr_cal_ask_folder("check's")
+        if folder is None:
             return
-        self.fmr_cal_check_directory = Path(folder)
         self.fmr_cal_running = True
         for button in (self.fmr_cal_button, self.fmr_cal_list_button, self.fmr_cal_check_button):
             button.configure(state="disabled")
         self.fmr_cal_stop_button.configure(state="normal")
-        path, checked_at = Path(folder) / FMR_CAL_CHECK_FILE, time.strftime("%Y-%m-%d %H:%M:%S")
+        path, checked_at = folder / FMR_CAL_CHECK_FILE, time.strftime("%Y-%m-%d %H:%M:%S")
 
         def job():
             lines, sets = [], []

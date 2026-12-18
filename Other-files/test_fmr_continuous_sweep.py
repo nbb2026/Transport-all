@@ -615,7 +615,7 @@ class PlotTests(unittest.TestCase):
 
     def test_one_point_for_each_field_step_at_the_mean_of_its_readings(self):
         """User, 2026-12-18: "yes, fixed field step, default 1 G"."""
-        self.assertEqual(app.FMR_PLOT_DEFAULT_BIN_G, 1.0)
+        self.assertEqual(app.FMR_PLOT_DEFAULT_BIN_G, 2.0, 'user, 2026-12-18: "plot bin default 2G pls" (1 G at first)')
         made = inspect.getsource(app.CombinedControlApp).replace("'", '"')
         self.assertIn('self.stfmr_fmr_bin_var = tk.StringVar(value=f"{FMR_PLOT_DEFAULT_BIN_G:g}")', made)
         self.assertIn('ttk.Label(scan_controls, text="Plot bin G (0 = every reading):").grid(row=1, column=7', made)

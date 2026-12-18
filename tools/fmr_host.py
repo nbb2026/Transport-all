@@ -644,7 +644,7 @@ STFMR_FMR_CONTINUOUS_DRAIN_BUDGET_S = 0.1   # ... and for how long at most, so t
 STFMR_FMR_CONTINUOUS_JOIN_S = 30.0          # waited for the reading thread after a ramp (the PNA's time-out is 20 s)
 STFMR_LOCKIN_CONTINUOUS_MAX_POINTS = 100_000   # the STFMR page's sweep keeps the stepped scan's limit
 STFMR_FMR_CONTINUOUS_MAX_POINTS = 300_000   # 100 000 (the stepped scan's limit) until the 0.05 A/s default: 2-12 GHz over ±20 A counts 220 000
-FMR_PLOT_DEFAULT_BIN_G = 1.0                # the plot's field step of a continuous sweep (user, 2026-12-18)
+FMR_PLOT_DEFAULT_BIN_G = 2.0                # the plot's field step of a continuous sweep (user, 2026-12-18: "plot bin default 2G pls"; 1 G at first)
 STFMR_FMR_PLOT_MARKER_POINTS = 300          # a continuous sweep's series longer than this is drawn as its points alone
 # ---- The FMR page's power sweep ----
 # User, 2026-12-10: "add P start end step in FMR module like STFMR pls".  The scan box's one "PNA power dBm" is three

@@ -229,7 +229,7 @@ what the lab's LabVIEW FMR program does, read from an NI I/O Trace of it:
   rows every 0.3 s, for 0.1 s at most each time, so Stop is answered on a slow
   disk too. The plot draws a continuous sweep of more than 300 points as small
   markers joined by a thin line (user: "Use markers connected by lines for
-  real-time plotting."), one for each field step of the **Plot bin G** box (starts at 1 G,
+  real-time plotting."), one for each field step of the **Plot bin G** box (starts at 2 G,
   counted from 0 G; 0 = every reading its own point): the mean field and mean
   dB of the readings in the step, for the plot only, the CSV keeps every
   reading (user, 2026-12-18: "can you use point to show it?", "each field use

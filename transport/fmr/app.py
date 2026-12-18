@@ -15102,7 +15102,7 @@ def main() -> None:
         app.safe_close_hardware()
         app.executor.shutdown(wait=False, cancel_futures=True)
 STFMR_LOCKIN_CONTINUOUS_MAX_POINTS = 100_000   # the STFMR page's sweep keeps the stepped scan's limit
-FMR_PLOT_DEFAULT_BIN_G = 1.0                # the plot's field step of a continuous sweep (user, 2026-12-18)
+FMR_PLOT_DEFAULT_BIN_G = 2.0                # the plot's field step of a continuous sweep (user, 2026-12-18: "plot bin default 2G pls"; 1 G at first)
 STFMR_FMR_DEFAULT_POWER_START_DBM = STFMR_FMR_DEFAULT_POWER_STOP_DBM = -5.0
 STFMR_FMR_DEFAULT_POWER_STEP_DB = 2.0
 STFMR_FMR_PORT_PARAMETERS = {"Port 1": ("S11", "S21"), "Port 2": ("S22", "S12")}

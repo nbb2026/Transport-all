@@ -1178,7 +1178,7 @@ class CombinedControlApp:
                                                    ("Step GHz:", self.fmr_cal_step_var), ("Power dBm:", self.fmr_cal_power_var))):
             ttk.Label(row, text=text).grid(row=0, column=2 * column, sticky="e", padx=(0 if column == 0 else 12, 2))
             ttk.Entry(row, textvariable=variable, width=7).grid(row=0, column=2 * column + 1, sticky="w")
-        ttk.Button(row, text="Same as the FMR tab", command=self._fmr_cal_copy_fmr).grid(row=0, column=8, padx=(12, 0))
+        ttk.Button(row, text="Copy from FMR tab", command=self._fmr_cal_copy_fmr).grid(row=0, column=8, padx=(12, 0))
         buttons = ttk.Frame(box)
         buttons.grid(row=1, column=0, sticky="ew", pady=(pad, 0))
         buttons.columnconfigure(3, weight=1)

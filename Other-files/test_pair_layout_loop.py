@@ -93,6 +93,13 @@ class RTEStageBlockTests(Built, unittest.TestCase):
         for index in range(notebook.index("end")):
             if notebook.tab(index, "text") == "SHHV & Switch":
                 notebook.select(index)
+        # The program opens on Auto-SHHV since 2026-12-19 (its own four plots, the 3706A row in any window); this
+        # class is about the SHHV tab's rows and plots.
+        tabs = cls.a.notebook
+        tabs.select([tabs.tab(tab, "text") for tab in tabs.tabs()].index("SHHV"))
+        for _ in range(4):
+            cls.root.update()
+        assert cls.a.rte_panel.rte_measurement == "SHHV"
         # Three plot rows, the worst case for height: SHHV starts with
         # SR830-1 at 1 and SR830-2 at 2 measured and the Zurich not (user's
         # figure, 2026-10-20), and every plot must still keep its 55 px when
@@ -381,17 +388,6 @@ class RTEStageBlockTests(Built, unittest.TestCase):
         MFLI, beside the Motor row of the two-column connections).  Shown
         there in every mode; in the stacked 1101 px window only in Switch2 or
         while connected (a row there takes the plots' height)."""
-        # The program opens on Auto-SHHV since 2026-12-19, which shows the 3706A row in any window; this test is SHHV's.
-        notebook = self.a.notebook
-        notebook.select([notebook.tab(tab, "text") for tab in notebook.tabs()].index("SHHV"))
-        for _ in range(4):
-            self.a.root.update()
-        self.assertEqual(self.a.rte_panel.rte_measurement, "SHHV")
-        def back():
-            notebook.select([notebook.tab(tab, "text") for tab in notebook.tabs()].index("Auto-SHHV"))
-            for _ in range(4):
-                self.a.root.update()
-        self.addCleanup(back)           # the other tests of the class find the start-up tab as it was
         panel = self.a.rte_panel
         self.assertNotEqual(panel.ppms_simple_mode.get(), "Switch2")
         for width, height, shown in ((LAB_WIDE, self.height, True), (1101, CI_SHOT_HEIGHT, False)):

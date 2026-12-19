@@ -62,7 +62,15 @@ class TheFit(unittest.TestCase):
     using the B26B parameters."; "the parameter boxes should only input R_AHE, u_0Hk. no ξ_DL. the ξ_DL is the output"."""
 
     def test_the_defaults_are_b26bs(self):
-        self.assertEqual((app.RTE_AUTO_RAHE_OHM, app.RTE_AUTO_HK_OE, app.RTE_AUTO_XI_PER_OE, app.RTE_AUTO_XI_CURRENT_MA, app.RTE_AUTO_LINE_MIN_FIELD_OE), ("1.6083", "7102", 0.2406, 1.5, 995.0))
+        self.assertEqual((app.RTE_AUTO_RAHE_OHM, app.RTE_AUTO_HK_OE, app.RTE_AUTO_MS_T, app.RTE_AUTO_PY_NM, app.RTE_AUTO_LINE_MIN_FIELD_OE), ("1.6083", "7102", "0.99", "6", 995.0))
+        # User, 2026-12-19: "make the magnetisation and thickness of the Py layer also as input pls. also set a default
+        # values."  The defaults give the analysis scripts' 0.2406 per Oe at 1.5 mA; ξ ∝ M_s, and ∝ 1 / current.
+        self.assertAlmostEqual(app.rte_auto_xi_per_oe(0.99, 6.0, 1.5), 0.2406, places=4)
+        self.assertAlmostEqual(app.rte_auto_xi_per_oe(0.495, 6.0, 1.5), 0.2406 / 2, places=4)
+        self.assertAlmostEqual(app.rte_auto_xi_per_oe(0.99, 6.0, 3.0), 0.2406 / 2, places=4)
+        self.assertGreater(app.rte_auto_xi_per_oe(0.99, 12.0, 1.5), 2 * 0.2406, "a thicker Py: more moment, and less of the current in the SRO")
+        for bad in ((None, 6.0, 1.5), (0.99, 0.0, 1.5), (0.99, 6.0, None), (float("nan"), 6.0, 1.5)):
+            self.assertIsNone(app.rte_auto_xi_per_oe(*bad))
 
     def test_alpha_counts_from_the_2w_maximum_at_180(self):
         self.assertEqual(app.rte_auto_alpha(-95.0, -95.0), 180.0)
@@ -90,15 +98,16 @@ class TheFit(unittest.TestCase):
         fits = [dict(field_oe=field, A=rahe * (h_dl / 2.0) / (field + hk) + r_ane, B=rphe * h_fl / field) for field in (6998.0, 4900.0, 2600.0, 1500.0, 999.0, 500.0)]
         fits[-1]["A"] += 1e-3                  # below 995 Oe: drawn hollow, not in the lines
         fits[-1]["B"] += 1e-3
-        lines = app.rte_auto_lines(fits, rahe, hk, rphe, 1.5)
+        lines = app.rte_auto_lines(fits, rahe, hk, rphe, 1.5, 0.99, 6.0)
         self.assertAlmostEqual(lines["H_DL_oe"], h_dl, places=6)
-        self.assertAlmostEqual(lines["xi_DL"], 0.2406 * h_dl, places=6)
+        self.assertAlmostEqual(lines["xi_DL"], 0.2406 * h_dl, places=3)
+        self.assertIsNone(app.rte_auto_lines(fits, rahe, hk, rphe, 1.5)["xi_DL"], "no M_s or thickness: H_DL only")
         self.assertAlmostEqual(lines["dl_line"][1] * rahe, r_ane, places=9)
         self.assertAlmostEqual(lines["H_FL_plus_Oe_oe"], h_fl, places=6)
         self.assertEqual([keep for _x, _y, keep in lines["dl_points"]], [True] * 5 + [False])
         self.assertAlmostEqual(lines["dl_points"][0][0], 1.0 / ((6998.0 + hk) * 1e-4))
         self.assertAlmostEqual(lines["fl_points"][4][0], 1.0 / (999.0 * 1e-4))
-        self.assertAlmostEqual(app.rte_auto_lines(fits, rahe, hk, rphe, 3.0)["xi_DL"], 0.2406 * h_dl / 2.0, places=6, msg="twice the read current: half the efficiency for the same field")
+        self.assertAlmostEqual(app.rte_auto_lines(fits, rahe, hk, rphe, 3.0, 0.99, 6.0)["xi_DL"], 0.2406 * h_dl / 2.0, places=3, msg="twice the read current: half the efficiency for the same field")
         # Without R_PHE (before the 1ω scan) B is shown as it is, without a line; a bad box gives no damping-like points.
         early = app.rte_auto_lines(fits[:1], rahe, hk, None, 1.5)
         self.assertEqual((early["dl_line"], early["fl_line"], early["H_DL_oe"]), (None, None, None))
@@ -253,7 +262,7 @@ class TheWorkflow(ete.OuterScanTests):
         numbers in the result line and in AutoSHHV_fit_<date>_<time>.json beside the runs."""
         h = self.make_auto(maximum=-90.0, model=True)
         panel = h.panel
-        self.assertEqual((panel.rte_auto_rahe.get(), panel.rte_auto_hk.get()), ("1.6083", "7102"))
+        self.assertEqual((panel.rte_auto_rahe.get(), panel.rte_auto_hk.get(), panel.rte_auto_ms.get(), panel.rte_auto_py.get()), ("1.6083", "7102", "0.99", "6"))
         seen = []
         real = panel._rte_auto_fit_fields
 
@@ -284,7 +293,15 @@ class TheWorkflow(ete.OuterScanTests):
             self.assertRegex(saved[0].name, r"^AutoSHHV_fit_\d{8}_\d{6}\.json$")
             summary = json.loads(saved[0].read_text(encoding="utf-8"))
             self.assertAlmostEqual(summary["H_DL_oe"], lines["H_DL_oe"])
-            self.assertEqual((summary["R_AHE_ohm"], summary["mu0Hk_oe"], len(summary["fields"])), (1.6083, 7102.0, 2))
+            self.assertEqual((summary["R_AHE_ohm"], summary["mu0Hk_oe"], summary["Py_mu0Ms_T"], summary["Py_thickness_nm"], len(summary["fields"])), (1.6083, 7102.0, 0.99, 6.0, 2))
+            # Half the magnetisation in its box: half the efficiency, the same H_DL; an unreadable box: H_DL without ξ_DL.
+            panel.rte_auto_ms.set("0.495")
+            self.assertAlmostEqual(panel._rte_auto_lines()["xi_DL"], lines["xi_DL"] / 2.0, delta=0.001)
+            self.assertAlmostEqual(panel._rte_auto_lines()["H_DL_oe"], lines["H_DL_oe"])
+            panel.rte_auto_ms.set("")
+            panel._rte_auto_redraw()
+            self.assertRegex(panel.rte_auto_result.get(), r"^H_DL = -4\.0\d\d Oe; H_FL")
+            panel.rte_auto_ms.set("0.99")
             self.assertAlmostEqual(summary["maximum_stage_deg"], -90.0, places=3)
             # Another R_AHE in the box: the result follows at once (H_DL scales as 1/R_AHE).
             panel.rte_auto_rahe.set("3.2166")

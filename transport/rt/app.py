@@ -11475,17 +11475,18 @@ class RTEPanel(PPMSPanel):
         self._rte_stage_job(stage.check_ready, then=checked, failed=not_started)
     def _rte_auto_build_plots(self):
         self.rte_auto_rahe, self.rte_auto_hk, self.rte_auto_result = tk.StringVar(value=RTE_AUTO_RAHE_OHM), tk.StringVar(value=RTE_AUTO_HK_OE), tk.StringVar(value='')
+        self.rte_auto_ms, self.rte_auto_py = tk.StringVar(value=RTE_AUTO_MS_T), tk.StringVar(value=RTE_AUTO_PY_NM)
         frame = ttk.Frame(self.ppms_plot_frame)
         top = ttk.Frame(frame)
         top.grid(row=0, column=0, columnspan=2, sticky='ew')
-        top.columnconfigure(4, weight=1)
-        for column, (text, variable) in enumerate((('R_AHE Ω:', self.rte_auto_rahe), ('μ0H_k Oe:', self.rte_auto_hk))):
+        top.columnconfigure(8, weight=1)
+        for column, (text, variable) in enumerate((('R_AHE Ω:', self.rte_auto_rahe), ('μ0H_k Oe:', self.rte_auto_hk), ('Py μ0M_s T:', self.rte_auto_ms), ('Py t nm:', self.rte_auto_py))):
             ttk.Label(top, text=text).grid(row=0, column=2 * column, padx=(8 if column else 2, 2))
-            ttk.Entry(top, textvariable=variable, width=8).grid(row=0, column=2 * column + 1)
+            ttk.Entry(top, textvariable=variable, width=7).grid(row=0, column=2 * column + 1)
             if callable(getattr(variable, 'trace_add', None)):      # the window-free tests' stand-ins have none
                 variable.trace_add('write', lambda *_: self._rte_auto_redraw())
         label = ttk.Label(top, width=1, wraplength=0)
-        label.grid(row=0, column=4, sticky='ew', padx=(10, 0))
+        label.grid(row=0, column=8, sticky='ew', padx=(10, 0))
         show_trimmed(label, self.rte_auto_result)
         self.rte_auto_canvases = []
         for index, title in enumerate(RTE_AUTO_PLOT_TITLES):
@@ -11576,7 +11577,8 @@ class RTEPanel(PPMSPanel):
         data = self.__dict__.get('rte_auto_data') or {}
         fits = data.get('fits') or []
         current = sum(fit['current_ma'] for fit in fits) / len(fits) if fits else None
-        return rte_auto_lines(fits, self._rte_auto_number(self.__dict__.get('rte_auto_rahe')), self._rte_auto_number(self.__dict__.get('rte_auto_hk')), data.get('rphe_ohm'), current)
+        return rte_auto_lines(fits, self._rte_auto_number(self.__dict__.get('rte_auto_rahe')), self._rte_auto_number(self.__dict__.get('rte_auto_hk')), data.get('rphe_ohm'), current,
+                              self._rte_auto_number(self.__dict__.get('rte_auto_ms')), self._rte_auto_number(self.__dict__.get('rte_auto_py')))
     def _rte_auto_redraw(self):
         canvases, data = self.__dict__.get('rte_auto_canvases'), self.__dict__.get('rte_auto_data') or {}
         frame = self.__dict__.get('rte_auto_plot_frame')
@@ -11610,7 +11612,8 @@ class RTEPanel(PPMSPanel):
         lines = self._rte_auto_lines()
         summary = dict(model="R_2w = A cos a' + B (2cos^3 a' - cos a') + C cos 2a' + D sin 2a' + offset; a' = 180 deg - (stage angle - stage angle of the 2w maximum)",
                        maximum_stage_deg=(self.__dict__.get('rte_auto_last_fit') or {}).get('angle_deg'), R_AHE_ohm=self._rte_auto_number(self.__dict__.get('rte_auto_rahe')), mu0Hk_oe=self._rte_auto_number(self.__dict__.get('rte_auto_hk')),
-                       R_PHE_ohm=data.get('rphe_ohm'), fields=data.get('fits') or [], line_min_field_oe=RTE_AUTO_LINE_MIN_FIELD_OE, xi_DL_per_oe_at_1p5_mA=RTE_AUTO_XI_PER_OE,
+                       R_PHE_ohm=data.get('rphe_ohm'), fields=data.get('fits') or [], line_min_field_oe=RTE_AUTO_LINE_MIN_FIELD_OE, Py_mu0Ms_T=self._rte_auto_number(self.__dict__.get('rte_auto_ms')), Py_thickness_nm=self._rte_auto_number(self.__dict__.get('rte_auto_py')),
+                       Jc_inputs=dict(bar_width_um=RTE_AUTO_BAR_WIDTH_UM, source_nm=RTE_AUTO_SOURCE_NM, source_rho_uOhm_cm=RTE_AUTO_SOURCE_RHO_UOHM_CM, Py_rho_uOhm_cm=RTE_AUTO_PY_RHO_UOHM_CM, current='peak, sqrt(2) x rms'),
                        **{key: lines[key] for key in ('dl_line', 'fl_line', 'H_DL_oe', 'xi_DL', 'H_FL_plus_Oe_oe')})
         path = Path(folder) / time.strftime('AutoSHHV_fit_%Y%m%d_%H%M%S.json')
         try:
@@ -12975,8 +12978,12 @@ def rte_auto_range(maximum_deg: float, step_deg: float) -> tuple[float, float, f
     return centre - 180.0, centre + 180.0, centre
 RTE_AUTO_RAHE_OHM = "1.6083"            # B26B (user: "default using the B26B parameters")
 RTE_AUTO_HK_OE = "7102"                 # B26B, its PPMS2 AHE
-RTE_AUTO_XI_PER_OE = 0.2406             # ξ_DL per Oe of H_DL at RTE_AUTO_XI_CURRENT_MA (data session, 2026-12-19)
-RTE_AUTO_XI_CURRENT_MA = 1.5
+RTE_AUTO_MS_T = "0.99"                  # μ0M_s of the Py (T): 5.94 T nm / 6 nm, A3's SQUID, the analysis's value
+RTE_AUTO_PY_NM = "6"
+RTE_AUTO_BAR_WIDTH_UM = 10.0            # the rest of J_c, fixed: the SRO/BFO/Py bars of the analysis scripts
+RTE_AUTO_SOURCE_NM = 14.1
+RTE_AUTO_SOURCE_RHO_UOHM_CM = 250.0
+RTE_AUTO_PY_RHO_UOHM_CM = 70.0
 RTE_AUTO_LINE_MIN_FIELD_OE = 995.0      # the 1000 G step reads 999 Oe and belongs to the line
 RTE_AUTO_FIT_MIN_POINTS = 12
 RTE_AUTO_FIELD_COLORS = ("#7b1fa2", "#303f9f", "#1976d2", "#0097a7", "#388e3c", "#9e9d24", "#f9a825", "#ef6c00", "#d32f2f", "#6d4c41", "#455a64", "#000000")
@@ -13015,7 +13022,15 @@ def rte_auto_rphe(alphas_deg, resistances) -> float:
         raise ValueError(f"{len(alphas_deg)} points; {RTE_AUTO_FIT_MIN_POINTS} are needed")
     basis = [(1.0, *(f(order * math.radians(alpha)) for order in range(1, 5) for f in (math.cos, math.sin))) for alpha in alphas_deg]
     return abs(rte_auto_least_squares(basis, resistances)[4])
-def rte_auto_lines(fits, rahe_ohm, hk_oe, rphe_ohm, current_ma) -> dict:
+def rte_auto_xi_per_oe(ms_t, py_nm, current_ma) -> float | None:
+    """ξ_DL per Oe of H_DL: (2e/ħ) μ0M_s t_Py / J_c; None where a number is missing or not positive."""
+    if not all(isinstance(value, (int, float)) and math.isfinite(value) and value > 0.0 for value in (ms_t, py_nm, current_ma)):
+        return None
+    source = RTE_AUTO_SOURCE_NM / RTE_AUTO_SOURCE_RHO_UOHM_CM
+    share = source / (source + py_nm / RTE_AUTO_PY_RHO_UOHM_CM)
+    density = share * math.sqrt(2.0) * current_ma * 1e-3 / (RTE_AUTO_BAR_WIDTH_UM * 1e-6 * RTE_AUTO_SOURCE_NM * 1e-9)
+    return 2.0 * 1.602176634e-19 / 1.054571817e-34 * ms_t * py_nm * 1e-9 * (1e3 / (4.0 * math.pi)) / density
+def rte_auto_lines(fits, rahe_ohm, hk_oe, rphe_ohm, current_ma, ms_t=None, py_nm=None) -> dict:
     """The two lines from the fields' fits (dicts with field_oe, A, B): points (x in 1/T, y, used in the line), the
     line (slope, intercept) and H_DL, ξ_DL, H_FL + H_Oe, where they can be had."""
     found = dict(dl_points=[], fl_points=[], dl_line=None, fl_line=None, H_DL_oe=None, xi_DL=None, H_FL_plus_Oe_oe=None)
@@ -13026,8 +13041,9 @@ def rte_auto_lines(fits, rahe_ohm, hk_oe, rphe_ohm, current_ma) -> dict:
         if len(used) >= 2 and max(x for x, _ in used) > min(x for x, _ in used):
             intercept, slope = rte_auto_least_squares([(1.0, x) for x, _ in used], [y for _, y in used])
             found.update(dl_line=(slope, intercept), H_DL_oe=2.0 * slope * 1e4)
-            if current_ma and current_ma > 0.0:
-                found["xi_DL"] = RTE_AUTO_XI_PER_OE * found["H_DL_oe"] * RTE_AUTO_XI_CURRENT_MA / current_ma
+            per_oe = rte_auto_xi_per_oe(ms_t, py_nm, current_ma)
+            if per_oe is not None:
+                found["xi_DL"] = per_oe * found["H_DL_oe"]
     scale = rphe_ohm if rphe_ohm and rphe_ohm > 0.0 else None
     found["fl_points"] = [(1.0 / (fit["field_oe"] * 1e-4), fit["B"] / (scale or 1.0), fit["field_oe"] >= RTE_AUTO_LINE_MIN_FIELD_OE) for fit in fits]
     used = [(x, y) for x, y, keep in found["fl_points"] if keep]

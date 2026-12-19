@@ -156,7 +156,7 @@ class TheTabs(unittest.TestCase):
             strip = panel.rte_readings_strip
             self.assertTrue(strip.winfo_ismapped())
             self.assertEqual(sum(1 for w in strip.winfo_children() if w.winfo_ismapped()), 8, "the title and the seven readings")
-            self.assertLessEqual(strip.winfo_height(), 2 * tk.font.nametofont("TkDefaultFont").metrics("linespace") + 12, "two text lines")
+            self.assertLessEqual(strip.winfo_height(), 2 * tk.font.nametofont("TkDefaultFont").metrics("linespace") + 20, "two text lines (56 px on Windows, where a line is 20)")
         finally:
             self.choose("SHHV")
 

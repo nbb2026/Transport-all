@@ -120,6 +120,21 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   pre-scan has no clear cosine (dialog). The boxes it wrote (Start, End, field list, read current, SR830-1 harmonic)
   go back to what they held; the tab cannot be changed between its scans. Not changed: SR830-2 and the Zurich keep
   their own harmonics in all three scans. Tests: `Other-files/test_rt_auto_shhv.py`.
+
+  **Auto-SHHV's four plots and fit** (user, 2026-12-19: "so there're four plotting to show: V2w vs alpha, Vw vs alpha,
+  two fitting plots"; "when finish scan, direct fit and plot the R2w_FL & R2w_DL, add a input of parameters, default
+  using the B26B parameters."; "for this fitting, no need to know current direction"; "the parameter boxes should only
+  input R_AHE, u_0Hk. no ξ_DL. the ξ_DL is the output by the program."). On that tab the plot area is 2 x 2:
+  V_2ω (SR830-1 Y) vs α' for each field, V_ω (SR830-1 X) vs α', A / R_AHE against 1/(μ0H_k + μ0H), B / R_PHE against
+  1/μ0H. α' = 180° - (stage angle - stage angle of the pre-scan's 2ω maximum). Each field's sweep is fitted with
+  A cos α' + B (2cos³α' - cos α') + C cos 2α' + D sin 2α' + offset when the next field starts (R = V / I_rms), so the
+  two line plots get a point after each field. Damping-like: straight line with a free intercept through the fields
+  of 995 Oe and above (the others hollow), H_DL = 2 x slope, ξ_DL = 0.2406 x H_DL(Oe) x 1.5 mA / read current (the
+  factor of the SRO/BFO/Py bars; H_DL does not depend on it). Field-like: line through the origin, H_FL + H_Oe = slope;
+  R_PHE is the sin 2α' amplitude of R_ω from the 1ω scan, so until that scan has ended the fourth plot shows B in µΩ.
+  Boxes above the plots: R_AHE Ω (1.6083) and μ0H_k Oe (7102), B26B's; changing one redraws the lines and the result
+  line (H_DL, ξ_DL, H_FL + H_Oe, R_PHE). At the end the fit is saved as `AutoSHHV_fit_<date>_<time>.json` in the
+  workflow's folder. The other tabs' plots are unchanged.
 - **How a run is saved** (one rule since 2026-11-28). The folder and the file
   name are asked under the measurement's name ("AHE: folder to save the run
   in", "AHE: file name"). The run is `<folder>/<name>/` (`<name>_01`, ... when

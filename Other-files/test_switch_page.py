@@ -285,8 +285,10 @@ class SwitchPageTests(unittest.TestCase):
             self.assertEqual([call.args[2:5] for call in draw.call_args_list[-2:]],
                              [("Time (s)", "X voltage", "Waiting for scan data"),
                               ("Time (s)", "Y voltage", "Waiting for scan data")])
-        # Another mode: the third plot is the phase again.
+        # Another mode: the third plot is the phase again.  (Named SHHV here: the start-up tab, Auto-SHHV since
+        # 2026-12-19, shows its own four plots on its Angle scans.)
         with patch.object(app.CombinedControlApp, "_draw_nonlocal_series"):
+            panel.rte_measurement = "SHHV"
             panel.ppms_simple_mode.set("Angle+Field")
             panel._rte_mode_changed()
         self.assertEqual(panel.ppms_harmonic_plot_frames[(1, "theta")].options["text"], "1st harmonic θ — SR830-1")

@@ -57,11 +57,71 @@ class TheMaximum(unittest.TestCase):
                          (("Auto-SHHV",), "7000", ("0", "-360"), "1000", "0.5"))
 
 
+class TheFit(unittest.TestCase):
+    """User, 2026-12-19: "when finish scan, direct fit and plot the R2w_FL & R2w_DL, add a input of parameters, default
+    using the B26B parameters."; "the parameter boxes should only input R_AHE, u_0Hk. no ξ_DL. the ξ_DL is the output"."""
+
+    def test_the_defaults_are_b26bs(self):
+        self.assertEqual((app.RTE_AUTO_RAHE_OHM, app.RTE_AUTO_HK_OE, app.RTE_AUTO_XI_PER_OE, app.RTE_AUTO_XI_CURRENT_MA, app.RTE_AUTO_LINE_MIN_FIELD_OE), ("1.6083", "7102", 0.2406, 1.5, 995.0))
+
+    def test_alpha_counts_from_the_2w_maximum_at_180(self):
+        self.assertEqual(app.rte_auto_alpha(-95.0, -95.0), 180.0)
+        self.assertEqual(app.rte_auto_alpha(-275.0, -95.0), 360.0)
+        self.assertEqual(app.rte_auto_alpha(85.0, -95.0), 0.0)
+
+    def test_a_fields_fit_returns_the_four_terms(self):
+        alphas = [5.0 * n for n in range(73)]
+        truth = dict(A=-5.6e-4, B=1.2e-4, C=3e-5, D=-2e-5, offset=1.1e-3)
+
+        def model(alpha):
+            a = math.radians(alpha)
+            return truth["A"] * math.cos(a) + truth["B"] * (2 * math.cos(a) ** 3 - math.cos(a)) + truth["C"] * math.cos(2 * a) + truth["D"] * math.sin(2 * a) + truth["offset"]
+        fit = app.rte_auto_field_fit(alphas, [model(alpha) for alpha in alphas])
+        for name, value in truth.items():
+            self.assertAlmostEqual(fit[name], value, delta=1e-9, msg=name)
+        self.assertLess(fit["residual"], 1e-10)
+        with self.assertRaises(ValueError):
+            app.rte_auto_field_fit(alphas[:5], [0.0] * 5)
+        self.assertAlmostEqual(app.rte_auto_rphe(alphas, [0.3 + 0.05 * math.sin(2 * math.radians(a)) + 0.01 * math.cos(math.radians(a)) for a in alphas]), 0.05, places=9)
+        self.assertAlmostEqual(app.rte_auto_rphe(alphas, [-0.05 * math.sin(2 * math.radians(a)) for a in alphas]), 0.05, places=9, msg="the amplitude, unsigned")
+
+    def test_the_lines_give_h_dl_xi_dl_and_h_fl(self):
+        rahe, hk, rphe, h_dl, h_fl, r_ane = 1.6083, 7102.0, 0.05, -4.0, 0.3, 2e-5
+        fits = [dict(field_oe=field, A=rahe * (h_dl / 2.0) / (field + hk) + r_ane, B=rphe * h_fl / field) for field in (6998.0, 4900.0, 2600.0, 1500.0, 999.0, 500.0)]
+        fits[-1]["A"] += 1e-3                  # below 995 Oe: drawn hollow, not in the lines
+        fits[-1]["B"] += 1e-3
+        lines = app.rte_auto_lines(fits, rahe, hk, rphe, 1.5)
+        self.assertAlmostEqual(lines["H_DL_oe"], h_dl, places=6)
+        self.assertAlmostEqual(lines["xi_DL"], 0.2406 * h_dl, places=6)
+        self.assertAlmostEqual(lines["dl_line"][1] * rahe, r_ane, places=9)
+        self.assertAlmostEqual(lines["H_FL_plus_Oe_oe"], h_fl, places=6)
+        self.assertEqual([keep for _x, _y, keep in lines["dl_points"]], [True] * 5 + [False])
+        self.assertAlmostEqual(lines["dl_points"][0][0], 1.0 / ((6998.0 + hk) * 1e-4))
+        self.assertAlmostEqual(lines["fl_points"][4][0], 1.0 / (999.0 * 1e-4))
+        self.assertAlmostEqual(app.rte_auto_lines(fits, rahe, hk, rphe, 3.0)["xi_DL"], 0.2406 * h_dl / 2.0, places=6, msg="twice the read current: half the efficiency for the same field")
+        # Without R_PHE (before the 1ω scan) B is shown as it is, without a line; a bad box gives no damping-like points.
+        early = app.rte_auto_lines(fits[:1], rahe, hk, None, 1.5)
+        self.assertEqual((early["dl_line"], early["fl_line"], early["H_DL_oe"]), (None, None, None))
+        self.assertAlmostEqual(early["fl_points"][0][1], fits[0]["B"])
+        self.assertEqual(app.rte_auto_lines(fits, None, hk, rphe, 1.5)["dl_points"], [])
+
+    def test_the_line_plot_draws_points_line_and_result(self):
+        from unittest.mock import Mock
+        canvas = Mock()
+        canvas.winfo_width.return_value, canvas.winfo_height.return_value = 500, 300
+        app.rte_auto_draw_line_plot(canvas, [(1.0, 2.0, True), (2.0, 4.0, True), (3.0, 9.0, False)], (2.0, 0.0), "x", "y", "H_DL = 1 Oe", Mock())
+        ovals = canvas.create_oval.call_args_list
+        self.assertEqual([call.kwargs["fill"] for call in ovals], ["#1976a3", "#1976a3", "white"])
+        self.assertIn("H_DL = 1 Oe", [call.kwargs.get("text") for call in canvas.create_text.call_args_list])
+        self.assertEqual(sum(1 for call in canvas.create_line.call_args_list if call.kwargs.get("fill") == "#d32f2f"), 1)
+        app.rte_auto_draw_line_plot(object(), [(1.0, 2.0, True)], None, "x", "y", "", Mock())      # a stand-in without a canvas's calls: nothing
+
+
 class TheWorkflow(ete.OuterScanTests):
     """The three scans on the harness's magnet (100 G per A, 10 A at most): the pre-scan at 100 G, the list
     "100, 20" G, the 1ω scan at 50 G.  SR830-1's X is a cosine of the stage angle with its maximum at ``maximum``."""
 
-    def make_auto(self, maximum=-95.0, amplitude=1e-6, step="30"):
+    def make_auto(self, maximum=-95.0, amplitude=1e-6, step="30", model=False):
         h = self.make_field_list("100, 20", meter="sr830", span=("0", "-360", step))
         panel = h.panel
         self.assertEqual(panel.rte_measurement, "Auto-SHHV")
@@ -72,11 +132,21 @@ class TheWorkflow(ete.OuterScanTests):
         panel.ppms_transport_current_var.set("1.5")
         panel.ppms_transport_harmonic_a_var.set("1+2+3")
 
+        h.truth = dict(rahe=1.6083, hk=7102.0, rphe=0.05, h_dl=-4.0, h_fl=0.3)
+
         def sample(lockins):
             angle = h.stage.last_state["angle_deg"]
             # The 2ω signal is in Y (B23B, 2026-12-18); X has its maximum elsewhere, so a fit of X would centre the scans wrongly.
-            return {"sr830_8_y_v": 2e-7 + amplitude * math.cos(math.radians(angle - maximum)), "sr830_8_x_v": 1e-7 * math.cos(math.radians(angle - 20.0)), "sr830_8_r_v": 1e-6, "sr830_8_theta_deg": 5.0,
-                    "sr830_8_reference_valid": True}
+            values = {"sr830_8_y_v": 2e-7 + amplitude * math.cos(math.radians(angle - maximum)), "sr830_8_x_v": 1e-7 * math.cos(math.radians(angle - 20.0)), "sr830_8_r_v": 1e-6, "sr830_8_theta_deg": 5.0,
+                      "sr830_8_reference_valid": True}
+            step = (panel.__dict__.get("rte_auto") or {}).get("step")
+            if model and step in (2, 3):
+                a, current, field, t = math.radians(180.0 - (angle - maximum)), float(panel.ppms_transport_current_var.get()) * 1e-3, abs(h.gauss.field_g()), h.truth
+                if step == 2:
+                    values["sr830_8_y_v"] = current * (t["rahe"] * (t["h_dl"] / 2.0) / (field + t["hk"]) * math.cos(a) + t["rphe"] * t["h_fl"] / field * (2 * math.cos(a) ** 3 - math.cos(a)) + 3e-4)
+                else:
+                    values["sr830_8_x_v"] = current * (0.2 + t["rphe"] * math.sin(2 * a))
+            return values
         panel._acquire_ppms_first_point = lambda frequency, lockins, duration: (sample(lockins), 2)
         panel._average_ppms_transport_sample = lambda frequency, lockins, duration: sample(lockins)
         h.askstring = app.simpledialog.askstring
@@ -108,7 +178,7 @@ class TheWorkflow(ete.OuterScanTests):
     @staticmethod
     def runs(h):
         found = []
-        for folder in sorted(Path(h.folder.name).iterdir(), key=lambda path: path.stat().st_mtime_ns):
+        for folder in sorted((path for path in Path(h.folder.name).iterdir() if path.is_dir()), key=lambda path: path.stat().st_mtime_ns):
             with (folder / f"{folder.name}.log").open(encoding="utf-8") as handle:
                 events = [json.loads(line) for line in handle]
             with (folder / f"{folder.name}.csv").open(encoding="utf-8-sig", newline="") as handle:
@@ -177,6 +247,52 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIsNone(panel.rte_auto)
         self.assertTrue(any("2ω maximum at stage -95.00°" in line and "from -270° to 90°, centred on -90°" in line for line in h.logged))
         self.assertEqual({entry[-1] for entry in h.log if entry[0] in ("stage", "kepco")}, {h.worker}, "all on the worker")
+
+    def test_the_fit_follows_the_scans_and_is_saved_at_the_end(self):
+        """A point of the two line plots after each field's sweep; R_PHE and the field-like line after the 1ω scan; the
+        numbers in the result line and in AutoSHHV_fit_<date>_<time>.json beside the runs."""
+        h = self.make_auto(maximum=-90.0, model=True)
+        panel = h.panel
+        self.assertEqual((panel.rte_auto_rahe.get(), panel.rte_auto_hk.get()), ("1.6083", "7102"))
+        seen = []
+        real = panel._rte_auto_fit_fields
+
+        def fit_fields(but_last=False):
+            real(but_last)
+            seen.append((panel.rte_auto["step"], but_last, len(panel.rte_auto_data["fits"])))
+        panel._rte_auto_fit_fields = fit_fields
+        with patch.object(app, "RTE_AUTO_LINE_MIN_FIELD_OE", 10.0):
+            self.press(h)
+            h.showerror.assert_not_called()
+            self.assertEqual(seen, [(2, True, 1), (2, False, 2)], "the first field's point when the second field starts, both at the scan's end")
+            data, t = panel.rte_auto_data, h.truth
+            self.assertEqual([len(points) for points in data["v2w"].values()], [13, 13])
+            self.assertEqual(len(data["v1w"]), 13)
+            self.assertEqual({round(p[0]) for p in data["v1w"]}, {30 * n for n in range(13)}, "α' runs 0 to 360 with the maximum at 180")
+            for fit in data["fits"]:
+                self.assertAlmostEqual(fit["A"], t["rahe"] * (t["h_dl"] / 2.0) / (fit["field_oe"] + t["hk"]), delta=2e-7)
+                self.assertAlmostEqual(fit["B"], t["rphe"] * t["h_fl"] / fit["field_oe"], delta=2e-7)
+                self.assertAlmostEqual(fit["current_ma"], 1.5)
+            self.assertAlmostEqual(data["rphe_ohm"], t["rphe"], places=7)
+            lines = panel._rte_auto_lines()
+            self.assertAlmostEqual(lines["H_DL_oe"], t["h_dl"], delta=0.05)
+            self.assertAlmostEqual(lines["xi_DL"], 0.2406 * t["h_dl"], delta=0.02)
+            self.assertAlmostEqual(lines["H_FL_plus_Oe_oe"], t["h_fl"], delta=0.002)
+            self.assertRegex(panel.rte_auto_result.get(), r"^H_DL = -4\.0\d\d Oe, ξ_DL = -0\.96\d; H_FL \+ H_Oe = 0\.300 Oe; R_PHE = 50 mΩ$")
+            saved = [path for path in Path(h.folder.name).iterdir() if path.suffix == ".json"]
+            self.assertEqual(len(saved), 1)
+            self.assertRegex(saved[0].name, r"^AutoSHHV_fit_\d{8}_\d{6}\.json$")
+            summary = json.loads(saved[0].read_text(encoding="utf-8"))
+            self.assertAlmostEqual(summary["H_DL_oe"], lines["H_DL_oe"])
+            self.assertEqual((summary["R_AHE_ohm"], summary["mu0Hk_oe"], len(summary["fields"])), (1.6083, 7102.0, 2))
+            self.assertAlmostEqual(summary["maximum_stage_deg"], -90.0, places=3)
+            # Another R_AHE in the box: the result follows at once (H_DL scales as 1/R_AHE).
+            panel.rte_auto_rahe.set("3.2166")
+            panel._rte_auto_redraw()
+            self.assertAlmostEqual(panel._rte_auto_lines()["H_DL_oe"], lines["H_DL_oe"] / 2.0, delta=0.01)
+            panel.rte_auto_rahe.set("abc")
+            panel._rte_auto_redraw()
+            self.assertNotIn("H_DL", panel.rte_auto_result.get())
 
     def test_stop_in_the_second_scan_ends_the_workflow(self):
         h = self.make_auto()
@@ -304,6 +420,7 @@ class TheWorkflow(ete.OuterScanTests):
 def load_tests(loader, _tests, _pattern):
     suite = unittest.TestSuite()
     suite.addTests(loader.loadTestsFromTestCase(TheMaximum))
+    suite.addTests(loader.loadTestsFromTestCase(TheFit))
     for name in loader.getTestCaseNames(TheWorkflow):
         if name in TheWorkflow.__dict__:
             suite.addTest(TheWorkflow(name))

@@ -382,7 +382,7 @@ class TheWorkflow(ete.OuterScanTests):
     def test_an_output_not_confirmed_at_zero_ends_the_workflow(self):
         h = self.make_auto()
         panel = h.panel
-        panel._rte_zero_outputs_after_scan = lambda: setattr(panel, "rte_scan_outputs", {"6221": "zeroed", "kepco": "zero FAILED: boom"})
+        panel._rte_zero_outputs_after_scan = lambda **_: setattr(panel, "rte_scan_outputs", {"6221": "zeroed", "kepco": "zero FAILED: boom"})
         self.press(h)
         self.assertEqual(len(self.runs(h)), 1)
         self.assertIsNone(panel.rte_auto)
@@ -857,6 +857,104 @@ class TheWorkflow(ete.OuterScanTests):
         canvas.winfo_width.return_value, canvas.winfo_height.return_value = 500, 300
         app.rte_auto_draw_line_plot(canvas, [(1.0, 2.0, True, "#123456"), (2.0, 4.0, False, "#654321"), (3.0, 5.0, True)], None, "x", "y", "", Mock())
         self.assertEqual([(call.kwargs["fill"], call.kwargs["outline"]) for call in canvas.create_oval.call_args_list], [("#123456", "#123456"), ("white", "#654321"), ("#1976a3", "#1976a3")])
+
+    def test_the_supply_stays_at_the_field_between_the_pre_scan_and_the_field_sequence(self):
+        """User, 2026-12-19, with the status box (step 1 done, step 2 at 0 %): "from step 1 to step 2, no need to zero the
+        field. because they're all 7000Oe setting."  Only the Lake Shore supply (a scan refuses to start on a KEPCO that
+        is on), only after a pre-scan that ran to its end, and every other end of the workflow ramps it to zero."""
+        from unittest.mock import Mock
+        h = self.make_auto()
+        panel = h.panel
+        real_supply = panel._rte_supply()
+
+        class Supply:
+            lakeshore, connected, controller, label, name = True, True, object(), "LS643", "LS643"
+            zero = Mock()
+        panel._rte_supply = lambda: Supply
+        panel._rte_zero_6221_after_scan = lambda: None
+        self.assertEqual(panel._rte_zero_outputs_after_scan(hold_field=True), {"6221": "zeroed", "kepco": app.RTE_AUTO_FIELD_HELD})
+        Supply.zero.assert_not_called()
+        self.assertEqual(panel._rte_zero_outputs_after_scan(), {"6221": "zeroed", "kepco": "zeroed"})
+        Supply.zero.assert_called_once()
+        Supply.lakeshore = False                    # a KEPCO is zeroed whatever is asked
+        self.assertEqual(panel._rte_zero_outputs_after_scan(hold_field=True)["kepco"], "zeroed")
+        self.assertEqual(Supply.zero.call_count, 2)
+        Supply.lakeshore, Supply.connected = True, False
+        self.assertEqual(panel._rte_zero_outputs_after_scan(hold_field=True)["kepco"], "not connected")
+        panel._rte_supply = lambda: real_supply
+        self.pump(h)
+        # When it is asked for: the pre-scan of a workflow whose field list starts at the pre-scan's field, nothing pressed.
+        self.assertFalse(panel._rte_auto_hold_field())
+        for auto, pressed, expected in ((dict(step=1, hold_field=True), False, True), (dict(step=1, hold_field=False), False, False), (dict(step=2, hold_field=True), False, False),
+                                        (dict(step=3, hold_field=True), False, False), (dict(step=1, hold_field=True), True, False)):
+            panel.rte_auto = auto
+            panel.ppms_field_scan_stop_event.set() if pressed else panel.ppms_field_scan_stop_event.clear()
+            self.assertEqual(panel._rte_auto_hold_field(), expected, (auto, pressed))
+        panel.ppms_field_scan_stop_event.clear()
+        panel.rte_auto = None
+        source = inspect.getsource(app.RTEPanel._rte_harmonic_scan_worker)
+        self.assertLess(source.index("clean = False"), source.index("try:"))
+        self.assertLess(source.index("_rte_harmonic_passes_worker("), source.index("clean = True"))
+        self.assertLess(source.index("clean = True"), source.index("finally:"), "a scan that raised or was stopped is zeroed as ever")
+        self.assertIn("hold_field=clean and self._rte_auto_hold_field()", source)
+        # The start: asked for only where the list's first field is the pre-scan's (here 100 G: "100, 20").
+        seen = {}
+        real_next = panel._rte_auto_next
+        panel._rte_auto_next = lambda: (seen.update(panel.rte_auto), panel._rte_auto_end("ended: test"))
+        panel._rte_zero = Mock()
+        self.press(h)
+        self.assertEqual((seen["hold_field"], seen["field_held"]), (True, False))
+        panel.rte_outer_ranges[app.RTE_AUTO_SCAN][0].set("20, 100")
+        self.press(h)
+        self.assertFalse(seen["hold_field"])
+        panel._rte_zero.assert_not_called()
+        panel._rte_auto_next = real_next
+        # A held supply and a workflow that ends there (stop pressed, no maximum, a failed 6221): ramped to zero.
+        held = {"6221": "zeroed", "kepco": app.RTE_AUTO_FIELD_HELD}
+        for results, rows, pressed, said in ((held, [], False, "no 2ω maximum"), (held, [], True, "was pressed"), (dict(held, **{"6221": "zero FAILED: x"}), [], False, "not confirmed at zero")):
+            panel._rte_zero.reset_mock()
+            panel.rte_auto = dict(step=1, hold_field=True, field_held=False, saved=[variable.get() for variable in panel._rte_auto_boxes()], step_deg=30.0, fields_count=2, folder="")
+            panel.ppms_field_scan_rows = rows
+            panel.ppms_field_scan_stop_event.set() if pressed else panel.ppms_field_scan_stop_event.clear()
+            with patch.object(panel, "_rte_dialog"):
+                panel._rte_auto_scan_ended("completed", results)
+            self.assertIsNone(panel.rte_auto)
+            self.assertIn(said, panel.rte_auto_line.get())
+            panel._rte_zero.assert_called_once()
+        panel.ppms_field_scan_stop_event.clear()
+        # ... and one that was zeroed, or whose next scan has started, is not.
+        for auto, results in ((dict(step=1), {"6221": "zeroed", "kepco": "zeroed"}),):
+            panel._rte_zero.reset_mock()
+            panel.rte_auto = dict(auto, hold_field=True, field_held=False, saved=[variable.get() for variable in panel._rte_auto_boxes()], step_deg=30.0, fields_count=2, folder="")
+            panel.ppms_field_scan_rows = []
+            with patch.object(panel, "_rte_dialog"):
+                panel._rte_auto_scan_ended("completed", results)
+            panel._rte_zero.assert_not_called()
+        panel.rte_auto = dict(step=2, field_held=True, saved=[variable.get() for variable in panel._rte_auto_boxes()])
+        panel.ppms_field_scan_running = True
+        panel._rte_auto_watch(2)
+        self.assertFalse(panel.rte_auto["field_held"], "the running scan has the supply")
+        panel.ppms_field_scan_running = False
+        panel._rte_auto_end("ended: test")
+        panel._rte_zero.assert_not_called()
+        # Review, 2026-12-19: a start that is refused shows a box that waits for OK, and a question about the stage waits for
+        # an answer: the held supply is zeroed before either, once.
+        source = inspect.getsource(app.RTEPanel.start_ppms_field_scan)
+        self.assertIn("self._rte_auto_zero_held()\n            messagebox.showerror(", source)
+        panel.rte_auto = dict(step=2, field_held=True, saved=[variable.get() for variable in panel._rte_auto_boxes()])
+        panel.rte_stage_prompt_open = True
+        with patch.object(panel.root, "after"):
+            panel._rte_auto_watch(2)
+            panel._rte_auto_watch(2)
+        panel._rte_zero.assert_called_once()
+        panel.rte_stage_prompt_open = False
+        panel.rte_auto = None
+        panel._rte_auto_zero_held()
+        panel._rte_zero.assert_called_once()
+        # ... and the status and the run log do not call the held supply a failed zero.
+        self.assertEqual(app.rte_outputs_text({"6221": "zeroed", "kepco": app.RTE_AUTO_FIELD_HELD}, check=False, supply="LS643"), "6221 zeroed; LS643 held at the field for the next scan")
+        self.assertIn("6221 zero FAILED", app.rte_outputs_text({"6221": "zero FAILED: x", "kepco": app.RTE_AUTO_FIELD_HELD}, check=False, supply="LS643"))
+        self.assertEqual(app.rte_outputs_text({"6221": "zeroed", "kepco": "zeroed"}, check=False, supply="LS643"), "LS643 and 6221 zeroed")
 
     def test_the_status_values(self):
         said = app.rte_auto_status(2, (-270.0, 90.0, -90.0), 9, 0.25, 3)

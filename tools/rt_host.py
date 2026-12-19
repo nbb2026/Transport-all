@@ -446,6 +446,29 @@ SOURCE_REPLACE = (
     ('                recorder = SHHVScanRecorder(Path(folder), stem, self.ppms_page_name)\n',
      '                recorder = SHHVScanRecorder(Path(folder), typed, run_name)\n'),
     ('            self.ppms_live_csv_path, self.ppms_live_csv_fields = path, None\n', ''),
+    # Auto-SHHV: the LS643 stays at the pre-scan's field for the field sequence that starts at the same field (user,
+    # 2026-12-19: "from step 1 to step 2, no need to zero the field. because they're all 7000Oe setting.").  Only after
+    # a scan that ran to its end; the 6221 is zeroed as ever.
+    ("            self._rte_harmonic_passes_worker(mode, plan, passes, limit, stable, duration, field_current, outer)\n        finally:\n            self.rte_scan_outputs = self._rte_zero_outputs_after_scan()\n",
+     "            self._rte_harmonic_passes_worker(mode, plan, passes, limit, stable, duration, field_current, outer)\n            clean = True\n        finally:\n"
+     "            self.rte_scan_outputs = self._rte_zero_outputs_after_scan(hold_field=clean and self._rte_auto_hold_field())\n"),
+    # Review, 2026-12-19: a refused start of the field sequence shows a box that waits for OK: the held supply is zeroed before it.
+    ("            messagebox.showerror(f'{self.ppms_page_name} scan parameters', str(error), parent=self.root)\n",
+     "            self._rte_auto_zero_held()\n            messagebox.showerror(f'{self.ppms_page_name} scan parameters', str(error), parent=self.root)\n"),
+    # ... and the held supply is not called a failed zero in the status and the run log.
+    ("def rte_outputs_text(results, check=True, supply='KEPCO'):\n    names = (\"6221\", supply)\n",
+     "def rte_outputs_text(results, check=True, supply='KEPCO'):\n    if results and results.get('kepco') == RTE_AUTO_FIELD_HELD:\n"
+     "        return rte_outputs_text({key: value for key, value in results.items() if key != 'kepco'} | {'kepco': 'not connected'}, check, supply).replace(f'{supply} not connected', f'{supply} {RTE_AUTO_FIELD_HELD}')\n"
+     "    names = (\"6221\", supply)\n"),
+    ("    def _rte_harmonic_scan_worker(self, mode, plan, passes, limit, stable, duration, field_current=None, outer=None):\n        self.rte_scan_outputs = None\n",
+     "    def _rte_harmonic_scan_worker(self, mode, plan, passes, limit, stable, duration, field_current=None, outer=None):\n        self.rte_scan_outputs = None\n        clean = False\n"),
+    ("    def _rte_zero_outputs_after_scan(self):\n        supply = self._rte_supply()\n",
+     "    def _rte_zero_outputs_after_scan(self, hold_field=False):\n        supply = self._rte_supply()\n        hold_field = bool(hold_field and supply.lakeshore and supply.connected)\n"),
+    ("        steps = [('6221', self._rte_zero_6221_after_scan), ('kepco', kepco_off)]\n        avtech = self.rte_controllers.get('avtech')\n",
+     "        steps = [('6221', self._rte_zero_6221_after_scan)] + ([] if hold_field else [('kepco', kepco_off)])\n        avtech = self.rte_controllers.get('avtech')\n"),
+    ("        results = zero_scan_outputs(steps)\n        self._rte_log('outputs_zeroed', **results, **{'magnet_supply': supply.name} if supply.lakeshore else {})\n",
+     "        results = zero_scan_outputs(steps)\n        if hold_field:\n            results['kepco'] = RTE_AUTO_FIELD_HELD\n"
+     "        self._rte_log('outputs_zeroed', **results, **{'magnet_supply': supply.name} if supply.lakeshore else {})\n"),
     ((
         "        path = recorder.directory / f'{recorder.csv_path.stem}_trace.csv'\n"
     ),
@@ -1674,6 +1697,20 @@ SOURCE_REPLACE = (
         return bool((self.__dict__.get('rte_auto') or {}).get('launching'))
     def _rte_auto_run_name(self) -> str:
         return RTE_AUTO_RUN_NAMES.get((self.__dict__.get('rte_auto') or {}).get('step'), '') if self._rte_auto_launching() else ''
+    def _rte_auto_hold_field(self) -> bool:
+        # On the scan's worker, at the pre-scan's end: nothing stopped it and the field sequence starts at its field.
+        auto = self.__dict__.get('rte_auto')
+        return bool(auto and auto['step'] == 1 and auto.get('hold_field') and not self._rte_auto_stop_pressed() and not self.closing and not self.rte_closed)
+    def _rte_auto_zero_held(self, auto=None):
+        # The supply left at the pre-scan's field for a field sequence that does not come (or waits on a question): to 0 A, as the red button.
+        auto = auto or self.__dict__.get('rte_auto')
+        if not auto or not auto.get('field_held'):
+            return
+        auto['field_held'] = False
+        if self.closing or self.rte_closed:         # closing zeroes the supply itself
+            return
+        self.thread_log('Auto-SHHV: the magnet supply was held at the pre-scan field for the next scan; it is ramped to zero now')
+        self._rte_zero()
     def _rte_auto_folder(self) -> str:
         return (self.__dict__.get('rte_auto') or {}).get('folder', '') if self._rte_auto_launching() else ''
     def _ask_scan_start(self, title, question, expected, warning='', **options) -> bool:
@@ -1748,6 +1785,8 @@ SOURCE_REPLACE = (
                     f'3. 1ω at {RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA RMS, over the same stage range.\n\n'
                     'Step, Loops, Round trip, Settle s and Acquire s are the start values of this tab (its boxes are not shown). Each scan is saved as a run of its own '
                     '(SHHV_<date>_<time>, the 1ω scan PHE_<date>_<time>), all three and the fit in one new folder AutoSHHV_<date>_<time> inside the folder chosen next, and ends as every scan does: the 6221 and then the magnet supply are zeroed, the stage stays. '
+                    + (f'One exception: after the pre-scan the {self._rte_supply().label} stays at its {RTE_AUTO_PRE_FIELD_G} G current, as the field sequence starts at that field (the 6221 is zeroed). '
+                       if abs(float(fields[0]) - float(RTE_AUTO_PRE_FIELD_G)) < 1e-9 and self._rte_supply().lakeshore else '') +
                     'A scan that is stopped, fails, or leaves an output not confirmed at zero ends the workflow, and so does a pre-scan without a clear maximum.\n\n'
                     f'The Newmark stage turns the SAMPLE HOLDER with its wires attached, at {NEWMARK_SPEED_DEG_S:g}°/s, to angles anywhere between '
                     f'-{NEWMARK_CABLE_LIMIT_DEG:g}° and +{NEWMARK_CABLE_LIMIT_DEG:g}° of the stage zero (absolute moves). Can the wires follow?\n\nStart the workflow?')
@@ -1769,7 +1808,7 @@ SOURCE_REPLACE = (
             return
         folder = str(folder)
         self.thread_log(f'Auto-SHHV: the three runs and the fit are saved in {folder}')
-        self.rte_auto = dict(step=0, folder=folder, step_deg=step, fields=fields_text, fields_count=len(fields), current=current_text,
+        self.rte_auto = dict(hold_field=abs(float(fields[0]) - float(RTE_AUTO_PRE_FIELD_G)) < 1e-9, field_held=False, step=0, folder=folder, step_deg=step, fields=fields_text, fields_count=len(fields), current=current_text,
                              saved=[variable.get() for variable in self._rte_auto_boxes()], launching=False)
         self.rte_auto_data = dict(pre=[], v2w={}, v1w=[], fits=[], rphe_ohm=None)
         self._rte_auto_redraw()
@@ -1804,8 +1843,12 @@ SOURCE_REPLACE = (
         self._rte_auto_watch(step)
     def _rte_auto_watch(self, step):
         auto = self.__dict__.get('rte_auto')
+        if auto and auto['step'] == step and self.ppms_field_scan_running:
+            auto['field_held'] = False       # the scan has the supply now, and zeroes it at its end
         if not auto or auto['step'] != step or self.ppms_field_scan_running:
             return
+        if self.__dict__.get('rte_stage_prompt_open', False):
+            self._rte_auto_zero_held(auto)      # a question about the stage waits for an answer: not at field (its stop mark then ends the workflow)
         if self.ppms_environment_busy or self.__dict__.get('rte_stage_prompt_open', False):
             self.root.after(RTE_AUTO_WATCH_MS, lambda: self._rte_auto_watch(step))
             return
@@ -1815,6 +1858,7 @@ SOURCE_REPLACE = (
         if not auto:
             return
         step = auto['step']
+        auto['field_held'] = (results or {}).get('kepco') == RTE_AUTO_FIELD_HELD        # every end of the workflow from here zeroes it (_rte_auto_end)
         if self._rte_auto_stop_pressed():
             self._rte_auto_end(f'ended: Stop, an OFF button or Stop stage was pressed in scan {step} of {len(RTE_AUTO_STEPS)}')
             return
@@ -1858,8 +1902,11 @@ SOURCE_REPLACE = (
         auto = self.__dict__.get('rte_auto')
         if not auto:
             return
-        self._rte_auto_show(text)
-        self.rte_auto = None
+        try:
+            self._rte_auto_zero_held(auto)      # first, whatever the rest does
+            self._rte_auto_show(text)
+        finally:
+            self.rte_auto = None
         if self.__dict__.get('rte_measurement') in RTE_AUTO_TABS and self.ppms_simple_mode.get() == RTE_AUTO_SCAN:
             for variable, value in zip(self._rte_auto_boxes(), auto['saved']):
                 variable.set(value)
@@ -1919,6 +1966,7 @@ def lakeshore_temperature_show(variable, widget, controller, chosen: bool) -> st
 RTE_GEOMETRY_TABS = ("SSE",)
 RTE_MATRIX_TABS = ("Auto-SHHV",)
 RTE_RUN_NAMES = {"Auto-SHHV": "SHHV"}
+RTE_AUTO_FIELD_HELD = "held at the field for the next scan"
 RTE_AUTO_RUN_NAMES = {3: "PHE"}       # the workflow's 1ω scan (user, 2026-12-19: "the 1w scan should be named as PHE_...")
 RTE_GEOMETRY_BUTTONS = (("H ∥ I", "H∥I"), ("H ⊥ I", "H⊥I"))
 

@@ -754,6 +754,7 @@ class TheWorkflow(ete.OuterScanTests):
             panel._rte_auto_console_write(text, [(at, "x")])
         self.assertEqual(text.state, "disabled")
         source = inspect.getsource(app.RTEPanel).replace('"', "'")
+        self.assertIn("self.rte_auto_show_commands = tk.BooleanVar(value=False)", source, "user, 2026-12-19: 'default not show pls.'")
         self.assertIn("self._arrange_pair_by_width(panel, scan, right, gap=6,", source, "review, 2026-12-19: the pair is the Scan box and the frame right of it")
 
     def test_subscripts(self):

@@ -11611,7 +11611,7 @@ class RTEPanel(PPMSPanel):
         box.rowconfigure(1, weight=1)
         bar = ttk.Frame(box)
         bar.grid(row=0, column=0, columnspan=2, sticky='ew')
-        self.rte_auto_show_commands = tk.BooleanVar(value=True)
+        self.rte_auto_show_commands = tk.BooleanVar(value=False)        # user, 2026-12-19, with the console: "default not show pls."
         ttk.Checkbutton(bar, text='Show', variable=self.rte_auto_show_commands).pack(side='left')
         ttk.Button(bar, text='Clear', width=6, command=self._rte_auto_console_clear).pack(side='right')
         text = tk.Text(box, width=46, height=4, wrap='none', state='disabled', background=RTE_CONSOLE_COLORS['background'], foreground=RTE_CONSOLE_COLORS['note'], font='TkFixedFont', relief='flat', padx=4, pady=2)

@@ -13213,8 +13213,8 @@ def rte_auto_range(maximum_deg: float, step_deg: float) -> tuple[float, float, f
     centre = round(float(maximum_deg) / step) * step
     centre = (centre + 180.0) % 360.0 - 180.0
     return centre - 180.0, centre + 180.0, centre
-RTE_AUTO_RAHE_OHM = "1.6083"            # B26B (user: "default using the B26B parameters")
-RTE_AUTO_HK_OE = "7102"                 # B26B, its PPMS2 AHE
+RTE_AUTO_RAHE_OHM = "1.6"               # user, 2026-12-19, with the two boxes: "1.6, 7100 default" (was B26B's 1.6083)
+RTE_AUTO_HK_OE = "7100"                 # same request (was B26B's 7102, its PPMS2 AHE)
 RTE_AUTO_MS_T = "1"                     # μ0M_s of the Py (T); user, 2026-12-19: "Py default u0Ms use 1 T pls, SRO 14nm." (the analysis: 0.99 T, 14.1 nm)
 RTE_AUTO_PY_NM = "6"
 RTE_AUTO_BAR_WIDTH_UM = 10.0            # the rest of J_c, boxes too (user, 2026-12-19: "yes, add those boxes too with default values pls including SRO, Py thickness and its resistivity."); the analysis scripts' SRO/BFO/Py bars

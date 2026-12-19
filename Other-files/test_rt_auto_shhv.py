@@ -62,7 +62,7 @@ class TheFit(unittest.TestCase):
     using the B26B parameters."; "the parameter boxes should only input R_AHE, u_0Hk. no ξ_DL. the ξ_DL is the output"."""
 
     def test_the_defaults_are_b26bs(self):
-        self.assertEqual((app.RTE_AUTO_RAHE_OHM, app.RTE_AUTO_HK_OE, app.RTE_AUTO_MS_T, app.RTE_AUTO_PY_NM, app.RTE_AUTO_LINE_MIN_FIELD_OE), ("1.6083", "7102", "1", "6", 995.0))
+        self.assertEqual((app.RTE_AUTO_RAHE_OHM, app.RTE_AUTO_HK_OE, app.RTE_AUTO_MS_T, app.RTE_AUTO_PY_NM, app.RTE_AUTO_LINE_MIN_FIELD_OE), ("1.6", "7100", "1", "6", 995.0), 'user, 2026-12-19: "1.6, 7100 default"')
         # User, 2026-12-19: "make the magnetisation and thickness of the Py layer also as input pls. also set a default
         # values."  The defaults give the analysis scripts' 0.2406 per Oe at 1.5 mA; ξ ∝ M_s, and ∝ 1 / current.
         self.assertAlmostEqual(app.rte_auto_xi_per_oe(0.99, 6.0, 1.5, source_nm=14.1), 0.2406, places=4)
@@ -268,7 +268,9 @@ class TheWorkflow(ete.OuterScanTests):
         numbers in the result line and in AutoSHHV_fit_<date>_<time>.json beside the runs."""
         h = self.make_auto(maximum=-90.0, model=True)
         panel = h.panel
-        self.assertEqual((panel.rte_auto_rahe.get(), panel.rte_auto_hk.get(), panel.rte_auto_ms.get(), panel.rte_auto_py.get()), ("1.6083", "7102", "1", "6"))
+        self.assertEqual((panel.rte_auto_rahe.get(), panel.rte_auto_hk.get(), panel.rte_auto_ms.get(), panel.rte_auto_py.get()), ("1.6", "7100", "1", "6"))
+        panel.rte_auto_rahe.set("1.6083")       # the sample of this test
+        panel.rte_auto_hk.set("7102")
         seen = []
         real = panel._rte_auto_fit_fields
 

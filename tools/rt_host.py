@@ -1967,8 +1967,8 @@ def rte_auto_range(maximum_deg: float, step_deg: float) -> tuple[float, float, f
 #                 With μ0M_s 0.99 T and SRO 14.1 nm it is the analysis's 0.2406 per Oe at 1.5 mA; with the defaults 0.2424.
 #   field-like:   B / R_PHE against 1/μ0H, line through the origin, same fields; H_FL + H_Oe = slope;
 #                 R_PHE = the sin 2α' amplitude of R_ω = V_ω,X / I_rms (Fourier series to the 4th order) of the 1ω scan.
-RTE_AUTO_RAHE_OHM = "1.6083"            # B26B (user: "default using the B26B parameters")
-RTE_AUTO_HK_OE = "7102"                 # B26B, its PPMS2 AHE
+RTE_AUTO_RAHE_OHM = "1.6"               # user, 2026-12-19, with the two boxes: "1.6, 7100 default" (was B26B's 1.6083)
+RTE_AUTO_HK_OE = "7100"                 # same request (was B26B's 7102, its PPMS2 AHE)
 RTE_AUTO_MS_T = "1"                     # μ0M_s of the Py (T); user, 2026-12-19: "Py default u0Ms use 1 T pls, SRO 14nm." (the analysis: 0.99 T, 14.1 nm)
 RTE_AUTO_PY_NM = "6"
 RTE_AUTO_BAR_WIDTH_UM = 10.0            # the rest of J_c, boxes too (user, 2026-12-19: "yes, add those boxes too with default values pls including SRO, Py thickness and its resistivity."); the analysis scripts' SRO/BFO/Py bars

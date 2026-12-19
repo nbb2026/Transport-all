@@ -136,7 +136,7 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   with its inputs in boxes as well (user, 2026-12-19: "yes, add those boxes too with default values pls including SRO, Py
   thickness and its resistivity."): bar width 10 µm, SRO 14 nm at 250 µΩ·cm, Py at 70 µΩ·cm. The defaults give 0.2424 per Oe at 1.5 mA (the analysis scripts, with 0.99 T and 14.1 nm: 0.2406). Field-like: line through the origin, H_FL + H_Oe = slope;
   R_PHE is the sin 2α' amplitude of R_ω from the 1ω scan, so until that scan has ended the fourth plot shows B in µΩ.
-  Boxes above the plots: R_AHE Ω (1.6083) and μ0H_k Oe (7102), B26B's, Py μ0M_s T and Py t nm; changing one redraws the lines and the result
+  Boxes above the plots: R_AHE Ω (1.6) and μ0H_k Oe (7100), Py μ0M_s T and Py t nm; changing one redraws the lines and the result
   line (H_DL, ξ_DL, H_FL + H_Oe, R_PHE). At the end the fit is saved as `AutoSHHV_fit_<date>_<time>.json` in the
   workflow's folder. The other tabs' plots are unchanged.
 - **How a run is saved** (one rule since 2026-11-28). The folder and the file

@@ -375,6 +375,12 @@ class SHHVConnectionColumnsTests(unittest.TestCase):
             yield from SHHVConnectionColumnsTests.descendants(child)
 
     def test_two_columns_when_wide_and_stacked_when_narrow(self):
+        # The program opens on Auto-SHHV since 2026-12-19, which shows the 3706A row in any window; this test is SHHV's.
+        notebook = self.app.notebook
+        notebook.select([notebook.tab(tab, "text") for tab in notebook.tabs()].index("SHHV"))
+        for _ in range(4):
+            self.app.root.update()
+        self.assertEqual(self.app.rte_panel.rte_measurement, "SHHV")
         panel = self.app.rte_panel
         motor = panel.rte_connection_widgets["newmark"][0]
         source = panel.ppms_device_resource_widgets["6221"]

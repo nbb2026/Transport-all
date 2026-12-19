@@ -381,6 +381,12 @@ class RTEStageBlockTests(Built, unittest.TestCase):
         MFLI, beside the Motor row of the two-column connections).  Shown
         there in every mode; in the stacked 1101 px window only in Switch2 or
         while connected (a row there takes the plots' height)."""
+        # The program opens on Auto-SHHV since 2026-12-19, which shows the 3706A row in any window; this test is SHHV's.
+        notebook = self.a.notebook
+        notebook.select([notebook.tab(tab, "text") for tab in notebook.tabs()].index("SHHV"))
+        for _ in range(4):
+            self.a.root.update()
+        self.assertEqual(self.a.rte_panel.rte_measurement, "SHHV")
         panel = self.a.rte_panel
         self.assertNotEqual(panel.ppms_simple_mode.get(), "Switch2")
         for width, height, shown in ((LAB_WIDE, self.height, True), (1101, CI_SHOT_HEIGHT, False)):

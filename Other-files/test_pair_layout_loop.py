@@ -387,6 +387,11 @@ class RTEStageBlockTests(Built, unittest.TestCase):
         for _ in range(4):
             self.a.root.update()
         self.assertEqual(self.a.rte_panel.rte_measurement, "SHHV")
+        def back():
+            notebook.select([notebook.tab(tab, "text") for tab in notebook.tabs()].index("Auto-SHHV"))
+            for _ in range(4):
+                self.a.root.update()
+        self.addCleanup(back)           # the other tests of the class find the start-up tab as it was
         panel = self.a.rte_panel
         self.assertNotEqual(panel.ppms_simple_mode.get(), "Switch2")
         for width, height, shown in ((LAB_WIDE, self.height, True), (1101, CI_SHOT_HEIGHT, False)):

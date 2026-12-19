@@ -477,11 +477,11 @@ class TheWorkflow(ete.OuterScanTests):
         scan, right = (w for w in ete.Recorder.made if w.parent is panel.rte_auto_panel)
         self.assertEqual((scan.options.get("text"), scan.grid_options["column"], right.grid_options["column"]), ("Scan", 0, 1), "Auto-SHHV's boxes on the right")
         # Right of the Scan box: the Auto-SHHV box, no wider than its own boxes (user, 2026-12-19: "narrow the auto-SHHV"), and the
-        # console of instrument commands, which takes the rest (built in a real window only).
-        (side,) = (w for w in ete.Recorder.made if w.parent is right)
+        # instruments' readings, which take the rest.
+        side, readings = (w for w in ete.Recorder.made if w.parent is right)
         self.assertEqual((side.options.get("text"), side.grid_options["column"]), ("Auto-SHHV", 0))
+        self.assertEqual((readings.options.get("text"), readings.grid_options["column"]), ("Instrument readings", 1))
         self.assertIs(side, panel.rte_auto_side)
-        self.assertIsNone(panel.rte_auto_console)
         # The Scan box: the safety tick (Start needs it), one button, the status box.  No scan list, range, field list or Stop button.
         in_scan = [w for w in ete.Recorder.made if w.parent is scan]
         self.assertEqual([w.options.get("text") for w in in_scan], ["Safety confirmed: polarity, cooling, wiring, limits, sample; exclusive rack control", "Start scan", None, None, "Workflow status"],
@@ -496,12 +496,11 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertEqual([w.options.get("text") for w in ete.Recorder.made if w.parent is in_status[-1] and w.options.get("text")], ["Whole workflow:", "2ω maximum:", "Scan:"])
         self.assertIs(in_scan[0].options["variable"], panel.ppms_control_safety_var)
         self.assertIs(in_scan[1], panel.rte_auto_button)
-        # The right box: the stage's angle, its three buttons and its line, the eight boxes of the fit, the result.
-        stage, live, boxes, result = (w for w in ete.Recorder.made if w.parent is side)
-        in_stage = [w for w in ete.Recorder.made if w.parent is stage] + [live]
+        # The right box: the stage's angle and its three buttons (its line is in the readings), the eight boxes of the fit, the result.
+        stage, boxes, result = (w for w in ete.Recorder.made if w.parent is side)
+        in_stage = [w for w in ete.Recorder.made if w.parent is stage]
         self.assertEqual([w.options.get("text") for w in in_stage if w.options.get("text")], ["Stage °", "Move stage", "Stop stage", "Go to 0°"])
         self.assertIs(in_stage[1].options["textvariable"], panel.rte_stage_target)
-        self.assertIs(in_stage[-1].options["textvariable"], panel.rte_stage_live.variable)
         self.assertEqual([w.options["command"] for w in in_stage[2:5]], [panel._rte_stage_move, panel._rte_stage_stop, panel._rte_stage_go_to_zero])
         self.assertEqual([w.options.get("text") for w in ete.Recorder.made if w.parent is boxes and w.options.get("text")],
                          ["R_AHE:", "Ω", "μ0H_k:", "Oe", "Py μ0M_s:", "T", "Py t:", "nm", "Py ρ:", "µΩ·cm", "SRO t:", "nm", "SRO ρ:", "µΩ·cm", "Bar width:", "µm"],
@@ -653,109 +652,56 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertEqual([colours for plot, colours in shades if plot == 1][-1], {"1ω": base})
         self.assertNotIn("RTE_AUTO_FIELD_COLORS", inspect.getsource(app))
 
-    def test_instrument_commands_are_noted(self):
-        """User, 2026-12-19: "add a status to show in-situ command you use on the right like MSfourstate.py"."""
-        trace = app.InstrumentTrace()
-
-        class Connection:       # as pyvisa's: query calls write and read, write calls write_raw
-            def __init__(self):
-                self.sent = []
-            def write_raw(self, data):
-                self.sent.append(data)
-                return len(data)
-            def write(self, text):
-                return self.write_raw(text.encode("ascii"))
-            def read_raw(self):
-                return b"+1.5E-6,+2.0E-7\n"
-            def read(self):
-                return self.read_raw().decode("ascii").strip()
-            def query(self, text, delay=None):
-                self.write(text)
-                return self.read()
-            def clear(self):
-                raise OSError("VI_ERROR_TMO")
-        connection = Connection()
-        trace.watch(connection, "SR830-1")
-        self.assertEqual(connection.write.__name__, "write", "a stand-in is left as it is")
-        trace.watch(connection, "SR830-1", real_only=False)
-        self.assertEqual(connection.query("SNAP?1,2", delay=0.1), "+1.5E-6,+2.0E-7", "the answer passes through")
-        self.assertEqual(connection.write("HARM 2"), 6)
-        connection.write_raw(b"OUTP OFF")
-        self.assertEqual(connection.read(), "+1.5E-6,+2.0E-7")
-        self.assertEqual(connection.sent, [b"SNAP?1,2", b"HARM 2", b"OUTP OFF"], "sent once each, unchanged")
-        self.assertEqual([line for _at, line, _mark in trace.take()], ["SR830-1 > SNAP?1,2", "SR830-1 < +1.5E-6,+2.0E-7", "SR830-1 > HARM 2", "SR830-1 > OUTP OFF", "SR830-1 < +1.5E-6,+2.0E-7"],
-                         "a query is its command and its answer, once; the calls inside it are not noted again")
-        self.assertEqual(trace.take(), [])
-
-        def failing(text):
-            raise OSError("VI_ERROR_TMO")
-        connection.write_raw = failing
-        trace.watch(connection, "6221", real_only=False)
-        with self.assertRaises(OSError):        # the error reaches the caller as before
-            connection.write("CURR 1")
-        self.assertEqual([line for _at, line, _mark in trace.take()], ["6221 > CURR 1", "6221 ! OSError: VI_ERROR_TMO"])
-        connection.write_raw = lambda data: 3
-        trace.watch(connection, "6221", real_only=False)
-        self.assertEqual(connection.write("X"), 3, "noting works again after an error")
-        trace.take()
-        # Kept lines are limited; long texts are cut; a text that cannot be read never stops the call.
-        for number in range(app.RTE_TRACE_KEEP + 5):
-            trace.add("a", ">", number)
-        kept = trace.take()
-        self.assertEqual((len(kept), kept[-1][1:]), (app.RTE_TRACE_KEEP, (f"a > {app.RTE_TRACE_KEEP + 4}", ">")))
-        trace.add("a", "<", "x" * 500)
-        self.assertEqual(len(trace.take()[0][1]), len("a < ") + app.RTE_TRACE_TEXT_CHARS)
-
-        class Unreadable:
-            def __str__(self):
-                raise ValueError("no text")
-        trace.add("a", "<", Unreadable())
-        self.assertEqual(trace.take(), [])
-        # Every VISA connection and the stage's transactions are noted; nothing else of the instruments' code is touched.
-        source = inspect.getsource(app).replace('"', "'")
-        self.assertEqual(source.count("INSTRUMENT_TRACE.watch(instrument, "), 2)
-        self.assertEqual(source.count(".open_resource("), 2)
-        self.assertIn("INSTRUMENT_TRACE.add('Stage', '>', command)", source)
-
-    def test_the_console_counts_a_repeated_line(self):
-        class Text:
-            def __init__(self):
-                self.lines, self.state = [], "disabled"
-            def configure(self, state):
-                self.state = state
-            def index(self, where):
-                return f"{len(self.lines) + 1}.0"
-            def insert(self, where, text, tag):
-                assert self.state == "normal"
-                if text.endswith("\n"):
-                    self.lines.append(((getattr(self, "pending", None) or "") + text[:-1], tag))
-                    self.pending = None
-                else:
-                    self.pending = text
-            def delete(self, start, end):
-                if end == "end-1c":
-                    del self.lines[int(start.split(".")[0]) - 1:]
-                else:
-                    del self.lines[:int(end.split(".")[0]) - 1]
-            def see(self, where):
-                pass
+    def test_the_instrument_readings(self):
+        """User, 2026-12-19: "change the module of Instrument commands to Instruments readings:  LS643 current & temp, LS475
+        field, 6221 output current ,Stage angle, SR830 range & lock status. delete these status in other positions pls. to
+        AutoSHHV & all other modules in transport-RT."  One box right of the Auto-SHHV box, and a strip under the tab bar
+        on the other tabs, both showing the lines the page already keeps."""
         h = self.make_auto()
-        panel, text = h.panel, Text()
-        panel.rte_auto_console_last = None
-        at = 1766100000.0
-        stamp = app.time.strftime("%H:%M:%S", app.time.localtime(at))
-        panel._rte_auto_console_write(text, [(at, "SR830-1 > SNAP?1,2", ">"), (at, "SR830-1 > SNAP?1,2", ">"), (at, "SR830-1 > SNAP?1,2", ">"), (at, "6221 ! OSError: x", "!"), (at, "Stage < 100 > 5 ! x", "<")])
-        self.assertEqual(text.lines, [(f"{stamp} SR830-1 > SNAP?1,2  ×3", "sent"), (f"{stamp} 6221 ! OSError: x", "error"), (f"{stamp} Stage < 100 > 5 ! x", "reply")],
-                         "coloured by what the line is, not by signs in its text")
-        panel._rte_auto_console_write(text, [(at, "Stage < 100", "<")], left_out=7)
-        self.assertEqual(text.lines[-2:], [("… 7 more lines not shown", "time"), (f"{stamp} Stage < 100", "reply")])
-        self.assertEqual(text.state, "disabled")
-        with self.assertRaises(ValueError):     # an entry that cannot be shown: the console is left read-only (the tick goes on)
-            panel._rte_auto_console_write(text, [(at, "x")])
-        self.assertEqual(text.state, "disabled")
-        source = inspect.getsource(app.RTEPanel).replace('"', "'")
-        self.assertIn("self.rte_auto_show_commands = tk.BooleanVar(value=False)", source, "user, 2026-12-19: 'default not show pls.'")
-        self.assertIn("self._arrange_pair_by_width(panel, scan, right, gap=6,", source, "review, 2026-12-19: the pair is the Scan box and the frame right of it")
+        panel = h.panel
+        keys = ["magnet", "temperature", "field", "current", "stage", *app.PPMS_SR830_KEYS]
+        self.assertEqual([key for key, _variable in panel._rte_readings_variables()], keys)
+        lines = dict(panel._rte_readings_variables())
+        self.assertIs(lines["magnet"], panel.rte_drive_live)
+        self.assertIs(lines["temperature"], panel.rte_magnet_temperature)
+        self.assertIs(lines["field"], panel.rte_field_live)
+        self.assertIs(lines["current"], panel.ppms_current_live_var)
+        self.assertIs(lines["stage"], panel.rte_stage_live.variable)
+        (in_tab, in_tab_labels), (strip, strip_labels) = panel.rte_readings_boxes
+        self.assertEqual((in_tab.options["text"], strip.options["text"]), ("Instrument readings", "Instrument readings"))
+        self.assertIs(in_tab.parent.parent, panel.rte_auto_panel)
+        self.assertIs(strip, panel.rte_readings_strip)
+        self.assertEqual((strip.parent, strip.grid_options["row"]), (panel.rte_page_frame, 1), "under the tab bar, above the Scan and Settings boxes")
+        for labels, columns in ((in_tab_labels, 2), (strip_labels, 4)):
+            self.assertEqual(list(labels), keys)
+            self.assertEqual([(labels[key].grid_options["row"], labels[key].grid_options["column"]) for key in keys], [divmod(index, columns) for index in range(len(keys))])
+            self.assertEqual([labels[key].options["textvariable"] for key in keys], [lines[key] for key in keys])
+        # The strip on the other tabs only; the box in the Auto-SHHV row with it.
+        self.assertTrue(strip.grid_removed)
+        self.pump(h)
+        self.assertTrue(panel.rte_set_measurement("SHHV"))
+        self.assertFalse(strip.grid_removed)
+        self.pump(h)
+        self.assertTrue(panel.rte_set_measurement("Auto-SHHV"))
+        self.assertTrue(strip.grid_removed)
+        # The lock-in's line: its range and what its reference lamp says.
+        self.assertEqual(app.rte_lockin_reading_text("SR830-1", "Autorange ON", None), "SR830-1: Autorange ON, ref --")
+        key = app.PPMS_SR830_KEYS[0]
+        label = app.PPMS_SR830_LABELS[key]
+        for arguments, said in (((True,), "locked"), ((False,), "NOT locked"), ((True, True), "OVERLOAD")):
+            panel._set_connection_indicator("ppms_ref_" + key, arguments[0], fault=len(arguments) > 1)
+            self.assertEqual(lines[key].get(), f"{label}: {panel.ppms_sr830_range_vars[key].get()}, ref {said}")
+        panel._set_connection_indicator("rte_gauss", True)      # another lamp: no line changes
+        self.assertTrue(lines[key].get().endswith("ref OVERLOAD"))
+        # No commands console any more, and nothing notes the instruments' commands.
+        source = inspect.getsource(app)
+        for gone in ("INSTRUMENT_TRACE", "InstrumentTrace", "_rte_auto_console", "Instrument commands"):
+            self.assertNotIn(gone, source)
+        self.assertIn("self._rte_readings_take_over()", source)
+        # The count of connected instruments takes the lamps above the tabs (user: "the light of instruments connected seems not correct").
+        pages = inspect.getsource(app.ConnectionOverview.pages)
+        self.assertIn('pages.setdefault("Instruments", []).append(', pages)
+        self.assertEqual(app.connection_overview_text({"PHE": [], "Instruments": ["on", "off", "off"]})[1], "1 of 3 instruments connected")
 
     def test_subscripts(self):
         # User, 2026-12-19: "for the GUI show, can you make a real Subscript for V_2w, V_w, etc? for the button two y-axis label,

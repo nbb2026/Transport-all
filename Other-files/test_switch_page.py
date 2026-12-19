@@ -248,8 +248,8 @@ class SwitchPageTests(unittest.TestCase):
         self.assertIs(field_set.parent, rack.parent)
         self.assertIs(field_set.grid_options["in_"], rack)
         self.assertEqual((field_set.grid_options["row"], field_set.grid_options["column"]), (2, 6))
-        lines = [w for w in Recorder.made if w.options.get("textvariable") in (panel.rte_field_live,
-                                                                                panel.rte_drive_live)]
+        lines = [w for w in Recorder.made if "in_" in w.grid_options and w.options.get("textvariable") in (panel.rte_field_live,
+                                                                                                           panel.rte_drive_live)]     # not the readings boxes' own lines
         self.assertEqual(sorted((w.grid_options["row"], w.grid_options["column"]) for w in lines), [(0, 6), (1, 6)])
         self.assertEqual({w.grid_options["in_"] for w in lines}, {rack})
         self.assertEqual({w.parent for w in lines}, {rack.parent})

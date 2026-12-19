@@ -1911,7 +1911,7 @@ class RteStageLine:
     def set(self, text):
         self.text = str(text)
         self.variable.set(re.sub(r" \([0-9.]+ steps/°\)", "", self.text) if self.plain() else self.text)
-RTE_DEFAULT_MEASUREMENT = "SHHV"
+RTE_DEFAULT_MEASUREMENT = "Auto-SHHV"
 RTE_SCAN_BOX_FIRST = True
 RTE_PLOT_TITLE_TAIL = 'X, Y, phase vs measured field / excitation current / sample angle / pulse current'
 RTE_LIVE_BESIDE_PAD_PX = 10

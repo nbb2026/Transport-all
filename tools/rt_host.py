@@ -1508,8 +1508,9 @@ RTE_MEASUREMENTS = {
     "AHE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
 }
-# The program starts on SHHV: the page's start-up settings (2nd harmonic, Angle+Field) are that measurement's.
-RTE_DEFAULT_MEASUREMENT = "SHHV"
+# The program starts on Auto-SHHV since 2026-12-19 (user: "when open the Tranport-RT program, default to auto-SHHV module
+# pls."); before, on SHHV.  Both have the page's start-up settings (2nd harmonic, Angle+Field).
+RTE_DEFAULT_MEASUREMENT = "Auto-SHHV"
 # The Scan box on the left and the Settings box on the right (user, same request).
 RTE_SCAN_BOX_FIRST = True
 # What the Switch-OOP tab starts with (user's figure, 2026-11-27: "default settings use fig in switch mode in RT"):

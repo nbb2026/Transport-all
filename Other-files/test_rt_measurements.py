@@ -51,7 +51,7 @@ class TheTable(unittest.TestCase):
                 self.assertIn(scan, app.RTE_SCAN_MODES, name)
 
     def test_the_program_starts_on_shhv_where_the_start_up_settings_belong(self):
-        self.assertEqual(app.RTE_DEFAULT_MEASUREMENT, "SHHV")
+        self.assertEqual(app.RTE_DEFAULT_MEASUREMENT, "Auto-SHHV", 'user, 2026-12-19: "default to auto-SHHV module"')
         self.assertIn(app.RTE_DEFAULT_SCAN_MODE, app.RTE_MEASUREMENTS["SHHV"])
 
 
@@ -61,7 +61,13 @@ class ThePage(unittest.TestCase):
         guard = patch.object(app.CombinedControlApp, "_draw_nonlocal_series")
         guard.start()
         self.addCleanup(guard.stop)
-        return ete.build_page(kepco=False)
+        panel = ete.build_page(kepco=False)
+        # The program opens on Auto-SHHV since 2026-12-19; these tests are about the tabs from SHHV on.
+        self.assertEqual(panel.rte_measurement, "Auto-SHHV", 'user, 2026-12-19: "when open the Tranport-RT program, default to auto-SHHV module pls."')
+        self.assertEqual(tuple(panel.rte_scan_mode_combo.options["values"]), MEASUREMENTS["Auto-SHHV"])
+        self.assertTrue(str(panel.ppms_plot_frame.options["text"]).startswith("Auto-SHHV: "))
+        self.assertTrue(panel.rte_set_measurement("SHHV"))
+        return panel
 
     @staticmethod
     def loop_in_oop(panel):
@@ -834,7 +840,15 @@ class ThePage(unittest.TestCase):
 class SavedWithTheScan(ete.EndToEnd):
     def test_the_rows_and_the_run_settings_name_the_measurement(self):
         h = self.make()
-        self.assertEqual(h.panel.rte_measurement, "SHHV")
+        panel = h.panel
+        # The program opens on Auto-SHHV (2026-12-19) and the harness set its lock-in and times there: they are put on SHHV too.
+        ready = panel._rte_tab_snapshot()
+        self.assertTrue(panel.rte_set_measurement("SHHV"))
+        panel._rte_tab_restore(ready)
+        panel.ppms_simple_mode.set("Angle")
+        panel._rte_mode_changed()
+        for variable, value in zip(panel.ppms_simple_range, ("0", "10", "10")):
+            variable.set(value)
         self.start(h)
         h.showerror.assert_not_called()
         rows = self.rows(h)

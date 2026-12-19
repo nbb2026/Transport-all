@@ -100,7 +100,7 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
 
 - They are one page: the instruments stay connected, and the settings stay as
   they are, when another measurement's tab is chosen. Only the list of scans
-  and the plots' title follow the measurement. The program starts on SHHV.
+  and the plots' title follow the measurement. The program starts on Auto-SHHV (since 2026-12-19; before, on SHHV).
 - **How a run is saved** (one rule since 2026-11-28). The folder and the file
   name are asked under the measurement's name ("AHE: folder to save the run
   in", "AHE: file name"). The run is `<folder>/<name>/` (`<name>_01`, ... when

@@ -307,6 +307,7 @@ class ThePage(unittest.TestCase):
             guard = patch.object(app.messagebox, name, Mock(return_value=answer))
             self.box[name] = guard.start()
             self.addCleanup(guard.stop)
+        panel.rte_set_measurement("SHHV")       # the program opens on Auto-SHHV since 2026-12-19
         return panel, mainframe
 
     @staticmethod

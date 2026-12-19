@@ -63,8 +63,9 @@ class TheTabs(unittest.TestCase):
         self.assertEqual(self.titles(), ("PHE", "SHHV", "Auto-SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP", "Log"))
         notebook = self.a.notebook
         self.assertEqual(notebook.select(), str(self.a.rte_panel_tab))
-        self.assertEqual(notebook.tab("current", "text"), "SHHV")
-        self.assertEqual(self.a.rte_panel.rte_measurement, "SHHV")
+        # User, 2026-12-19: "when open the Tranport-RT program, default to auto-SHHV module pls." (was SHHV).
+        self.assertEqual(notebook.tab("current", "text"), "Auto-SHHV")
+        self.assertEqual(self.a.rte_panel.rte_measurement, "Auto-SHHV")
 
     def test_2_choosing_a_tab_brings_the_one_page_there_with_its_scans(self):
         notebook, panel = self.a.notebook, self.a.rte_panel

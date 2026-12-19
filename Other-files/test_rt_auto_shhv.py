@@ -114,9 +114,16 @@ class TheFit(unittest.TestCase):
         self.assertAlmostEqual(lines["dl_points"][0][0], 1.0 / ((6998.0 + hk) * 1e-4))
         self.assertAlmostEqual(lines["fl_points"][4][0], 1.0 / (999.0 * 1e-4))
         self.assertAlmostEqual(app.rte_auto_lines(fits, rahe, hk, rphe, 3.0, 0.99, 6.0, source_nm=14.1)["xi_DL"], 0.2406 * h_dl / 2.0, places=3, msg="twice the read current: half the efficiency for the same field")
-        # Without R_PHE (before the 1ω scan) B is shown as it is, without a line; a bad box gives no damping-like points.
+        # Without R_PHE (before the 1ω scan) B is shown as it is, with its line through zero from the first field on (user,
+        # 2026-12-19: "also fit for field-like, should cross zero point") but no H_FL + H_Oe yet; a bad box gives no damping-like points.
         early = app.rte_auto_lines(fits[:1], rahe, hk, None, 1.5)
-        self.assertEqual((early["dl_line"], early["fl_line"], early["H_DL_oe"]), (None, None, None))
+        self.assertEqual((early["dl_line"], early["H_DL_oe"], early["H_FL_plus_Oe_oe"]), (None, None, None))
+        self.assertEqual(early["fl_line"][1], 0.0)
+        self.assertAlmostEqual(early["fl_line"][0], fits[0]["B"] * fits[0]["field_oe"] * 1e-4)
+        both = app.rte_auto_lines(fits, rahe, hk, None, 1.5)
+        used = [(x, y) for x, y, keep in both["fl_points"] if keep]
+        self.assertAlmostEqual(both["fl_line"][0], sum(x * y for x, y in used) / sum(x * x for x, _y in used))
+        self.assertAlmostEqual(app.rte_auto_lines(fits, rahe, hk, rphe, 1.5)["fl_line"][0] * rphe, both["fl_line"][0], msg="the same line, over R_PHE")
         self.assertAlmostEqual(early["fl_points"][0][1], fits[0]["B"])
         self.assertEqual(app.rte_auto_lines(fits, None, hk, rphe, 1.5)["dl_points"], [])
 

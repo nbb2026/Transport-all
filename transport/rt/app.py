@@ -11822,7 +11822,7 @@ class RTEPanel(PPMSPanel):
                                 '1/(μ0H_k + μ0H) (1/T)', 'A (10⁻³)', said[0] if lines['H_DL_oe'] is not None else '', self._draw_plot_grid, y_span=RTE_AUTO_DL_Y_SPAN, y_tick=RTE_AUTO_DL_Y_TICK)
         rte_auto_draw_line_plot(canvases[3], [(x, y * 1e3, keep) for x, y, keep in lines['fl_points']], lines['fl_line'] and tuple(1e3 * value for value in lines['fl_line']),
                                 '1/μ0H (1/T)', 'B (10⁻³)',
-                                f"H_FL + H_Oe = {lines['H_FL_plus_Oe_oe']:.3f} Oe" if lines['H_FL_plus_Oe_oe'] is not None else '', self._draw_plot_grid)
+                                f"H_FL + H_Oe = {lines['H_FL_plus_Oe_oe']:.3f} Oe" if lines['H_FL_plus_Oe_oe'] is not None else 'H_FL + H_Oe after the 1ω scan (R_PHE)' if lines['fl_line'] else '', self._draw_plot_grid)
     def _rte_auto_save_fit(self, folder):
         data = self.__dict__.get('rte_auto_data') or {}
         lines = self._rte_auto_lines()
@@ -13284,9 +13284,9 @@ def rte_auto_lines(fits, rahe_ohm, hk_oe, rphe_ohm, current_ma, ms_t=None, py_nm
     scale = rphe_ohm if rphe_ohm and rphe_ohm > 0.0 else None
     found["fl_points"] = [(1.0 / (fit["field_oe"] * 1e-4), fit["B"] / (scale or 1.0), fit["field_oe"] >= RTE_AUTO_LINE_MIN_FIELD_OE) for fit in fits]
     used = [(x, y) for x, y, keep in found["fl_points"] if keep]
-    if scale and used:
+    if used:        # through zero, from the first field on (user, 2026-12-19: "also fit for field-like, should cross zero point")
         slope = sum(x * y for x, y in used) / sum(x * x for x, _ in used)
-        found.update(fl_line=(slope, 0.0), H_FL_plus_Oe_oe=slope * 1e4)
+        found.update(fl_line=(slope, 0.0), H_FL_plus_Oe_oe=slope * 1e4 if scale else None)
     return found
 RTE_SUBSCRIPT_PARTS = re.compile(r"_([0-9A-Za-zω]+)|(?<=μ)(0)")
 RTE_SUBSCRIPT_SIZE = 0.78       # of the text's font size

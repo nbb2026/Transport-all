@@ -114,7 +114,7 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
      rounded to the step; taken in -180° ... 180° so the scan stays inside ±360°). The plots and the fit then count α'
      from the maximum the field sweeps of 995 Oe and more give themselves (same fit, joined by amplitude);
   3. 1ω at 1000 G, 0.5 mA, SR830-1 harmonic 1, same stage range.
-  Step, Loops, Round trip, Settle s and Acquire s are the tab's. Each scan is an ordinary run (`SHHV_<date>_<time>`)
+  Step, Loops, Round trip, Settle s and Acquire s are the tab's. Each scan is an ordinary run (`SHHV_<date>_<time>`, the 1ω scan `PHE_<date>_<time>`)
   whose log's `run_prepared` has `auto_shhv` (step, name, and from step 2 `maximum_fit_deg`, `centre_deg`, the fit,
   the pre-scan's folder). A line under the scan's status shows each step (done / running with its % and field /
   waiting) and the whole workflow's %, at every point. The workflow ends when a scan is stopped or fails, an output

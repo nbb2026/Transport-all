@@ -442,7 +442,7 @@ SOURCE_REPLACE = (
     ("        typed = ask_scan_file_stem(self.root, f'{self.ppms_page_name} file name')\n",
      "        typed = '' if self._rte_auto_launching() else ask_scan_file_stem(self.root, f'{self._rte_run_name()}: file name')\n"),
     ("        stem = typed or time.strftime(f'{self.ppms_page_name}_%Y%m%d_%H%M%S')\n",
-     '        run_name = self._rte_run_name()\n'),
+     '        run_name = self._rte_auto_run_name() or self._rte_run_name()\n'),
     ('                recorder = SHHVScanRecorder(Path(folder), stem, self.ppms_page_name)\n',
      '                recorder = SHHVScanRecorder(Path(folder), typed, run_name)\n'),
     ('            self.ppms_live_csv_path, self.ppms_live_csv_fields = path, None\n', ''),
@@ -1672,6 +1672,8 @@ SOURCE_REPLACE = (
             self.start_ppms_field_scan()
     def _rte_auto_launching(self) -> bool:
         return bool((self.__dict__.get('rte_auto') or {}).get('launching'))
+    def _rte_auto_run_name(self) -> str:
+        return RTE_AUTO_RUN_NAMES.get((self.__dict__.get('rte_auto') or {}).get('step'), '') if self._rte_auto_launching() else ''
     def _rte_auto_folder(self) -> str:
         return (self.__dict__.get('rte_auto') or {}).get('folder', '') if self._rte_auto_launching() else ''
     def _ask_scan_start(self, title, question, expected, warning='', **options) -> bool:
@@ -1745,7 +1747,7 @@ SOURCE_REPLACE = (
                     f'2. 2ω at the fields {rte_outer_values_text(fields, 80)}, {current_text} mA RMS, over 360° with that maximum in the middle.\n'
                     f'3. 1ω at {RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA RMS, over the same stage range.\n\n'
                     'Step, Loops, Round trip, Settle s and Acquire s are the start values of this tab (its boxes are not shown). Each scan is saved as a run of its own '
-                    '(SHHV_<date>_<time>), all three and the fit in one new folder AutoSHHV_<date>_<time> inside the folder chosen next, and ends as every scan does: the 6221 and then the magnet supply are zeroed, the stage stays. '
+                    '(SHHV_<date>_<time>, the 1ω scan PHE_<date>_<time>), all three and the fit in one new folder AutoSHHV_<date>_<time> inside the folder chosen next, and ends as every scan does: the 6221 and then the magnet supply are zeroed, the stage stays. '
                     'A scan that is stopped, fails, or leaves an output not confirmed at zero ends the workflow, and so does a pre-scan without a clear maximum.\n\n'
                     f'The Newmark stage turns the SAMPLE HOLDER with its wires attached, at {NEWMARK_SPEED_DEG_S:g}°/s, to angles anywhere between '
                     f'-{NEWMARK_CABLE_LIMIT_DEG:g}° and +{NEWMARK_CABLE_LIMIT_DEG:g}° of the stage zero (absolute moves). Can the wires follow?\n\nStart the workflow?')
@@ -1917,6 +1919,7 @@ def lakeshore_temperature_show(variable, widget, controller, chosen: bool) -> st
 RTE_GEOMETRY_TABS = ("SSE",)
 RTE_MATRIX_TABS = ("Auto-SHHV",)
 RTE_RUN_NAMES = {"Auto-SHHV": "SHHV"}
+RTE_AUTO_RUN_NAMES = {3: "PHE"}       # the workflow's 1ω scan (user, 2026-12-19: "the 1w scan should be named as PHE_...")
 RTE_GEOMETRY_BUTTONS = (("H ∥ I", "H∥I"), ("H ⊥ I", "H⊥I"))
 
 

@@ -243,8 +243,9 @@ class TheWorkflow(ete.OuterScanTests):
         h.askstring.assert_not_called()
         runs = self.runs(h)
         self.assertEqual(len(runs), 3)
-        for folder, _events, _rows in runs:
-            self.assertRegex(folder.name, r"^SHHV_\d{8}_\d{6}(_\d+)?$")
+        for (folder, _events, _rows), name in zip(runs, ("SHHV", "SHHV", "PHE")):       # user, 2026-12-19: "the 1w scan should be named as PHE_..."
+            self.assertRegex(folder.name, rf"^{name}_\d{{8}}_\d{{6}}(_\d+)?$")
+            self.assertEqual(sorted(path.name for path in folder.iterdir())[:2], [f"{folder.name}.csv", f"{folder.name}.log"])
         prepared = [events[0] for _folder, events, _rows in runs]
         self.assertEqual([p["auto_shhv"]["step"] for p in prepared], [1, 2, 3])
         self.assertEqual([p["auto_shhv"]["name"] for p in prepared], ["2ω pre-scan", "2ω field sequence", "1ω scan"])

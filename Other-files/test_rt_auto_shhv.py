@@ -608,8 +608,11 @@ class TheWorkflow(ete.OuterScanTests):
         h = self.make_auto(maximum=-95.0)
         panel = h.panel
         drawn = []
+        shades = []
+
         def draw(canvas, series, x_label, y_label, *args, **options):
             if canvas in panel.rte_auto_canvases:       # not the page's other plots
+                shades.append((panel.rte_auto_canvases.index(canvas), dict(options.get("series_colors") or {})))
                 drawn.append((panel.rte_auto_canvases.index(canvas), {name: len(points) for name, points in series.items()}, x_label, options.get("angle_x_range"), {name: list(points) for name, points in series.items()}))
         panel._draw_nonlocal_series = draw
         self.press(h)
@@ -626,6 +629,15 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertEqual(sum(after[0][1].values()), 1)
         self.assertTrue(all(entry[0] != 1 or "pre-scan" not in entry[1] for entry in drawn), "the 1ω plot never shows it")
         self.assertEqual(len(panel.rte_auto_data["pre"]), 13)
+        # The colours of the SHHV tab's own Angle+Field plot (user, 2026-12-19: "the field scan use the color-series before"):
+        # shades of SR830-1's colour, one per field; the pre-scan and the 1ω scan in that colour.
+        base = app.PPMS_METER_COLORS["830_a"]
+        last = [colours for plot, colours in shades if plot == 0][-1]
+        self.assertEqual(sorted(last.values()), sorted(app.RTEPanel._ppms_frequency_plot_colors(base, {0: 0, 1: 1}).values()))
+        self.assertEqual(len(set(last.values())), 2)
+        self.assertEqual([colours for plot, colours in shades if plot == 0 and colours][0], {"pre-scan": base})
+        self.assertEqual([colours for plot, colours in shades if plot == 1][-1], {"1ω": base})
+        self.assertNotIn("RTE_AUTO_FIELD_COLORS", inspect.getsource(app))
 
     def test_instrument_commands_are_noted(self):
         """User, 2026-12-19: "add a status to show in-situ command you use on the right like MSfourstate.py"."""

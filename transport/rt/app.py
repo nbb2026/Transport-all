@@ -11795,14 +11795,17 @@ class RTEPanel(PPMSPanel):
         series, colors = {}, {}
         for number, (index, points) in enumerate((data.get('v2w') or {}).items()):
             name = f'#{index} {sum(p[3] for p in points) / len(points):.0f} Oe'
-            series[name], colors[name] = [(p[0], p[1]) for p in points], RTE_AUTO_FIELD_COLORS[number % len(RTE_AUTO_FIELD_COLORS)]
+            series[name], colors[name] = [(p[0], p[1]) for p in points], number
+        # The fields in shades of SR830-1's colour, as the SHHV tab's Angle+Field plot draws them (user, 2026-12-19: "the field scan use the color-series before").
+        base = PPMS_METER_COLORS['830_a']
+        colors = self._ppms_frequency_plot_colors(base, colors)
         first = {'1ω': [(p[0], p[1]) for p in data.get('v1w') or ()]}
         centred, pre = ("α' (°), from the 2ω maximum at 180°", (0.0, 360.0)), data.get('pre') or ()
         if pre and not series:      # until the field sequence's first point replaces it
-            series, colors, first_axis = {RTE_AUTO_PRE_NAME: list(pre)}, {RTE_AUTO_PRE_NAME: RTE_AUTO_FIELD_COLORS[0]}, (f'Stage angle (°), pre-scan at {RTE_AUTO_PRE_FIELD_G} G', tuple(sorted(float(v) for v in RTE_AUTO_PRE_RANGE)))
+            series, colors, first_axis = {RTE_AUTO_PRE_NAME: list(pre)}, {RTE_AUTO_PRE_NAME: base}, (f'Stage angle (°), pre-scan at {RTE_AUTO_PRE_FIELD_G} G', tuple(sorted(float(v) for v in RTE_AUTO_PRE_RANGE)))
         else:
             first_axis = centred
-        for canvas, drawn, label, shades, (x_label, x_range) in ((canvases[0], series, 'Y voltage', colors, first_axis), (canvases[1], first, 'X voltage', {'1ω': RTE_AUTO_FIELD_COLORS[2]}, centred)):
+        for canvas, drawn, label, shades, (x_label, x_range) in ((canvases[0], series, 'Y voltage', colors, first_axis), (canvases[1], first, 'X voltage', {'1ω': base}, centred)):
             self._draw_nonlocal_series(canvas, drawn, x_label, label, 'Waiting for the Auto-SHHV scans', markers=True, marker_radius=1.5,
                                        auto_voltage_unit=True, show_legend=False, series_colors=shades, angle_x_range=x_range)
         lines = self._rte_auto_lines()
@@ -13223,7 +13226,6 @@ RTE_AUTO_SOURCE_RHO_UOHM_CM = 250.0
 RTE_AUTO_PY_RHO_UOHM_CM = 70.0
 RTE_AUTO_LINE_MIN_FIELD_OE = 995.0      # the 1000 G step reads 999 Oe and belongs to the line
 RTE_AUTO_FIT_MIN_POINTS = 12
-RTE_AUTO_FIELD_COLORS = ("#7b1fa2", "#303f9f", "#1976d2", "#0097a7", "#388e3c", "#9e9d24", "#f9a825", "#ef6c00", "#d32f2f", "#6d4c41", "#455a64", "#000000")
 RTE_AUTO_PLOT_TITLES = ("V_2ω (SR830-1 Y) vs α", "V_ω (SR830-1 X) vs α", "Damping-like: R_2ω(DL+ANE) / R_AHE vs 1/(μ0H_k + μ0H)", "Field-like: R_2ω(FL+Oe) / R_PHE vs 1/μ0H")
 def rte_auto_least_squares(basis, values) -> list[float]:
     """Coefficients of the least-squares sum of the basis columns (rows of ``basis``) for ``values``."""

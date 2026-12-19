@@ -164,7 +164,7 @@ SOURCE_REPLACE = (
      (
          '    def rte_measurement_busy(self) -> bool:\n'
          '        state = self.__dict__\n'
-         "        return bool(state.get('ppms_environment_busy') or state.get('ppms_field_scan_running') or state.get('rte_closed') or state.get('rte_stage_prompt_open'))\n"
+         "        return bool(state.get('ppms_environment_busy') or state.get('ppms_field_scan_running') or state.get('rte_closed') or state.get('rte_stage_prompt_open') or state.get('rte_auto'))\n"
          '    def _rte_tab_boxes(self):\n'
          '        state, boxes = self.__dict__, {name: self.__dict__[name] for name in RTE_TAB_BOXES if self.__dict__.get(name) is not None}\n'
          '        for name in RTE_TAB_BOX_GROUPS:\n'
@@ -438,9 +438,9 @@ SOURCE_REPLACE = (
     # The names of the files and of the CSV's columns and the log's fields are as they were: the analysis scripts
     # read them.
     ("        folder = filedialog.askdirectory(parent=self.root, title=f'{self.ppms_page_name} live CSV folder')\n",
-     "        folder = filedialog.askdirectory(parent=self.root, title=f'{self._rte_run_name()}: folder to save the run in')\n"),
+     "        folder = self._rte_auto_folder() or filedialog.askdirectory(parent=self.root, title=f'{self._rte_run_name()}: folder to save the run in')\n"),
     ("        typed = ask_scan_file_stem(self.root, f'{self.ppms_page_name} file name')\n",
-     "        typed = ask_scan_file_stem(self.root, f'{self._rte_run_name()}: file name')\n"),
+     "        typed = '' if self._rte_auto_launching() else ask_scan_file_stem(self.root, f'{self._rte_run_name()}: file name')\n"),
     ("        stem = typed or time.strftime(f'{self.ppms_page_name}_%Y%m%d_%H%M%S')\n",
      '        run_name = self._rte_run_name()\n'),
     ('                recorder = SHHVScanRecorder(Path(folder), stem, self.ppms_page_name)\n',
@@ -1247,6 +1247,192 @@ SOURCE_REPLACE = (
                 self.thread_log(f'{self.ppms_page_name} ' + lakeshore_temperature_warning(controller.short_label, level))
     def _rte_magnet_progress(self, reading):
 """),
+    # Auto-SHHV's workflow (see RTE_AUTO_TABS below): Start scan on that tab starts it; its three scans are ordinary
+    # scans whose start question, folder and file name are answered by the workflow (one question and one folder at
+    # its start); a scan's end starts the next; a line under the scan's status says where the workflow is.
+    ("        self.rte_start_button = ttk.Button(scan_rows, text='Start scan', command=self.start_ppms_field_scan)\n",
+     "        self.rte_start_button = ttk.Button(scan_rows, text='Start scan', command=self._rte_start_pressed)\n"),
+    ("            run_settings['magnet_supply'] = self._rte_magnet_settings(supply, mode, ramp_rate, ramp_s)\n",
+     "            run_settings['magnet_supply'] = self._rte_magnet_settings(supply, mode, ramp_rate, ramp_s)\n"
+     "            run_settings.update(self._rte_auto_run_settings())\n"),
+    ("                    self.ppms_field_scan_status_var.set(status)\n                    self._update_ppms_control_ui()\n            self.rte_scan_outputs = None\n",
+     "                    self.ppms_field_scan_status_var.set(status)\n                    self._update_ppms_control_ui()\n"
+     "                    self._rte_auto_scan_ended(outcome, results)\n            self.rte_scan_outputs = None\n"),
+    ("        show_trimmed(self.rte_status_label, self.ppms_field_scan_status_var)\n",
+     "        show_trimmed(self.rte_status_label, self.ppms_field_scan_status_var)\n"
+     "        self.rte_auto_line = tk.StringVar(value=RTE_AUTO_IDLE_TEXT)\n"
+     "        self.rte_auto_label = ttk.Label(scan_status, width=1, wraplength=0)\n"
+     "        self.rte_auto_label.grid(row=1, column=0, columnspan=2, sticky='ew', padx=(4, 0))\n"
+     "        show_trimmed(self.rte_auto_label, self.rte_auto_line)\n"
+     "        self.rte_auto_label.grid_remove()\n"),
+    ("    def _rte_show_tab_stage_parts(self):\n        state = self.__dict__\n",
+     "    def _rte_show_tab_stage_parts(self):\n        state = self.__dict__\n"
+     "        if state.get('rte_auto_label') is not None:\n"
+     "            (self.rte_auto_label.grid if state.get('rte_measurement') in RTE_AUTO_TABS else self.rte_auto_label.grid_remove)()\n"),
+    ("    def _rte_show_point(self, row, progress):\n        if self.rte_closed or self.closing:\n            return\n",
+     "    def _rte_show_point(self, row, progress):\n        if self.rte_closed or self.closing:\n            return\n        self._rte_auto_show(point=(progress, row))\n"),
+    ("    def _rte_apply_pulse(self):\n", r"""    def _rte_start_pressed(self):
+        if self.__dict__.get('rte_measurement') in RTE_AUTO_TABS:
+            self._rte_auto_start()
+        else:
+            self.start_ppms_field_scan()
+    def _rte_auto_launching(self) -> bool:
+        return bool((self.__dict__.get('rte_auto') or {}).get('launching'))
+    def _rte_auto_folder(self) -> str:
+        return (self.__dict__.get('rte_auto') or {}).get('folder', '') if self._rte_auto_launching() else ''
+    def _ask_scan_start(self, title, question, expected, warning='', **options) -> bool:
+        if self._rte_auto_launching():
+            return True
+        return super()._ask_scan_start(title, question, expected, warning, **options)
+    def _rte_auto_boxes(self):
+        return (*self.ppms_simple_range[:2], self.rte_outer_ranges[RTE_AUTO_SCAN][0], self.ppms_transport_current_var, self._ppms_harmonic_var('830_a'))
+    def _rte_auto_run_settings(self) -> dict:
+        auto = self.__dict__.get('rte_auto')
+        if not auto or not self._rte_auto_launching():
+            return {}
+        details = dict(step=auto['step'], steps=len(RTE_AUTO_STEPS), name=RTE_AUTO_STEPS[auto['step'] - 1])
+        if auto.get('fit'):
+            details.update(maximum_fit_deg=auto['fit']['angle_deg'], centre_deg=auto['range'][2], fit=auto['fit'], pre_scan_folder=auto.get('pre_scan_folder', ''))
+        return {'auto_shhv': details}
+    def _rte_auto_show(self, ended='', point=None):
+        line, auto = self.__dict__.get('rte_auto_line'), self.__dict__.get('rte_auto')
+        if line is None or (point is not None and not auto):
+            return
+        if auto and ended == 'completed':
+            self.rte_auto_text = rte_auto_progress_text(len(RTE_AUTO_STEPS) + 1, auto.get('range'), auto['fields_count'])
+        elif auto and not ended:
+            done, total, field = 0, self.__dict__.get('ppms_field_scan_total') or 0, None
+            if point is not None:
+                done, field = point[0], point[1].get('outer_field_index')
+            self.rte_auto_text = rte_auto_progress_text(auto['step'], auto.get('range'), auto['fields_count'], done / total if total and point is not None else 0.0, field)
+        line.set(self.__dict__.get('rte_auto_text', RTE_AUTO_IDLE_TEXT) + (f' || {ended}' if ended else ''))
+    def _rte_auto_stop_pressed(self) -> bool:
+        return self.ppms_field_scan_stop_event.is_set() or self.rte_stage_stop_event.is_set()
+    def _rte_auto_start(self):
+        try:
+            self._require_ppms_control_ready()
+            if self.ppms_field_scan_running or self.__dict__.get('rte_auto'):
+                raise RuntimeError('A scan is running')
+            if self.ppms_simple_mode.get() != RTE_AUTO_SCAN:
+                self.ppms_simple_mode.set(RTE_AUTO_SCAN)
+                self._rte_mode_changed()
+            step = abs(float(self.ppms_simple_range[2].get()))
+            if not math.isfinite(step) or not 0 < step <= RTE_AUTO_MAX_STEP_DEG:
+                raise ValueError(f'Auto-SHHV: the step must be above 0° and at most {RTE_AUTO_MAX_STEP_DEG:g}° (the 2ω maximum is found from the pre-scan)')
+            fields_text = self.rte_outer_ranges[RTE_AUTO_SCAN][0].get()
+            fields = rte_outer_list_plan(fields_text)
+            current_text = self.ppms_transport_current_var.get()
+            if '830_a' not in self._ppms_selected_lockins()[0]:
+                raise ValueError('Auto-SHHV finds the 2ω maximum from the Y of SR830-1: connect it and tick its Measure box')
+            loops, trips = max(1, int(float(self.ppms_field_scan_loop_var.get()))), 2 if self.rte_round_trip.get() else 1
+            per_point = float(self.ppms_field_scan_stable_var.get()) + float(self.ppms_acquisition_time_var.get())
+            sweeps = (len(fields) + 2) * loops * trips
+            least_s = sweeps * ((360.0 / step + 1) * per_point + 360.0 / NEWMARK_SPEED_DEG_S)
+        except Exception as error:
+            messagebox.showerror('Auto-SHHV', str(error), parent=self.root)
+            return
+        least_text = self._format_scan_duration(least_s)
+        question = ('Auto-SHHV runs three Angle+Field scans one after another, with no further question:\n\n'
+                    f'1. 2ω pre-scan at {RTE_AUTO_PRE_FIELD_G} G, stage {RTE_AUTO_PRE_RANGE[0]}° to {RTE_AUTO_PRE_RANGE[1]}° in {step:g}° steps, {current_text} mA RMS. '
+                    'The stage angle of the 2ω maximum is taken from it (SR830-1 Y, fit of offset + amplitude x cos(angle - maximum), rounded to the step).\n'
+                    f'2. 2ω at the fields {rte_outer_values_text(fields, 80)}, {current_text} mA RMS, over 360° with that maximum in the middle.\n'
+                    f'3. 1ω at {RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA RMS, over the same stage range.\n\n'
+                    'Step, Loops, Round trip, Settle s and Acquire s are those of this tab. Each scan is saved as a run of its own '
+                    '(SHHV_<date>_<time>) in the folder chosen next, and ends as every scan does: the 6221 and then the magnet supply are zeroed, the stage stays. '
+                    'A scan that is stopped, fails, or leaves an output not confirmed at zero ends the workflow, and so does a pre-scan without a clear maximum.\n\n'
+                    f'The Newmark stage turns the SAMPLE HOLDER with its wires attached, at {NEWMARK_SPEED_DEG_S:g}°/s, to angles anywhere between '
+                    f'-{NEWMARK_CABLE_LIMIT_DEG:g}° and +{NEWMARK_CABLE_LIMIT_DEG:g}° of the stage zero (absolute moves). Can the wires follow?\n\nStart the workflow?')
+        warning = (f'Auto-SHHV runs three scans one after another with no further question. The stage turns the SAMPLE HOLDER with its wires attached to angles anywhere between '
+                   f'-{NEWMARK_CABLE_LIMIT_DEG:g}° and +{NEWMARK_CABLE_LIMIT_DEG:g}° of the stage zero, the positive side included: can the wires follow?')
+        if not self._ask_scan_start('Auto-SHHV', question, f'at least {least_text}', warning, parent=self.root):
+            return
+        folder = filedialog.askdirectory(parent=self.root, title='Auto-SHHV: folder to save the three runs in')
+        if not folder:
+            return
+        self.rte_auto = dict(step=0, folder=folder, step_deg=step, fields=fields_text, fields_count=len(fields), current=current_text,
+                             saved=[variable.get() for variable in self._rte_auto_boxes()], launching=False)
+        self.thread_log(f'Auto-SHHV started: 2ω pre-scan at {RTE_AUTO_PRE_FIELD_G} G, then 2ω at {len(fields)} field(s) and 1ω at {RTE_AUTO_1W_FIELD_G} G / {RTE_AUTO_1W_CURRENT_MA} mA centred on the 2ω maximum; runs in {folder}')
+        self._rte_auto_next()
+    def _rte_auto_next(self):
+        auto = self.__dict__.get('rte_auto')
+        if not auto:
+            return
+        if self.closing or self.rte_closed or self.__dict__.get('rte_measurement') not in RTE_AUTO_TABS or self.ppms_simple_mode.get() != RTE_AUTO_SCAN:
+            self._rte_auto_end('ended: the Auto-SHHV tab or its Angle+Field scan was left')
+            return
+        if auto['step'] and self._rte_auto_stop_pressed():
+            self._rte_auto_end(f"ended: Stop, an OFF button or Stop stage was pressed after scan {auto['step']}")
+            return
+        auto['step'] += 1
+        step = auto['step']
+        start, stop = RTE_AUTO_PRE_RANGE if step == 1 else (f'{auto["range"][0]:g}', f'{auto["range"][1]:g}')
+        fields, current, harmonic = ((RTE_AUTO_PRE_FIELD_G, auto['current'], '2'), (auto['fields'], auto['current'], '2'), (RTE_AUTO_1W_FIELD_G, RTE_AUTO_1W_CURRENT_MA, '1'))[step - 1]
+        for variable, value in zip(self._rte_auto_boxes(), (start, stop, fields, current, harmonic)):
+            variable.set(value)
+        self._rte_auto_show()
+        auto['launching'] = True
+        try:
+            self.start_ppms_field_scan()
+        except Exception as error:
+            auto['launching'] = False
+            self._rte_auto_end(f'ended: scan {step} of {len(RTE_AUTO_STEPS)} was not started ({error})')
+            raise
+        finally:
+            auto['launching'] = False
+        self._rte_auto_watch(step)
+    def _rte_auto_watch(self, step):
+        auto = self.__dict__.get('rte_auto')
+        if not auto or auto['step'] != step or self.ppms_field_scan_running:
+            return
+        if self.ppms_environment_busy or self.__dict__.get('rte_stage_prompt_open', False):
+            self.root.after(RTE_AUTO_WATCH_MS, lambda: self._rte_auto_watch(step))
+            return
+        self._rte_auto_end(f'ended: scan {step} of {len(RTE_AUTO_STEPS)} was not started')
+    def _rte_auto_scan_ended(self, outcome, results):
+        auto = self.__dict__.get('rte_auto')
+        if not auto:
+            return
+        step = auto['step']
+        if self._rte_auto_stop_pressed():
+            self._rte_auto_end(f'ended: Stop, an OFF button or Stop stage was pressed in scan {step} of {len(RTE_AUTO_STEPS)}')
+            return
+        if outcome != 'completed' or not results or 'FAILED' in ' '.join(map(str, results.values())):
+            self._rte_auto_end(f'ended: scan {step} of {len(RTE_AUTO_STEPS)} {outcome}' + ('' if outcome != 'completed' else ', an output was not confirmed at zero'))
+            return
+        if step == 1:
+            try:
+                key = f"sr830_{self._ppms_sr830_address(self.ppms_instrument_controllers['830_a'].resource_name)}_y_v"       # 2ω is in Y (B23B, 2026-12-18: Y 1.3-1.95 µV, X 0.1 µV)
+                rows = self.ppms_field_scan_rows
+                fit = rte_auto_maximum([row.get('stage_angle_deg') if isinstance(row.get('stage_angle_deg'), (int, float)) else row.get('stage_target_deg') for row in rows], [row.get(key) for row in rows])
+                auto.update(fit=fit, range=rte_auto_range(fit['angle_deg'], auto['step_deg']), pre_scan_folder=str(self.__dict__.get('rte_run_folder') or ''))
+            except Exception as error:
+                self._rte_auto_end(f'ended: no 2ω maximum from the pre-scan ({error})', dialog=True)
+                return
+            low, high, centre = auto['range']
+            self.thread_log(f"Auto-SHHV: 2ω maximum at stage {fit['angle_deg']:.2f}° (amplitude {fit['amplitude_v'] * 1e6:.4g} µV, residual {fit['residual_rms_v'] * 1e6:.3g} µV rms, {fit['points']} points); "
+                            f'the next scans run from {low:g}° to {high:g}°, centred on {centre:g}°')
+        if step >= len(RTE_AUTO_STEPS):
+            self._rte_auto_end('completed')
+            return
+        self._rte_auto_show()
+        self.root.after(RTE_AUTO_GAP_MS, self._rte_auto_next)
+    def _rte_auto_end(self, text, dialog=False):
+        auto = self.__dict__.get('rte_auto')
+        if not auto:
+            return
+        self._rte_auto_show(text)
+        self.rte_auto = None
+        if self.__dict__.get('rte_measurement') in RTE_AUTO_TABS and self.ppms_simple_mode.get() == RTE_AUTO_SCAN:
+            for variable, value in zip(self._rte_auto_boxes(), auto['saved']):
+                variable.set(value)
+            if text == 'completed' and not self.closing and not self.rte_closed:
+                self._ppms_apply_selected_harmonic('830_a')     # SR830-1 back on the harmonic its box shows (the 1ω scan left it on 1)
+        self.thread_log(f'Auto-SHHV {text}')
+        self._update_ppms_control_ui()
+        if dialog and not self.closing and not self.rte_closed:
+            self._rte_dialog('Auto-SHHV', f'The workflow {text}.\n\nThe pre-scan is saved; the other scans were not run.')
+    def _rte_apply_pulse(self):
+"""),
 )
 
 # ---- The magnet supply's temperature state (see "The LS643's temperature state" in SOURCE_REPLACE) ------------------
@@ -1296,6 +1482,88 @@ RTE_GEOMETRY_TABS = ("SSE",)
 RTE_MATRIX_TABS = ("Auto-SHHV",)
 RTE_RUN_NAMES = {"Auto-SHHV": "SHHV"}
 RTE_GEOMETRY_BUTTONS = (("H ∥ I", "H∥I"), ("H ⊥ I", "H⊥I"))
+
+
+# ---- Auto-SHHV's workflow (user, 2026-12-19, by the data session: "first scan 2w at 7000Oe from 0 to -360degree, then
+# calculate the max 2w corresponding angle. then scan a new angle to set the max at the middle of the scan. the angle
+# range is from -360 to 360degree. scan a 2w field sequence at1.5mA then 1w at 1000Oe/0.5mA. ... the Auto-SHHV is
+# existing just change the workflow. only a start button and can show the process of workflow pls.").
+# Start scan on that tab runs three Angle+Field scans, each an ordinary scan with its own run folder:
+#   1. the pre-scan at 7000 G, stage 0° to -360°, 2nd harmonic, the tab's read current (1.5 mA at start-up);
+#   2. the tab's Outer field G list (7000 ... 1000 at start-up), 2nd harmonic, same current, from centre - 180° to
+#      centre + 180°, where centre is the stage angle of the pre-scan's 2ω maximum (so both ends are at the minimum);
+#   3. 1000 G, 0.5 mA, 1st harmonic, same stage range.
+# The reason (data session, B23B-0C runs of 2026-12-18): V_2ω at stage -360° reads 65-250 nV above 0°, a kink where
+# the scan's ends meet; at the 2ω minimum it does not change the fitted terms, 90° away it adds to the damping-like one.
+# My choices: the maximum is that of a least-squares offset + cos + sin fit of SR830-1's Y (not the highest point; the 2ω
+# signal is in Y: B23B 2026-12-18, Y 1.3-1.95 µV against X 0.1 µV),
+# rounded to the step; the centre is taken in -180° ... 180° so the range stays inside the stage's ±360°; the scans
+# start at the low end (centre - 180°), the nearer one after a pre-scan that ends at -360°.
+RTE_AUTO_TABS = ("Auto-SHHV",)
+RTE_AUTO_SCAN = "Angle+Field"
+RTE_AUTO_PRE_FIELD_G = "7000"
+RTE_AUTO_PRE_RANGE = ("0", "-360")
+RTE_AUTO_1W_FIELD_G = "1000"
+RTE_AUTO_1W_CURRENT_MA = "0.5"
+RTE_AUTO_STEPS = ("2ω pre-scan", "2ω field sequence", "1ω scan")
+RTE_AUTO_MAX_STEP_DEG = 30.0
+RTE_AUTO_MIN_POINTS = 12
+RTE_AUTO_MIN_SPAN_DEG = 300.0
+RTE_AUTO_MIN_AMPLITUDE_V = 1e-8    # 10 nV: the readings' noise is 10-40 nV (data session, 2026-12-19)
+RTE_AUTO_GAP_MS = 200           # between a scan's end and the next scan's start
+RTE_AUTO_WATCH_MS = 300
+RTE_AUTO_IDLE_TEXT = (f"Auto-SHHV: Start scan runs 1) 2ω pre-scan at {RTE_AUTO_PRE_FIELD_G} G, 0° to -360°  2) 2ω at the field list, 360° centred on the 2ω maximum  "
+                      f"3) 1ω at {RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA")
+
+
+def rte_auto_maximum(angles_deg, values) -> dict:
+    """The stage angle at which offset + c cos(angle) + s sin(angle), fitted by least squares, is largest."""
+    points = [(float(angle), float(value)) for angle, value in zip(angles_deg, values)
+              if isinstance(angle, (int, float)) and isinstance(value, (int, float)) and math.isfinite(angle) and math.isfinite(value)]
+    if len(points) < RTE_AUTO_MIN_POINTS or max(a for a, _ in points) - min(a for a, _ in points) < RTE_AUTO_MIN_SPAN_DEG:
+        raise ValueError(f"{len(points)} readings of SR830-1 with a stage angle; at least {RTE_AUTO_MIN_POINTS} over {RTE_AUTO_MIN_SPAN_DEG:g}° are needed")
+    scale = max(abs(value) for _, value in points) or 1.0
+    basis = [(1.0, math.cos(math.radians(angle)), math.sin(math.radians(angle))) for angle, _ in points]
+    matrix = [[sum(b[i] * b[j] for b in basis) for j in range(3)] + [sum(b[i] * value / scale for b, (_, value) in zip(basis, points))] for i in range(3)]
+    for column in range(3):
+        pivot = max(range(column, 3), key=lambda row: abs(matrix[row][column]))
+        if abs(matrix[pivot][column]) < 1e-9:
+            raise ValueError("the stage angles do not determine a cosine")
+        matrix[column], matrix[pivot] = matrix[pivot], matrix[column]
+        for row in range(3):
+            if row != column:
+                factor = matrix[row][column] / matrix[column][column]
+                matrix[row] = [a - factor * b for a, b in zip(matrix[row], matrix[column])]
+    offset, cosine, sine = (matrix[i][3] / matrix[i][i] * scale for i in range(3))
+    amplitude = math.hypot(cosine, sine)
+    residual = math.sqrt(sum((value - offset - cosine * b[1] - sine * b[2]) ** 2 for b, (_, value) in zip(basis, points)) / len(points))
+    if not amplitude > max(2.0 * residual, RTE_AUTO_MIN_AMPLITUDE_V):
+        raise ValueError(f"the cosine's amplitude {amplitude * 1e6:.3g} µV is not above twice what it leaves ({residual * 1e6:.3g} µV rms) and {RTE_AUTO_MIN_AMPLITUDE_V * 1e9:g} nV")
+    return dict(angle_deg=math.degrees(math.atan2(sine, cosine)), amplitude_v=amplitude, offset_v=offset, residual_rms_v=residual, points=len(points))
+
+
+def rte_auto_range(maximum_deg: float, step_deg: float) -> tuple[float, float, float]:
+    """(first, last, centre) stage angles of a 360° scan with the maximum, rounded to the step, in the middle; inside ±360°."""
+    step = abs(float(step_deg))
+    centre = round(float(maximum_deg) / step) * step
+    centre = (centre + 180.0) % 360.0 - 180.0
+    return centre - 180.0, centre + 180.0, centre
+
+
+def rte_auto_progress_text(step: int, stage_range, fields_count: int, fraction: float = 0.0, field=None) -> str:
+    """The workflow's line: the step that runs with its share done, each step with done / running / waiting, and the
+    share of the whole workflow (a sweep at each field counts the same: 1 + the fields + 1 sweeps)."""
+    fraction = min(1.0, max(0.0, float(fraction)))
+    sweeps = (1, max(1, fields_count), 1)
+    whole = (sum(sweeps[:step - 1]) + sweeps[step - 1] * fraction) / sum(sweeps) if 1 <= step <= 3 else float(step > 3)
+    def state(number):
+        if number != step:
+            return "done" if number < step else "waiting"
+        at = f", field {field} of {fields_count}" if number == 2 and field not in (None, "") else ""
+        return f"running {100 * fraction:.0f} %{at}"
+    centred = f", {stage_range[0]:g}° to {stage_range[1]:g}° (2ω maximum at {stage_range[2]:g}°)" if stage_range else ""
+    return (f"Auto-SHHV: 1) 2ω pre-scan {RTE_AUTO_PRE_FIELD_G} G: {state(1)}  2) 2ω, {fields_count} field(s){centred}: {state(2)}  "
+            f"3) 1ω {RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA: {state(3)}  |  " + (f"step {step} of 3, " if step <= 3 else "") + f"whole workflow {100 * whole:.0f} %")
 
 
 class RteStageLine:

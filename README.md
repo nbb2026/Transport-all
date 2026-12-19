@@ -101,6 +101,25 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
 - They are one page: the instruments stay connected, and the settings stay as
   they are, when another measurement's tab is chosen. Only the list of scans
   and the plots' title follow the measurement. The program starts on Auto-SHHV (since 2026-12-19; before, on SHHV).
+
+  **Auto-SHHV's workflow** (user, 2026-12-19: "first scan 2w at 7000Oe from 0 to -360degree, then calculate the max 2w
+  corresponding angle. then scan a new angle to set the max at the middle of the scan. the angle range is from -360 to
+  360degree. scan a 2w field sequence at1.5mA then 1w at 1000Oe/0.5mA. ... only a start button and can show the
+  process of workflow pls."). Start scan on that tab runs three Angle+Field scans, one question (expected time and
+  the stage warning) and one folder at the start:
+  1. 2ω pre-scan at 7000 G, stage 0° to -360°, the tab's read current (1.5 mA at start-up), SR830-1 harmonic 2;
+  2. 2ω at the tab's Outer field G list, from centre - 180° to centre + 180°: centre is the stage angle of the
+     pre-scan's 2ω maximum (least-squares offset + cosine fit of SR830-1 **Y**, where the 2ω signal is; rounded to the
+     step; taken in -180° ... 180° so the scan stays inside ±360°);
+  3. 1ω at 1000 G, 0.5 mA, SR830-1 harmonic 1, same stage range.
+  Step, Loops, Round trip, Settle s and Acquire s are the tab's. Each scan is an ordinary run (`SHHV_<date>_<time>`)
+  whose log's `run_prepared` has `auto_shhv` (step, name, and from step 2 `maximum_fit_deg`, `centre_deg`, the fit,
+  the pre-scan's folder). A line under the scan's status shows each step (done / running with its % and field /
+  waiting) and the whole workflow's %, at every point. The workflow ends when a scan is stopped or fails, an output
+  is not confirmed at zero, Stop / an OFF button / Stop stage was pressed (also while a scan was ending), or the
+  pre-scan has no clear cosine (dialog). The boxes it wrote (Start, End, field list, read current, SR830-1 harmonic)
+  go back to what they held; the tab cannot be changed between its scans. Not changed: SR830-2 and the Zurich keep
+  their own harmonics in all three scans. Tests: `Other-files/test_rt_auto_shhv.py`.
 - **How a run is saved** (one rule since 2026-11-28). The folder and the file
   name are asked under the measurement's name ("AHE: folder to save the run
   in", "AHE: file name"). The run is `<folder>/<name>/` (`<name>_01`, ... when

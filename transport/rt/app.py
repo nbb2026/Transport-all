@@ -11807,13 +11807,13 @@ class RTEPanel(PPMSPanel):
         series, colors, shift = {}, {}, data.get('shift_deg', 0.0)
         for number, (index, points) in enumerate((data.get('v2w') or {}).items()):
             name = f'#{index} {sum(p[3] for p in points) / len(points):.0f} Oe'
-            series[name], colors[name] = [(p[0] - shift, p[1]) for p in points], round(sum(p[3] for p in points) / len(points), -2)
+            series[name], colors[name] = rte_auto_wrapped([(p[0] - shift, p[1]) for p in points]), round(sum(p[3] for p in points) / len(points), -2)
         # The fields in the decks' colours with their colour bar (user, 2026-12-19, with the deck's figure: "you can use the colour series like this plot in the program. also add the colourbar.").
         base = PPMS_METER_COLORS['830_a']
         field_colors = rte_auto_field_colors(colors.values())
         colors = {name: field_colors[field] for name, field in colors.items()}
         rte_auto_draw_colorbar(self.__dict__.get('rte_auto_colorbar'), field_colors)
-        first = {'1ω': [(p[0] - shift, p[1]) for p in data.get('v1w') or ()]}
+        first = {'1ω': rte_auto_wrapped([(p[0] - shift, p[1]) for p in data.get('v1w') or ()])}
         centred, pre = ("α' (°), from the 2ω maximum at 180°", (0.0, 360.0)), data.get('pre') or ()
         if pre and not series:      # until the field sequence's first point replaces it
             series, colors, first_axis = {RTE_AUTO_PRE_NAME: list(pre)}, {RTE_AUTO_PRE_NAME: base}, (f'Stage angle (°), pre-scan at {RTE_AUTO_PRE_FIELD_G} G', tuple(sorted(float(v) for v in RTE_AUTO_PRE_RANGE)))
@@ -13283,6 +13283,12 @@ def rte_auto_range(maximum_deg: float, step_deg: float) -> tuple[float, float, f
     centre = -180.0 if centre >= 180.0 else centre + 0.0      # no -0
     return round(centre - 180.0, 1), round(centre + 180.0, 1), centre
 RTE_AUTO_SHIFT_MAX_DEG = 45.0
+def rte_auto_wrapped(points) -> list:
+    """The points with α' brought into 0° ... 360° and put in its order, for the plots (user, 2026-12-19, with an axis from
+    -8° to 360°: "why the x-axis range is not from 0 to 360degrees?"): the re-fitted maximum moves a sweep by a few
+    degrees, and what then lies under 0° belongs at the other end.  Without a shift the sweep's 0° and 360° stay."""
+    wrapped = [(x if 0.0 <= x <= 360.0 else x % 360.0, y) for x, y in points]
+    return sorted(wrapped, key=lambda point: point[0]) if any(not 0.0 <= x <= 360.0 for x, _y in points) else wrapped
 def rte_auto_shift(sweeps) -> float:
     """How far (° of α') the 2ω maximum of the field sweeps is from 180°, where the pre-scan put it (user, 2026-12-19,
     with sweeps whose maximum sat near 200°: "seems also has a little shift, you can fit for the 2w maximum angle").

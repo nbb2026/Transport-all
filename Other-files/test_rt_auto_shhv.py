@@ -774,7 +774,12 @@ class TheWorkflow(ete.OuterScanTests):
         source = inspect.getsource(app.RTEPanel).replace('"', "'")
         self.assertIn("rte_auto_field_fit([p[0] - shift for p in points]", source)
         self.assertIn("rte_auto_rphe([p[0] - data.get('shift_deg', 0.0) for p in data['v1w']]", source)
-        self.assertIn("[(p[0] - shift, p[1]) for p in points]", source)
+        self.assertIn("rte_auto_wrapped([(p[0] - shift, p[1]) for p in points])", source)
+        # The plots stay on 0° ... 360° (user, 2026-12-19: "why the x-axis range is not from 0 to 360degrees?").
+        self.assertEqual(app.rte_auto_wrapped([(0.0, 1), (180.0, 2), (360.0, 3)]), [(0.0, 1), (180.0, 2), (360.0, 3)], "no shift: as measured, both ends")
+        self.assertEqual(app.rte_auto_wrapped([(352.0, 9), (172.0, 5), (-8.0, 1), (-3.0, 2)]), [(172.0, 5), (352.0, 9), (352.0, 1), (357.0, 2)])
+        self.assertEqual(app.rte_auto_wrapped([(368.0, 9), (188.0, 5), (8.0, 1)]), [(8.0, 9), (8.0, 1), (188.0, 5)])
+        self.assertEqual(app.rte_auto_wrapped([]), [])
 
     def test_the_fields_have_the_decks_colours_and_a_colour_bar(self):
         """User, 2026-12-19, with the deck's figure (1 kOe dark blue ... 7 kOe dark red and its bar): "you can use the colour

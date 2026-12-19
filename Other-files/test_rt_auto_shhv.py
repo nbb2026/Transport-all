@@ -6,6 +6,7 @@ import csv
 import inspect
 import json
 import math
+import re
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -198,9 +199,17 @@ class TheWorkflow(ete.OuterScanTests):
         self.pump(h, until=lambda: h.panel.__dict__.get("rte_auto") is None and not h.panel.ppms_field_scan_running)
 
     @staticmethod
-    def runs(h):
+    def auto_folder(h):
+        """User, 2026-12-19: "make all output of autoSHHV into one AutoSHHV file folder like SHHV pls."  The chosen folder
+        holds one AutoSHHV_<date>_<time> folder and nothing else."""
+        made = list(Path(h.folder.name).iterdir())
+        assert len(made) == 1 and made[0].is_dir() and re.fullmatch(r"AutoSHHV_\d{8}_\d{6}(_\d+)?", made[0].name), made
+        return made[0]
+
+    @classmethod
+    def runs(cls, h):
         found = []
-        for folder in sorted((path for path in Path(h.folder.name).iterdir() if path.is_dir()), key=lambda path: path.stat().st_mtime_ns):
+        for folder in sorted((path for path in cls.auto_folder(h).iterdir() if path.is_dir()), key=lambda path: path.stat().st_mtime_ns):
             with (folder / f"{folder.name}.log").open(encoding="utf-8") as handle:
                 events = [json.loads(line) for line in handle]
             with (folder / f"{folder.name}.csv").open(encoding="utf-8-sig", newline="") as handle:
@@ -304,7 +313,8 @@ class TheWorkflow(ete.OuterScanTests):
             self.assertAlmostEqual(app.rte_auto_xi_per_oe(1.0, 6.0, 1.5), 0.2424, places=3)
             self.assertAlmostEqual(lines["H_FL_plus_Oe_oe"], t["h_fl"], delta=0.002)
             self.assertRegex(panel.rte_auto_result.get(), r"^H_DL = -4\.0\d\d Oe, ξ_DL = -0\.9[67]\d; H_FL \+ H_Oe = 0\.300 Oe; R_PHE = 50 mΩ$")
-            saved = [path for path in Path(h.folder.name).iterdir() if path.suffix == ".json"]
+            saved = [path for path in self.auto_folder(h).iterdir() if path.suffix == ".json"]
+            self.assertEqual(len([path for path in self.auto_folder(h).iterdir() if path.is_dir()]), 3, "the three runs beside the fit")
             self.assertEqual(len(saved), 1)
             self.assertRegex(saved[0].name, r"^AutoSHHV_fit_\d{8}_\d{6}\.json$")
             summary = json.loads(saved[0].read_text(encoding="utf-8"))

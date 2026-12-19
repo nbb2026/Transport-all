@@ -11931,7 +11931,7 @@ class RTEPanel(PPMSPanel):
                     f'2. 2ω at the fields {rte_outer_values_text(fields, 80)}, {current_text} mA RMS, over 360° with that maximum in the middle.\n'
                     f'3. 1ω at {RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA RMS, over the same stage range.\n\n'
                     'Step, Loops, Round trip, Settle s and Acquire s are the start values of this tab (its boxes are not shown). Each scan is saved as a run of its own '
-                    '(SHHV_<date>_<time>) in the folder chosen next, and ends as every scan does: the 6221 and then the magnet supply are zeroed, the stage stays. '
+                    '(SHHV_<date>_<time>), all three and the fit in one new folder AutoSHHV_<date>_<time> inside the folder chosen next, and ends as every scan does: the 6221 and then the magnet supply are zeroed, the stage stays. '
                     'A scan that is stopped, fails, or leaves an output not confirmed at zero ends the workflow, and so does a pre-scan without a clear maximum.\n\n'
                     f'The Newmark stage turns the SAMPLE HOLDER with its wires attached, at {NEWMARK_SPEED_DEG_S:g}°/s, to angles anywhere between '
                     f'-{NEWMARK_CABLE_LIMIT_DEG:g}° and +{NEWMARK_CABLE_LIMIT_DEG:g}° of the stage zero (absolute moves). Can the wires follow?\n\nStart the workflow?')
@@ -11939,9 +11939,20 @@ class RTEPanel(PPMSPanel):
                    f'-{NEWMARK_CABLE_LIMIT_DEG:g}° and +{NEWMARK_CABLE_LIMIT_DEG:g}° of the stage zero, the positive side included: can the wires follow?')
         if not self._ask_scan_start('Auto-SHHV', question, f'at least {least_text}', warning, parent=self.root):
             return
-        folder = filedialog.askdirectory(parent=self.root, title='Auto-SHHV: folder to save the three runs in')
+        folder = filedialog.askdirectory(parent=self.root, title='Auto-SHHV: folder to make the AutoSHHV_<date>_<time> folder in')
         if not folder:
             return
+        # One folder for the workflow (user, 2026-12-19: "make all output of autoSHHV into one AutoSHHV file folder like SHHV pls."):
+        # AutoSHHV_<date>_<time> in the chosen folder, holding the three runs' own folders and the fit.
+        name = time.strftime('AutoSHHV_%Y%m%d_%H%M%S')
+        try:
+            folder = next(path for path in (Path(folder) / (name if number == 1 else f'{name}_{number}') for number in range(1, 100)) if not path.exists())
+            folder.mkdir(parents=True)
+        except (OSError, StopIteration) as error:
+            self._rte_dialog('Auto-SHHV: folder', f'Could not create the folder {name} for the workflow; nothing was started: {error!r}')
+            return
+        folder = str(folder)
+        self.thread_log(f'Auto-SHHV: the three runs and the fit are saved in {folder}')
         self.rte_auto = dict(step=0, folder=folder, step_deg=step, fields=fields_text, fields_count=len(fields), current=current_text,
                              saved=[variable.get() for variable in self._rte_auto_boxes()], launching=False)
         self.rte_auto_data = dict(pre=[], v2w={}, v1w=[], fits=[], rphe_ohm=None)

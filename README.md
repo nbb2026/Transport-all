@@ -106,7 +106,8 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   corresponding angle. then scan a new angle to set the max at the middle of the scan. the angle range is from -360 to
   360degree. scan a 2w field sequence at1.5mA then 1w at 1000Oe/0.5mA. ... only a start button and can show the
   process of workflow pls."). Start scan on that tab runs three Angle+Field scans, one question (expected time and
-  the stage warning) and one folder at the start:
+  the stage warning) and one folder at the start, in which the workflow makes its own
+  AutoSHHV_<date>_<time> folder for the three runs' folders and the fit:
   1. 2ω pre-scan at 7000 G, stage 0° to -360°, the tab's read current (1.5 mA at start-up), SR830-1 harmonic 2;
   2. 2ω at the tab's Outer field G list, from centre - 180° to centre + 180°: centre is the stage angle of the
      pre-scan's 2ω maximum (least-squares offset + cosine fit of SR830-1 **Y**, where the 2ω signal is; to 0.1°, not

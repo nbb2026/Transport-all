@@ -845,7 +845,10 @@ class TheWorkflow(ete.OuterScanTests):
         # When it is asked for: the pre-scan of a workflow whose field list starts at the pre-scan's field, nothing pressed.
         self.assertFalse(panel._rte_auto_hold_field())
         for auto, pressed, expected in ((dict(step=1, hold_field=True), False, True), (dict(step=1, hold_field=False), False, False), (dict(step=2, hold_field=True), False, False),
-                                        (dict(step=3, hold_field=True), False, False), (dict(step=1, hold_field=True), True, False)):
+                                        (dict(step=3, hold_field=True), False, False), (dict(step=1, hold_field=True), True, False),
+                                        # User, 2026-12-19: "from step 2 to 3, the field can maintain at 1000Oe. no need to set it back to zero."
+                                        (dict(step=2, hold_field_1w=True), False, True), (dict(step=2, hold_field_1w=False, hold_field=True), False, False), (dict(step=1, hold_field_1w=True), False, False),
+                                        (dict(step=3, hold_field_1w=True, hold_field=True), False, False), (dict(step=2, hold_field_1w=True), True, False)):
             panel.rte_auto = auto
             panel.ppms_field_scan_stop_event.set() if pressed else panel.ppms_field_scan_stop_event.clear()
             self.assertEqual(panel._rte_auto_hold_field(), expected, (auto, pressed))
@@ -863,6 +866,12 @@ class TheWorkflow(ete.OuterScanTests):
         panel._rte_zero = Mock()
         self.press(h)
         self.assertEqual((seen["hold_field"], seen["field_held"]), (True, False))
+        panel.rte_outer_ranges[app.RTE_AUTO_SCAN][0].set("20, 100")
+        self.press(h)
+        self.assertFalse(seen["hold_field_1w"], "the list ends at 100 G, the 1ω scan is at another field")
+        panel.rte_outer_ranges[app.RTE_AUTO_SCAN][0].set(f"20, {app.RTE_AUTO_1W_FIELD_G}")
+        self.press(h)
+        self.assertEqual((seen["hold_field"], seen["hold_field_1w"]), (False, True), "the list ends at the 1ω scan's field: held from step 2 to 3")
         panel.rte_outer_ranges[app.RTE_AUTO_SCAN][0].set("20, 100")
         self.press(h)
         self.assertFalse(seen["hold_field"])

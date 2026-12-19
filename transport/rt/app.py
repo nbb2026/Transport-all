@@ -11876,18 +11876,20 @@ class RTEPanel(PPMSPanel):
     def _rte_auto_run_name(self) -> str:
         return RTE_AUTO_RUN_NAMES.get((self.__dict__.get('rte_auto') or {}).get('step'), '') if self._rte_auto_launching() else ''
     def _rte_auto_hold_field(self) -> bool:
-        # On the scan's worker, at the pre-scan's end: nothing stopped it and the field sequence starts at its field.
+        # On the scan's worker, at a scan's end: nothing stopped it and the next scan starts at the field this one ended at.
+        # After the pre-scan: the field sequence starts at its field.  After the field sequence: it ended at the 1ω scan's
+        # field (user, 2026-12-19: "from step 2 to 3, the field can maintain at 1000Oe. no need to set it back to zero.").
         auto = self.__dict__.get('rte_auto')
-        return bool(auto and auto['step'] == 1 and auto.get('hold_field') and not self._rte_auto_stop_pressed() and not self.closing and not self.rte_closed)
+        return bool(auto and auto.get({1: 'hold_field', 2: 'hold_field_1w'}.get(auto['step'])) and not self._rte_auto_stop_pressed() and not self.closing and not self.rte_closed)
     def _rte_auto_zero_held(self, auto=None):
-        # The supply left at the pre-scan's field for a field sequence that does not come (or waits on a question): to 0 A, as the red button.
+        # The supply left at a scan's last field for a next scan that does not come (or waits on a question): to 0 A, as the red button.
         auto = auto or self.__dict__.get('rte_auto')
         if not auto or not auto.get('field_held'):
             return
         auto['field_held'] = False
         if self.closing or self.rte_closed:         # closing zeroes the supply itself
             return
-        self.thread_log('Auto-SHHV: the magnet supply was held at the pre-scan field for the next scan; it is ramped to zero now')
+        self.thread_log('Auto-SHHV: the magnet supply was held at the field for the next scan; it is ramped to zero now')
         self._rte_zero()
     def _rte_auto_folder(self) -> str:
         return (self.__dict__.get('rte_auto') or {}).get('folder', '') if self._rte_auto_launching() else ''
@@ -11964,7 +11966,9 @@ class RTEPanel(PPMSPanel):
                     'Step, Loops, Round trip, Settle s and Acquire s are the start values of this tab (its boxes are not shown). Each scan is saved as a run of its own '
                     '(SHHV_<date>_<time>, the 1ω scan PHE_<date>_<time>), all three and the fit in one new folder AutoSHHV_<date>_<time> inside the folder chosen next, and ends as every scan does: the 6221 and then the magnet supply are zeroed, the stage stays. '
                     + (f'One exception: after the pre-scan the {self._rte_supply().label} stays at its {RTE_AUTO_PRE_FIELD_G} G current, as the field sequence starts at that field (the 6221 is zeroed). '
-                       if abs(float(fields[0]) - float(RTE_AUTO_PRE_FIELD_G)) < 1e-9 and self._rte_supply().lakeshore else '') +
+                       if abs(float(fields[0]) - float(RTE_AUTO_PRE_FIELD_G)) < 1e-9 and self._rte_supply().lakeshore else '')
+                    + (f'{"One exception" if abs(float(fields[0]) - float(RTE_AUTO_PRE_FIELD_G)) >= 1e-9 else "Likewise"}: after the field sequence the {self._rte_supply().label} stays at its {RTE_AUTO_1W_FIELD_G} G current, '
+                       'as the 1ω scan is at that field (the 6221 is zeroed). ' if abs(float(fields[-1]) - float(RTE_AUTO_1W_FIELD_G)) < 1e-9 and self._rte_supply().lakeshore else '') +
                     'A scan that is stopped, fails, or leaves an output not confirmed at zero ends the workflow, and so does a pre-scan without a clear maximum.\n\n'
                     f'The Newmark stage turns the SAMPLE HOLDER with its wires attached, at {NEWMARK_SPEED_DEG_S:g}°/s, to angles anywhere between '
                     f'-{NEWMARK_CABLE_LIMIT_DEG:g}° and +{NEWMARK_CABLE_LIMIT_DEG:g}° of the stage zero (absolute moves). Can the wires follow?\n\nStart the workflow?')
@@ -11986,7 +11990,7 @@ class RTEPanel(PPMSPanel):
             return
         folder = str(folder)
         self.thread_log(f'Auto-SHHV: the three runs and the fit are saved in {folder}')
-        self.rte_auto = dict(hold_field=abs(float(fields[0]) - float(RTE_AUTO_PRE_FIELD_G)) < 1e-9, field_held=False, step=0, folder=folder, step_deg=step, fields=fields_text, fields_count=len(fields), current=current_text,
+        self.rte_auto = dict(hold_field=abs(float(fields[0]) - float(RTE_AUTO_PRE_FIELD_G)) < 1e-9, hold_field_1w=abs(float(fields[-1]) - float(RTE_AUTO_1W_FIELD_G)) < 1e-9, field_held=False, step=0, folder=folder, step_deg=step, fields=fields_text, fields_count=len(fields), current=current_text,
                              saved=[variable.get() for variable in self._rte_auto_boxes()], launching=False)
         self.rte_auto_data = dict(pre=[], v2w={}, v1w=[], fits=[], rphe_ohm=None)
         self._rte_auto_redraw()

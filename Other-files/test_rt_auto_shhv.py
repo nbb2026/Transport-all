@@ -743,6 +743,30 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertNotIn("B (µΩ)", source, 'user, 2026-12-19, with the label "B (µΩ)": "this also to 10^-3"')
         self.assertIn("labelwidget=rte_subscript_label(box, title, 'TLabelframe.Label')", source)
 
+    def test_the_damping_like_plot_has_a_fixed_y_range(self):
+        """User, 2026-12-19, with the plot spanning 0.006 and its points scattered over all of it: "y-range fix at 0.05 pls
+        for damping-like"."""
+        self.assertEqual((app.RTE_AUTO_DL_Y_SPAN, app.RTE_AUTO_DL_Y_TICK), (0.05, 0.01))
+        low, high, ticks, tick = app.rte_auto_fixed_y(-0.0932, -0.0885, 0.05, 0.01)      # the figure's points
+        self.assertEqual((low, high, ticks, tick), (-0.12, -0.07, [-0.12, -0.11, -0.1, -0.09, -0.08, -0.07], 0.01))
+        self.assertAlmostEqual(high - low, 0.05)
+        for a, b in ((0.0, 0.0), (0.001, 0.049), (-0.05, 0.0), (0.2204, 0.2301), (-3.004, -2.9551), (1e-9, 0.05)):
+            low, high, ticks, tick = app.rte_auto_fixed_y(a, b, 0.05, 0.01)
+            self.assertAlmostEqual(high - low, 0.05, places=9, msg=(a, b))
+            self.assertTrue(low <= a + 1e-12 and b <= high + 1e-12, (a, b, low, high))
+            self.assertIn(len(ticks), (5, 6), (a, b))
+            self.assertTrue(all(low - 1e-12 <= value <= high + 1e-12 for value in ticks))
+        self.assertIsNone(app.rte_auto_fixed_y(0.0, 0.0501, 0.05, 0.01), "wider data: the axis follows them")
+        self.assertIsNone(app.rte_auto_fixed_y(float("nan"), 1.0, 0.05, 0.01))
+        source = inspect.getsource(app.RTEPanel).replace('"', "'")
+        self.assertEqual(source.count("y_span=RTE_AUTO_DL_Y_SPAN, y_tick=RTE_AUTO_DL_Y_TICK"), 1, "the damping-like plot only")
+        from unittest.mock import Mock
+        canvas = Mock()
+        canvas.winfo_width.return_value, canvas.winfo_height.return_value = 500, 300
+        app.rte_auto_draw_line_plot(canvas, [(0.7, -0.0905, True), (0.9, -0.0885, True), (0.83, -0.0932, True)], (0.0015, -0.0924), "x", "y", "", Mock(), y_span=0.05, y_tick=0.01)
+        labels = [call.kwargs.get("text") for call in canvas.create_text.call_args_list if call.kwargs.get("anchor") == "e" and call.args[0] < 86]
+        self.assertEqual(labels, [app.format_nice_tick(value, 0.01) for value in (-0.12, -0.11, -0.1, -0.09, -0.08, -0.07)])
+
     def test_the_status_values(self):
         said = app.rte_auto_status(2, (-270.0, 90.0, -90.0), 9, 0.25, 3)
         self.assertEqual(said["states"], ("done", "running", "waiting"))

@@ -1633,7 +1633,7 @@ SOURCE_REPLACE = (
             shown.delete('all')
             rte_draw_subscript_text(shown, 2, int(shown.cget('height')) * 0.4, '; '.join(said), anchor='w')
         rte_auto_draw_line_plot(canvases[2], [(x, y * 1e3, keep) for x, y, keep in lines['dl_points']], lines['dl_line'] and tuple(1e3 * value for value in lines['dl_line']),
-                                '1/(μ0H_k + μ0H) (1/T)', 'A (10⁻³)', said[0] if lines['H_DL_oe'] is not None else '', self._draw_plot_grid)
+                                '1/(μ0H_k + μ0H) (1/T)', 'A (10⁻³)', said[0] if lines['H_DL_oe'] is not None else '', self._draw_plot_grid, y_span=RTE_AUTO_DL_Y_SPAN, y_tick=RTE_AUTO_DL_Y_TICK)
         rte_auto_draw_line_plot(canvases[3], [(x, y * 1e3, keep) for x, y, keep in lines['fl_points']], lines['fl_line'] and tuple(1e3 * value for value in lines['fl_line']),
                                 '1/μ0H (1/T)', 'B (10⁻³)',
                                 f"H_FL + H_Oe = {lines['H_FL_plus_Oe_oe']:.3f} Oe" if lines['H_FL_plus_Oe_oe'] is not None else '', self._draw_plot_grid)
@@ -2110,7 +2110,28 @@ def rte_subscript_label(parent, text, style="TLabel"):
     return canvas
 
 
-def rte_auto_draw_line_plot(canvas, points, line, x_label, y_label, text, grid) -> None:
+RTE_AUTO_DL_Y_SPAN = 0.05       # of A (10⁻³): the damping-like plot's fixed y-range (user, 2026-12-19: "y-range fix at 0.05 pls for damping-like")
+RTE_AUTO_DL_Y_TICK = 0.01
+
+
+def rte_auto_fixed_y(low: float, high: float, span: float, tick: float):
+    """A y-axis exactly ``span`` high with ticks every ``tick`` that holds low ... high, about their middle:
+    (minimum, maximum, ticks, tick), starting on a tick where such an axis holds both; None when they are further apart
+    than the span (the axis then follows the data)."""
+    if not (math.isfinite(low) and math.isfinite(high)) or high - low > span:
+        return None
+    steps = round(span / tick)
+    first = round(((low + high) / 2 - span / 2) / tick)
+    first = min(first, math.floor(low / tick + 1e-9))               # the lowest value is on the axis
+    first = max(first, math.ceil(high / tick - 1e-9) - steps)       # ... and the highest
+    if first * tick > low + 1e-9 * tick or (first + steps) * tick < high - 1e-9 * tick:     # no such axis on the ticks: about the middle, the ticks inside
+        bottom = (low + high) / 2 - span / 2
+        return bottom, bottom + span, [round(index * tick, 10) for index in range(math.ceil(bottom / tick - 1e-9), math.floor((bottom + span) / tick + 1e-9) + 1)], tick
+    ticks = [round((first + index) * tick, 10) for index in range(steps + 1)]
+    return ticks[0], ticks[-1], ticks, tick
+
+
+def rte_auto_draw_line_plot(canvas, points, line, x_label, y_label, text, grid, y_span=None, y_tick=None) -> None:
     """Points (x, y, used: filled; else hollow), the fitted line (slope, intercept) and its result on a canvas."""
     if not callable(getattr(canvas, "create_line", None)) or not callable(getattr(canvas, "delete", None)):
         return
@@ -2130,7 +2151,7 @@ def rte_auto_draw_line_plot(canvas, points, line, x_label, y_label, text, grid) 
         return
     x_min, x_max, x_ticks, x_step = nice_linear_ticks(0.0 if line and line[1] == 0.0 else min(p[0] for p in points), max(p[0] for p in points))
     ys = [p[1] for p in points] + ([line[0] * x + line[1] for x in (x_min, x_max)] if line else [])
-    y_min, y_max, y_ticks, y_step = nice_linear_ticks(min(ys), max(ys))
+    y_min, y_max, y_ticks, y_step = (y_span and rte_auto_fixed_y(min(ys), max(ys), y_span, y_tick or y_span / 5)) or nice_linear_ticks(min(ys), max(ys))
     to_x = lambda x: left + (x - x_min) / (x_max - x_min) * plot_width
     to_y = lambda y: top + (y_max - y) / (y_max - y_min) * plot_height
     for index, value in enumerate(x_ticks):

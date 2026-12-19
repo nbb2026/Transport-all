@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "transport-rt"
-version = "1.0"
+version = "1.1"
 description = "Room-temperature harmonic Hall (SHHV) and current-pulse switching measurement control program (Tk GUI): the SHHV & Switch page of Transport-all as a program of its own"
 readme = "README.md"
 license = "GPL-3.0-only"

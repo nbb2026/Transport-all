@@ -16,7 +16,7 @@ stays on `main`.
 ## Running it
 
 **Windows .exe (no Python needed).** Download from the release
-[Transport_RT v1.0](https://github.com/nbb2026/Transport-all/releases/tag/rt-v1.0):
+[Transport_RT v1.1](https://github.com/nbb2026/Transport-all/releases/tag/rt-v1.1):
 
 - `Transport_RT.exe`: one file. Put it in a folder you keep and double-click it.
 - `Transport_RT-folder.zip`: the same program as one folder, which starts faster.

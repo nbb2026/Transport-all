@@ -604,7 +604,8 @@ class TheWorkflow(ete.OuterScanTests):
         canvas.create_text.assert_called_once_with(5, 6, text="H_DL = 1 Oe", anchor="w", fill="red")
         source = inspect.getsource(app.RTEPanel).replace('"', "'")
         self.assertIn("'A (10⁻³)'", source)
-        self.assertIn("'B (10⁻³)' if normalised else 'B (µΩ)'", source)
+        self.assertIn("'1/μ0H (1/T)', 'B (10⁻³)',", source)
+        self.assertNotIn("B (µΩ)", source, 'user, 2026-12-19, with the label "B (µΩ)": "this also to 10^-3"')
         self.assertIn("labelwidget=rte_subscript_label(box, title, 'TLabelframe.Label')", source)
 
     def test_the_status_values(self):

@@ -11724,11 +11724,10 @@ class RTEPanel(PPMSPanel):
         if shown is not None:
             shown.delete('all')
             rte_draw_subscript_text(shown, 2, int(shown.cget('height')) * 0.4, '; '.join(said), anchor='w')
-        normalised = bool(data.get('rphe_ohm'))
         rte_auto_draw_line_plot(canvases[2], [(x, y * 1e3, keep) for x, y, keep in lines['dl_points']], lines['dl_line'] and tuple(1e3 * value for value in lines['dl_line']),
                                 '1/(μ0H_k + μ0H) (1/T)', 'A (10⁻³)', said[0] if lines['H_DL_oe'] is not None else '', self._draw_plot_grid)
-        rte_auto_draw_line_plot(canvases[3], [(x, y * (1e3 if normalised else 1e6), keep) for x, y, keep in lines['fl_points']], lines['fl_line'] and tuple(1e3 * value for value in lines['fl_line']),
-                                '1/μ0H (1/T)', 'B (10⁻³)' if normalised else 'B (µΩ)',
+        rte_auto_draw_line_plot(canvases[3], [(x, y * 1e3, keep) for x, y, keep in lines['fl_points']], lines['fl_line'] and tuple(1e3 * value for value in lines['fl_line']),
+                                '1/μ0H (1/T)', 'B (10⁻³)',
                                 f"H_FL + H_Oe = {lines['H_FL_plus_Oe_oe']:.3f} Oe" if lines['H_FL_plus_Oe_oe'] is not None else '', self._draw_plot_grid)
     def _rte_auto_save_fit(self, folder):
         data = self.__dict__.get('rte_auto_data') or {}

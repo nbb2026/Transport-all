@@ -38,6 +38,7 @@ KNOWN_LOOKUPS = {
     ("NewmarkNSCA1Controller._function", "name"),
     ("NonLocalACController.connect_mfli", "name"),                                   # NONLOCAL_MFLI_DAQ_METHODS, on LabOne's class
     ("RTEPanel.safe_close_ppms", "name"),                                            # a tuple of literals, set to None
+    ("InstrumentTrace.watch", "name"),                                               # write / read / query of a VISA connection, not the program's
 }
 # Functions that read self.__dict__[name] with a name that is not a literal (plain values, never methods).
 # The page's own boxes and "what the program put there" values, by the names in RTE_TAB_BOXES / RTE_TAB_SHOWN: values of

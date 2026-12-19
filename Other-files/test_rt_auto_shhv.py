@@ -454,10 +454,14 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertTrue(panel.rte_controls.grid_removed, "Scan and Settings boxes hidden on Auto-SHHV")
         self.assertFalse(panel.rte_auto_panel.grid_removed)
         self.assertEqual(panel.rte_auto_panel.grid_options["row"], 3)
-        titles = [w.options.get("text") for w in ete.Recorder.made if w.parent is panel.rte_auto_panel]
-        self.assertEqual(titles, ["Scan", "Auto-SHHV"])
-        scan, side = (w for w in ete.Recorder.made if w.parent is panel.rte_auto_panel)
-        self.assertEqual((scan.grid_options["column"], side.grid_options["column"]), (0, 1), "Auto-SHHV's boxes on the right")
+        scan, right = (w for w in ete.Recorder.made if w.parent is panel.rte_auto_panel)
+        self.assertEqual((scan.options.get("text"), scan.grid_options["column"], right.grid_options["column"]), ("Scan", 0, 1), "Auto-SHHV's boxes on the right")
+        # Right of the Scan box: the Auto-SHHV box, no wider than its own boxes (user, 2026-12-19: "narrow the auto-SHHV"), and the
+        # console of instrument commands, which takes the rest (built in a real window only).
+        (side,) = (w for w in ete.Recorder.made if w.parent is right)
+        self.assertEqual((side.options.get("text"), side.grid_options["column"]), ("Auto-SHHV", 0))
+        self.assertIs(side, panel.rte_auto_side)
+        self.assertIsNone(panel.rte_auto_console)
         # The Scan box: the safety tick (Start needs it), one button, the status box.  No scan list, range, field list or Stop button.
         in_scan = [w for w in ete.Recorder.made if w.parent is scan]
         self.assertEqual([w.options.get("text") for w in in_scan], ["Safety confirmed: polarity, cooling, wiring, limits, sample; exclusive rack control", "Start scan", None, None, "Workflow status"],
@@ -473,8 +477,8 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIs(in_scan[0].options["variable"], panel.ppms_control_safety_var)
         self.assertIs(in_scan[1], panel.rte_auto_button)
         # The right box: the stage's angle, its three buttons and its line, the eight boxes of the fit, the result.
-        stage, boxes, result = (w for w in ete.Recorder.made if w.parent is side)
-        in_stage = [w for w in ete.Recorder.made if w.parent is stage]
+        stage, live, boxes, result = (w for w in ete.Recorder.made if w.parent is side)
+        in_stage = [w for w in ete.Recorder.made if w.parent is stage] + [live]
         self.assertEqual([w.options.get("text") for w in in_stage if w.options.get("text")], ["Stage °", "Move stage", "Stop stage", "Go to 0°"])
         self.assertIs(in_stage[1].options["textvariable"], panel.rte_stage_target)
         self.assertIs(in_stage[-1].options["textvariable"], panel.rte_stage_live.variable)
@@ -587,6 +591,135 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertEqual(panel.rte_auto_now.get(), "Workflow ended: an error after scan 1 of 3 (no font); the scans run so far are saved")
         self.pump(h)
         self.assertEqual(panel.rte_auto_button.options["text"], "Start scan")
+
+    def test_the_pre_scan_is_drawn_until_the_field_sequence_replaces_it(self):
+        """User, 2026-12-19: "the 2w pre-scan's data can also be show in V2w vs alpha. when start 2, replace it with the new
+        field-scan data."
+        """
+        h = self.make_auto(maximum=-95.0)
+        panel = h.panel
+        drawn = []
+        def draw(canvas, series, x_label, y_label, *args, **options):
+            if canvas in panel.rte_auto_canvases:       # not the page's other plots
+                drawn.append((panel.rte_auto_canvases.index(canvas), {name: len(points) for name, points in series.items()}, x_label, options.get("angle_x_range"), {name: list(points) for name, points in series.items()}))
+        panel._draw_nonlocal_series = draw
+        self.press(h)
+        first = [entry for entry in drawn if entry[0] == 0]
+        pre = [entry for entry in first if "pre-scan" in entry[1]]
+        self.assertEqual([entry[1]["pre-scan"] for entry in pre][:13], list(range(1, 14)), "a point at a time")
+        self.assertTrue(all(entry[2] == "Stage angle (°), pre-scan at 100 G" and entry[3] == (-360.0, 0.0) for entry in pre))
+        stages, values = zip(*pre[12][4]["pre-scan"])
+        self.assertEqual([round(stage) for stage in stages], [-30 * n for n in range(13)], "against the stage's own angle")
+        self.assertAlmostEqual(max(values), 2e-7 + 1e-6 * math.cos(math.radians(-90 + 95)), places=9)       # SR830-1's Y, as the fit uses
+        # From the field sequence's first point on: its sweeps, against α', and no pre-scan.
+        after = first[max(index for index, entry in enumerate(first) if "pre-scan" in entry[1]) + 1:]
+        self.assertTrue(after and all("pre-scan" not in entry[1] and entry[2].startswith("α' (°)") and entry[3] == (0.0, 360.0) for entry in after))
+        self.assertEqual(sum(after[0][1].values()), 1)
+        self.assertTrue(all(entry[0] != 1 or "pre-scan" not in entry[1] for entry in drawn), "the 1ω plot never shows it")
+        self.assertEqual(len(panel.rte_auto_data["pre"]), 13)
+
+    def test_instrument_commands_are_noted(self):
+        """User, 2026-12-19: "add a status to show in-situ command you use on the right like MSfourstate.py"."""
+        trace = app.InstrumentTrace()
+
+        class Connection:       # as pyvisa's: query calls write and read, write calls write_raw
+            def __init__(self):
+                self.sent = []
+            def write_raw(self, data):
+                self.sent.append(data)
+                return len(data)
+            def write(self, text):
+                return self.write_raw(text.encode("ascii"))
+            def read_raw(self):
+                return b"+1.5E-6,+2.0E-7\n"
+            def read(self):
+                return self.read_raw().decode("ascii").strip()
+            def query(self, text, delay=None):
+                self.write(text)
+                return self.read()
+            def clear(self):
+                raise OSError("VI_ERROR_TMO")
+        connection = Connection()
+        trace.watch(connection, "SR830-1")
+        self.assertEqual(connection.write.__name__, "write", "a stand-in is left as it is")
+        trace.watch(connection, "SR830-1", real_only=False)
+        self.assertEqual(connection.query("SNAP?1,2", delay=0.1), "+1.5E-6,+2.0E-7", "the answer passes through")
+        self.assertEqual(connection.write("HARM 2"), 6)
+        connection.write_raw(b"OUTP OFF")
+        self.assertEqual(connection.read(), "+1.5E-6,+2.0E-7")
+        self.assertEqual(connection.sent, [b"SNAP?1,2", b"HARM 2", b"OUTP OFF"], "sent once each, unchanged")
+        self.assertEqual([line for _at, line, _mark in trace.take()], ["SR830-1 > SNAP?1,2", "SR830-1 < +1.5E-6,+2.0E-7", "SR830-1 > HARM 2", "SR830-1 > OUTP OFF", "SR830-1 < +1.5E-6,+2.0E-7"],
+                         "a query is its command and its answer, once; the calls inside it are not noted again")
+        self.assertEqual(trace.take(), [])
+
+        def failing(text):
+            raise OSError("VI_ERROR_TMO")
+        connection.write_raw = failing
+        trace.watch(connection, "6221", real_only=False)
+        with self.assertRaises(OSError):        # the error reaches the caller as before
+            connection.write("CURR 1")
+        self.assertEqual([line for _at, line, _mark in trace.take()], ["6221 > CURR 1", "6221 ! OSError: VI_ERROR_TMO"])
+        connection.write_raw = lambda data: 3
+        trace.watch(connection, "6221", real_only=False)
+        self.assertEqual(connection.write("X"), 3, "noting works again after an error")
+        trace.take()
+        # Kept lines are limited; long texts are cut; a text that cannot be read never stops the call.
+        for number in range(app.RTE_TRACE_KEEP + 5):
+            trace.add("a", ">", number)
+        kept = trace.take()
+        self.assertEqual((len(kept), kept[-1][1:]), (app.RTE_TRACE_KEEP, (f"a > {app.RTE_TRACE_KEEP + 4}", ">")))
+        trace.add("a", "<", "x" * 500)
+        self.assertEqual(len(trace.take()[0][1]), len("a < ") + app.RTE_TRACE_TEXT_CHARS)
+
+        class Unreadable:
+            def __str__(self):
+                raise ValueError("no text")
+        trace.add("a", "<", Unreadable())
+        self.assertEqual(trace.take(), [])
+        # Every VISA connection and the stage's transactions are noted; nothing else of the instruments' code is touched.
+        source = inspect.getsource(app).replace('"', "'")
+        self.assertEqual(source.count("INSTRUMENT_TRACE.watch(instrument, "), 2)
+        self.assertEqual(source.count(".open_resource("), 2)
+        self.assertIn("INSTRUMENT_TRACE.add('Stage', '>', command)", source)
+
+    def test_the_console_counts_a_repeated_line(self):
+        class Text:
+            def __init__(self):
+                self.lines, self.state = [], "disabled"
+            def configure(self, state):
+                self.state = state
+            def index(self, where):
+                return f"{len(self.lines) + 1}.0"
+            def insert(self, where, text, tag):
+                assert self.state == "normal"
+                if text.endswith("\n"):
+                    self.lines.append(((getattr(self, "pending", None) or "") + text[:-1], tag))
+                    self.pending = None
+                else:
+                    self.pending = text
+            def delete(self, start, end):
+                if end == "end-1c":
+                    del self.lines[int(start.split(".")[0]) - 1:]
+                else:
+                    del self.lines[:int(end.split(".")[0]) - 1]
+            def see(self, where):
+                pass
+        h = self.make_auto()
+        panel, text = h.panel, Text()
+        panel.rte_auto_console_last = None
+        at = 1766100000.0
+        stamp = app.time.strftime("%H:%M:%S", app.time.localtime(at))
+        panel._rte_auto_console_write(text, [(at, "SR830-1 > SNAP?1,2", ">"), (at, "SR830-1 > SNAP?1,2", ">"), (at, "SR830-1 > SNAP?1,2", ">"), (at, "6221 ! OSError: x", "!"), (at, "Stage < 100 > 5 ! x", "<")])
+        self.assertEqual(text.lines, [(f"{stamp} SR830-1 > SNAP?1,2  ×3", "sent"), (f"{stamp} 6221 ! OSError: x", "error"), (f"{stamp} Stage < 100 > 5 ! x", "reply")],
+                         "coloured by what the line is, not by signs in its text")
+        panel._rte_auto_console_write(text, [(at, "Stage < 100", "<")], left_out=7)
+        self.assertEqual(text.lines[-2:], [("… 7 more lines not shown", "time"), (f"{stamp} Stage < 100", "reply")])
+        self.assertEqual(text.state, "disabled")
+        with self.assertRaises(ValueError):     # an entry that cannot be shown: the console is left read-only (the tick goes on)
+            panel._rte_auto_console_write(text, [(at, "x")])
+        self.assertEqual(text.state, "disabled")
+        source = inspect.getsource(app.RTEPanel).replace('"', "'")
+        self.assertIn("self._arrange_pair_by_width(panel, scan, right, gap=6,", source, "review, 2026-12-19: the pair is the Scan box and the frame right of it")
 
     def test_subscripts(self):
         # User, 2026-12-19: "for the GUI show, can you make a real Subscript for V_2w, V_w, etc? for the button two y-axis label,

@@ -2235,6 +2235,7 @@ class SafeVisaIdentityController:
                 if self.enumerate_before_open:
                     manager.list_resources()
                 instrument = manager.open_resource(resource_name)
+                INSTRUMENT_TRACE.watch(instrument, self.label)
                 instrument.timeout = 3000 if self.preserve_visa_io_defaults else 5000
                 if not self.preserve_visa_io_defaults:
                     instrument.write_termination = "\n"
@@ -2616,6 +2617,7 @@ class STFMRKepco4886Controller:
             try:
                 manager = acquire_shared_visa_manager()
                 instrument = manager.open_resource(resource_name)
+                INSTRUMENT_TRACE.watch(instrument, 'KEPCO')
                 instrument.timeout = 3000
                 instrument.write_termination = None
                 instrument.read_termination = None
@@ -8330,9 +8332,13 @@ class NewmarkNSCA1Controller:
                 self.need_resync = True
         if not ok:
             self.need_resync = True
+            INSTRUMENT_TRACE.add('Stage', '>', command)
+            INSTRUMENT_TRACE.add('Stage', '!', 'the USB transaction failed')
             self._flush()
             raise NewmarkStageError(f"{command}: the USB transaction failed (it is not repeated)")
         reply = newmark_clean_reply(read.raw)
+        INSTRUMENT_TRACE.add('Stage', '>', command)
+        INSTRUMENT_TRACE.add('Stage', '<', reply)
         if not reply:
             self.need_resync = True
             raise NewmarkStageError(f"{command}: an empty reply")
@@ -11491,7 +11497,7 @@ class RTEPanel(PPMSPanel):
         else:
             label = ttk.Label(self.rte_auto_side, width=1, wraplength=0)
             show_trimmed(label, self.rte_auto_result)
-        label.grid(row=2, column=0, sticky='ew', padx=2, pady=(2, 0))
+        label.grid(row=3, column=0, sticky='ew', padx=2, pady=(2, 0))
         self._rte_auto_show_controls()
         self._rte_auto_show()
         self.rte_auto_canvases = []
@@ -11557,12 +11563,15 @@ class RTEPanel(PPMSPanel):
         point = ttk.Label(line, width=1, wraplength=0)
         point.grid(row=0, column=5, sticky='ew')
         show_trimmed(point, self.ppms_field_scan_status_var)
-        side = ttk.LabelFrame(panel, text='Auto-SHHV', padding=4)
-        side.grid(row=0, column=1, sticky='nsew')
+        right = ttk.Frame(panel)
+        right.grid(row=0, column=1, sticky='nsew')
+        right.columnconfigure(1, weight=1)
+        right.rowconfigure(0, weight=1)
+        side = ttk.LabelFrame(right, text='Auto-SHHV', padding=4)
+        side.grid(row=0, column=0, sticky='nsew')
         side.columnconfigure(0, weight=1)
         stage = ttk.Frame(side)
-        stage.grid(row=0, column=0, sticky='ew')
-        stage.columnconfigure(5, weight=1)
+        stage.grid(row=0, column=0, sticky='w')
         ttk.Label(stage, text='Stage °').grid(row=0, column=0, sticky='e', padx=(2, 3))
         entry = ttk.Entry(stage, textvariable=self.rte_stage_target, width=9)
         entry.grid(row=0, column=1, sticky='ew')
@@ -11572,21 +11581,93 @@ class RTEPanel(PPMSPanel):
         self.rte_auto_stage_stop_button.grid(row=0, column=3, padx=2, sticky='ew')
         home = ttk.Button(stage, text='Go to 0°', width=11, style='Inline.TButton', command=self._rte_stage_go_to_zero)
         home.grid(row=0, column=4, padx=2, sticky='w')
-        live = ttk.Label(stage, width=1, wraplength=0)
-        live.grid(row=0, column=5, sticky='ew', padx=(6, 0))
+        live = ttk.Label(side, width=1, wraplength=0)       # under the buttons: the box is as narrow as its eight boxes
+        live.grid(row=1, column=0, sticky='ew', padx=2, pady=(2, 0))
         show_trimmed(live, self.rte_stage_live.variable)
         for widget in (safety, entry, move, home):
             self.rte_edit_widgets.append((widget, 'normal'))
         top = ttk.Frame(side)
-        top.grid(row=1, column=0, sticky='w', pady=(4, 0))
+        top.grid(row=2, column=0, sticky='w', pady=(4, 0))
         self.rte_auto_panel, self.rte_auto_side = panel, side
+        self.rte_auto_console = None
+        if isinstance(panel, tk.Widget):
+            self._rte_auto_build_console(right)
         if isinstance(panel, tk.Widget):
             panel.columnconfigure(0, weight=1)
             panel.columnconfigure(1, weight=1)
             zero_px = tkfont.nametofont('TkDefaultFont', root=self.root).measure('0')
-            self._arrange_pair_by_width(panel, scan, side, gap=6, stack_gap=4, left_width=lambda: self._pair_inset(scan) + max(safety.winfo_reqwidth(), status.winfo_reqwidth(), len(RTE_AUTO_STEPS) * (RTE_AUTO_DETAIL_CHARS * zero_px + 22)),
-                                        right_width=lambda: self._pair_inset(side) + max(stage.winfo_reqwidth() + 32 * zero_px, top.winfo_reqwidth()))
+            self._arrange_pair_by_width(panel, scan, right, gap=6, stack_gap=4, left_width=lambda: self._pair_inset(scan) + max(safety.winfo_reqwidth(), status.winfo_reqwidth(), len(RTE_AUTO_STEPS) * (RTE_AUTO_DETAIL_CHARS * zero_px + 22)),
+                                        right_width=lambda: right.winfo_reqwidth())
         return top
+    def _rte_auto_build_console(self, parent):
+        box = ttk.LabelFrame(parent, text='Instrument commands', padding=4)
+        box.grid(row=0, column=1, sticky='nsew', padx=(6, 0))
+        box.columnconfigure(0, weight=1)
+        box.rowconfigure(1, weight=1)
+        bar = ttk.Frame(box)
+        bar.grid(row=0, column=0, columnspan=2, sticky='ew')
+        self.rte_auto_show_commands = tk.BooleanVar(value=True)
+        ttk.Checkbutton(bar, text='Show', variable=self.rte_auto_show_commands).pack(side='left')
+        ttk.Button(bar, text='Clear', width=6, command=self._rte_auto_console_clear).pack(side='right')
+        text = tk.Text(box, width=46, height=4, wrap='none', state='disabled', background=RTE_CONSOLE_COLORS['background'], foreground=RTE_CONSOLE_COLORS['note'], font='TkFixedFont', relief='flat', padx=4, pady=2)
+        text.grid(row=1, column=0, sticky='nsew')
+        scroll = ttk.Scrollbar(box, orient='vertical', command=text.yview)
+        scroll.grid(row=1, column=1, sticky='ns')
+        text.configure(yscrollcommand=scroll.set)
+        for tag in ('sent', 'reply', 'error', 'time'):
+            text.tag_configure(tag, foreground=RTE_CONSOLE_COLORS[tag])
+        self.rte_auto_console, self.rte_auto_console_last = text, None
+        INSTRUMENT_TRACE.take()
+        self.root.after(RTE_CONSOLE_MS, self._rte_auto_console_tick)
+    def _rte_auto_console_clear(self):
+        text = self.__dict__.get('rte_auto_console')
+        if text is not None:
+            text.configure(state='normal')
+            text.delete('1.0', 'end')
+            text.configure(state='disabled')
+            self.rte_auto_console_last = None
+    def _rte_auto_console_tick(self):
+        text = self.__dict__.get('rte_auto_console')
+        if text is None or self.closing or self.rte_closed:
+            return
+        try:
+            lines = INSTRUMENT_TRACE.take()
+            if lines and self.rte_auto_show_commands.get() and self.__dict__.get('rte_measurement') in RTE_AUTO_TABS:
+                self._rte_auto_console_write(text, lines[-RTE_CONSOLE_LINES_PER_TICK:], len(lines) - RTE_CONSOLE_LINES_PER_TICK)
+        except tk.TclError:
+            return
+        except Exception as error:      # review, 2026-12-19: a line that cannot be shown must not end the console
+            self.rte_auto_console_last = None
+            if not self.__dict__.get('rte_auto_console_failed'):
+                self.rte_auto_console_failed = True
+                self.thread_log(f'Instrument commands console: a line was not shown ({error!r})')
+        self.root.after(RTE_CONSOLE_MS, self._rte_auto_console_tick)
+    def _rte_auto_console_write(self, text, lines, left_out=0):
+        # As MS-fourState's console: the time, then the line in its colour; a line that repeats the one before is counted (×N).
+        follow = not callable(getattr(text, 'yview', None)) or text.yview()[1] >= 0.999      # scrolled back by the user: left there
+        text.configure(state='normal')
+        try:
+            if left_out > 0:
+                text.insert('end', f'… {left_out} more lines not shown\n', 'time')
+                self.rte_auto_console_last = None
+            for at, line, mark in lines:
+                stamp, last = time.strftime('%H:%M:%S', time.localtime(at)), self.rte_auto_console_last
+                count = 1
+                if last is not None and last[0] == line:
+                    count = last[1] + 1
+                    text.delete(last[2], 'end-1c')
+                start = text.index('end-1c')
+                text.insert('end', f'{stamp} ', 'time')
+                text.insert('end', line + (f'  ×{count}' if count > 1 else '') + '\n', RTE_CONSOLE_TAGS.get(mark, 'reply'))
+                self.rte_auto_console_last = (line, count, start)
+            total = int(text.index('end-1c').split('.')[0])
+            if total > RTE_CONSOLE_LINES:
+                text.delete('1.0', f'{total - RTE_CONSOLE_LINES}.0')
+                self.rte_auto_console_last = None
+            if follow:
+                text.see('end')
+        finally:
+            text.configure(state='disabled')
     def _rte_auto_show_controls(self):
         state = self.__dict__
         panel, controls = state.get('rte_auto_panel'), state.get('rte_controls')
@@ -11654,9 +11735,17 @@ class RTEPanel(PPMSPanel):
         if not auto:
             return
         self._rte_auto_show(point=(progress, row))
-        if data is None or auto['step'] < 2 or not auto.get('fit'):
+        if data is None:
             return
         prefix = f"sr830_{self._ppms_sr830_address(self.ppms_instrument_controllers['830_a'].resource_name)}_"
+        if auto['step'] == 1:       # the pre-scan: against the stage's own angle, the maximum is not known yet
+            stage, value = row.get('stage_angle_deg'), row.get(prefix + 'y_v')
+            if all(isinstance(number, (int, float)) and math.isfinite(number) for number in (stage, value)):
+                data['pre'].append((stage, value))
+                self._rte_auto_redraw()
+            return
+        if not auto.get('fit'):
+            return
         stage, value, current, field = row.get('stage_angle_deg'), row.get(prefix + ('y_v' if auto['step'] == 2 else 'x_v')), row.get('6221_current_rms_ma'), row.get('measured_field_g')
         if not all(isinstance(number, (int, float)) and math.isfinite(number) for number in (stage, value, current, field)) or not current:
             return
@@ -11708,9 +11797,14 @@ class RTEPanel(PPMSPanel):
             name = f'#{index} {sum(p[3] for p in points) / len(points):.0f} Oe'
             series[name], colors[name] = [(p[0], p[1]) for p in points], RTE_AUTO_FIELD_COLORS[number % len(RTE_AUTO_FIELD_COLORS)]
         first = {'1ω': [(p[0], p[1]) for p in data.get('v1w') or ()]}
-        for canvas, drawn, label, shades in ((canvases[0], series, 'Y voltage', colors), (canvases[1], first, 'X voltage', {'1ω': RTE_AUTO_FIELD_COLORS[2]})):
-            self._draw_nonlocal_series(canvas, drawn, "α' (°), from the 2ω maximum at 180°", label, 'Waiting for the Auto-SHHV scans', markers=True, marker_radius=1.5,
-                                       auto_voltage_unit=True, show_legend=False, series_colors=shades, angle_x_range=(0.0, 360.0))
+        centred, pre = ("α' (°), from the 2ω maximum at 180°", (0.0, 360.0)), data.get('pre') or ()
+        if pre and not series:      # until the field sequence's first point replaces it
+            series, colors, first_axis = {RTE_AUTO_PRE_NAME: list(pre)}, {RTE_AUTO_PRE_NAME: RTE_AUTO_FIELD_COLORS[0]}, (f'Stage angle (°), pre-scan at {RTE_AUTO_PRE_FIELD_G} G', tuple(sorted(float(v) for v in RTE_AUTO_PRE_RANGE)))
+        else:
+            first_axis = centred
+        for canvas, drawn, label, shades, (x_label, x_range) in ((canvases[0], series, 'Y voltage', colors, first_axis), (canvases[1], first, 'X voltage', {'1ω': RTE_AUTO_FIELD_COLORS[2]}, centred)):
+            self._draw_nonlocal_series(canvas, drawn, x_label, label, 'Waiting for the Auto-SHHV scans', markers=True, marker_radius=1.5,
+                                       auto_voltage_unit=True, show_legend=False, series_colors=shades, angle_x_range=x_range)
         lines = self._rte_auto_lines()
         said = []
         if lines['H_DL_oe'] is not None:
@@ -11837,7 +11931,7 @@ class RTEPanel(PPMSPanel):
             return
         self.rte_auto = dict(step=0, folder=folder, step_deg=step, fields=fields_text, fields_count=len(fields), current=current_text,
                              saved=[variable.get() for variable in self._rte_auto_boxes()], launching=False)
-        self.rte_auto_data = dict(v2w={}, v1w=[], fits=[], rphe_ohm=None)
+        self.rte_auto_data = dict(pre=[], v2w={}, v1w=[], fits=[], rphe_ohm=None)
         self._rte_auto_redraw()
         self.thread_log(f'Auto-SHHV started: 2ω pre-scan at {RTE_AUTO_PRE_FIELD_G} G, then 2ω at {len(fields)} field(s) and 1ω at {RTE_AUTO_1W_FIELD_G} G / {RTE_AUTO_1W_CURRENT_MA} mA centred on the 2ω maximum; runs in {folder}')
         self._rte_auto_next()
@@ -13091,6 +13185,7 @@ RTE_AUTO_PRE_RANGE = ("0", "-360")
 RTE_AUTO_1W_FIELD_G = "1000"
 RTE_AUTO_1W_CURRENT_MA = "0.5"
 RTE_AUTO_STEPS = ("2ω pre-scan", "2ω field sequence", "1ω scan")
+RTE_AUTO_PRE_NAME = "pre-scan"
 RTE_AUTO_MAX_STEP_DEG = 30.0
 RTE_AUTO_MIN_POINTS = 12
 RTE_AUTO_MIN_SPAN_DEG = 300.0
@@ -13309,6 +13404,73 @@ def rte_auto_progress_text(step: int, stage_range, fields_count: int, fraction: 
     centred = f", {stage_range[0]:g}° to {stage_range[1]:g}° (2ω maximum at {stage_range[2]:g}°)" if stage_range else ""
     return (f"Auto-SHHV: 1) 2ω pre-scan {RTE_AUTO_PRE_FIELD_G} G: {state(1)}  2) 2ω, {fields_count} field(s){centred}: {state(2)}  "
             f"3) 1ω {RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA: {state(3)}  |  " + (f"step {step} of 3, " if step <= 3 else "") + f"whole workflow {100 * whole:.0f} %")
+RTE_TRACE_KEEP = 2000           # lines kept until the console takes them
+RTE_TRACE_TEXT_CHARS = 120
+RTE_CONSOLE_MS = 250
+RTE_CONSOLE_LINES = 3000
+RTE_CONSOLE_LINES_PER_TICK = 200
+RTE_CONSOLE_TAGS = {">": "sent", "<": "reply", "!": "error"}
+RTE_CONSOLE_COLORS = {"background": "#11161c", "note": "#e8edf2", "sent": "#7fd4ff", "reply": "#a9b6c2", "error": "#ff7b72", "time": "#6c7a88"}     # MS-fourState's
+class InstrumentTrace:
+    """What is sent to the instruments and what they answer, as (time, line, mark) with the lines "<instrument> >
+    <command>", "<instrument> < <reply>" and "<instrument> ! <error>", kept (the newest RTE_TRACE_KEEP) until the console takes
+    them.  ``watch`` notes a VISA connection's write, read and query by wrapping those calls on that one connection:
+    the calls, their arguments, results and errors pass through unchanged, and a failure to note never reaches them."""
+
+    def __init__(self):
+        self.lock, self.lines, self.inside = threading.Lock(), [], threading.local()
+
+    def add(self, label, mark, text) -> None:
+        try:
+            text = (text.decode("ascii", "replace") if isinstance(text, (bytes, bytearray)) else str(text)).strip()
+            if len(text) > RTE_TRACE_TEXT_CHARS:
+                text = text[:RTE_TRACE_TEXT_CHARS - 1] + "…"
+            with self.lock:
+                self.lines.append((time.time(), f"{label} {mark} {text}", mark))
+                if len(self.lines) > RTE_TRACE_KEEP:
+                    del self.lines[:len(self.lines) - RTE_TRACE_KEEP]
+        except Exception:
+            pass
+
+    def take(self) -> list:
+        with self.lock:
+            lines, self.lines = self.lines, []
+        return lines
+
+    def watch(self, instrument, label, real_only=True) -> None:
+        # The window-free tests' stand-in instruments are left as they are (they count their own calls).
+        if real_only and not type(instrument).__module__.startswith("pyvisa"):
+            return
+        for name in ("write", "write_raw", "read", "read_raw", "query"):
+            call = getattr(instrument, name, None)
+            if callable(call):
+                try:
+                    setattr(instrument, name, self._noted(call, label, name))
+                except Exception:
+                    pass
+
+    def _noted(self, call, label, name):
+        sends, answers = name in ("write", "write_raw", "query"), name in ("read", "read_raw", "query")
+
+        def noted(*args, **kwargs):
+            if getattr(self.inside, "on", False):       # query calls write and read, write calls write_raw: noted once
+                return call(*args, **kwargs)
+            self.inside.on = True
+            try:
+                if sends and args:
+                    self.add(label, ">", args[0])
+                try:
+                    result = call(*args, **kwargs)
+                except Exception as error:
+                    self.add(label, "!", f"{type(error).__name__}: {error}")
+                    raise
+                if answers:
+                    self.add(label, "<", result)
+                return result
+            finally:
+                self.inside.on = False
+        return noted
+INSTRUMENT_TRACE = InstrumentTrace()
 K3706_DEFAULT_RESOURCE = "GPIB0::16::INSTR"
 K3706_SLOTS = range(1, 7)
 K3706_CARD = "3730"

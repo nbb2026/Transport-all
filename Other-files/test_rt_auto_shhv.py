@@ -779,7 +779,7 @@ class TheWorkflow(ete.OuterScanTests):
         source = inspect.getsource(app.RTEPanel).replace('"', "'")
         self.assertIn("rte_auto_field_fit([p[0] - shift for p in points]", source)
         self.assertIn("rte_auto_rphe([p[0] - data.get('shift_deg', 0.0) for p in data['v1w']]", source)
-        self.assertIn("in enumerate(rte_auto_wrapped([(p[0] - shift, p[1]) for p in points])):", source)
+        self.assertIn("in enumerate(rte_auto_wrapped([(p[0], p[1]) for p in points])):", source)        # the plots: the sweep's own 0° ... 360° (user: "make -90.7 to 0, 269.3 to 360 is okay")
         # The plots stay on 0° ... 360° (user, 2026-12-19: "why the x-axis range is not from 0 to 360degrees?").
         self.assertEqual(app.rte_auto_wrapped([(0.0, 1), (180.0, 2), (360.0, 3)]), [[(0.0, 1), (180.0, 2), (360.0, 3)]], "no shift: as measured, both ends, one line")
         self.assertEqual(app.rte_auto_wrapped([(352.0, 9), (172.0, 5), (-8.0, 1), (-3.0, 2)]), [[(352.0, 9), (172.0, 5)], [(352.0, 1), (357.0, 2)]])

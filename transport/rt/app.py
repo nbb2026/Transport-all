@@ -11813,15 +11813,17 @@ class RTEPanel(PPMSPanel):
         series, colors, shift = {}, {}, data.get('shift_deg', 0.0)
         for number, (index, points) in enumerate((data.get('v2w') or {}).items()):
             name = f'#{index} {sum(p[3] for p in points) / len(points):.0f} Oe'
-            for part, line in enumerate(rte_auto_wrapped([(p[0] - shift, p[1]) for p in points])):
+            # The plots' axis is the sweep's own range, its start at 0° and its end at 360° (user, 2026-12-19, with "stage -90.7°
+            # to 269.3°": "so make -90.7 to 0, 269.3 to 360 is okay"): the re-fitted maximum's shift is used in the fit only.
+            for part, line in enumerate(rte_auto_wrapped([(p[0], p[1]) for p in points])):
                 series[name + part * ' (the other end)'], colors[name + part * ' (the other end)'] = line, round(sum(p[3] for p in points) / len(points), -2)
         # The fields in the decks' colours with their colour bar (user, 2026-12-19, with the deck's figure: "you can use the colour series like this plot in the program. also add the colourbar.").
         base = PPMS_METER_COLORS['830_a']
         field_colors = rte_auto_field_colors(colors.values())
         colors = {name: field_colors[field] for name, field in colors.items()}
         rte_auto_draw_colorbar(self.__dict__.get('rte_auto_colorbar'), field_colors)
-        first = {'1ω' + part * ' (the other end)': line for part, line in enumerate(rte_auto_wrapped([(p[0] - shift, p[1]) for p in data.get('v1w') or ()]))} or {'1ω': []}
-        centred, pre = ("α' (°), from the 2ω maximum at 180°", (0.0, 360.0)), data.get('pre') or ()
+        first = {'1ω' + part * ' (the other end)': line for part, line in enumerate(rte_auto_wrapped([(p[0], p[1]) for p in data.get('v1w') or ()]))} or {'1ω': []}
+        centred, pre = ("α' (°), from the pre-scan's 2ω maximum at 180°", (0.0, 360.0)), data.get('pre') or ()
         if pre and not series:      # until the field sequence's first point replaces it
             series, colors, first_axis = {RTE_AUTO_PRE_NAME: list(pre)}, {RTE_AUTO_PRE_NAME: base}, (f'Stage angle (°), pre-scan at {RTE_AUTO_PRE_FIELD_G} G', tuple(sorted(float(v) for v in RTE_AUTO_PRE_RANGE)))
         else:

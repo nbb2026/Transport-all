@@ -133,7 +133,8 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   μ0M_s and thickness from two more boxes (user, 2026-12-19: "make the magnetisation and thickness of the Py layer also
   as input pls. also set a default values."; 0.99 T and 6 nm, which give the analysis's 0.2406 per Oe at 1.5 mA). J_c
   is the peak current density in the SRO: √2 I_rms x SRO's share of the sheet conductance / (width x SRO thickness),
-  with the bar fixed in the program (10 µm wide, SRO 14.1 nm at 250 µΩ·cm, Py at 70 µΩ·cm, its thickness from the box). Field-like: line through the origin, H_FL + H_Oe = slope;
+  with its inputs in boxes as well (user, 2026-12-19: "yes, add those boxes too with default values pls including SRO, Py
+  thickness and its resistivity."): bar width 10 µm, SRO 14.1 nm at 250 µΩ·cm, Py at 70 µΩ·cm (the analysis scripts' bars). Field-like: line through the origin, H_FL + H_Oe = slope;
   R_PHE is the sin 2α' amplitude of R_ω from the 1ω scan, so until that scan has ended the fourth plot shows B in µΩ.
   Boxes above the plots: R_AHE Ω (1.6083) and μ0H_k Oe (7102), B26B's, Py μ0M_s T and Py t nm; changing one redraws the lines and the result
   line (H_DL, ξ_DL, H_FL + H_Oe, R_PHE). At the end the fit is saved as `AutoSHHV_fit_<date>_<time>.json` in the

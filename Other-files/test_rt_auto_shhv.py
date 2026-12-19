@@ -69,6 +69,12 @@ class TheFit(unittest.TestCase):
         self.assertAlmostEqual(app.rte_auto_xi_per_oe(0.495, 6.0, 1.5), 0.2406 / 2, places=4)
         self.assertAlmostEqual(app.rte_auto_xi_per_oe(0.99, 6.0, 3.0), 0.2406 / 2, places=4)
         self.assertGreater(app.rte_auto_xi_per_oe(0.99, 12.0, 1.5), 2 * 0.2406, "a thicker Py: more moment, and less of the current in the SRO")
+        # User, 2026-12-19: "yes, add those boxes too with default values pls including SRO, Py thickness and its resistivity."
+        self.assertAlmostEqual(app.rte_auto_xi_per_oe(0.99, 6.0, 1.5, py_rho=70.0, source_nm=14.1, source_rho=250.0, width_um=10.0), 0.2406, places=4)
+        self.assertAlmostEqual(app.rte_auto_xi_per_oe(0.99, 6.0, 1.5, width_um=20.0), 2 * 0.2406, places=3, msg="twice the width: half the current density")
+        self.assertLess(app.rte_auto_xi_per_oe(0.99, 6.0, 1.5, source_rho=125.0), 0.2406, "a better conducting SRO carries more of the current")
+        self.assertLess(app.rte_auto_xi_per_oe(0.99, 6.0, 1.5, py_rho=140.0), 0.2406)
+        self.assertIsNone(app.rte_auto_xi_per_oe(0.99, 6.0, 1.5, width_um=None))
         for bad in ((None, 6.0, 1.5), (0.99, 0.0, 1.5), (0.99, 6.0, None), (float("nan"), 6.0, 1.5)):
             self.assertIsNone(app.rte_auto_xi_per_oe(*bad))
 
@@ -302,6 +308,11 @@ class TheWorkflow(ete.OuterScanTests):
             panel._rte_auto_redraw()
             self.assertRegex(panel.rte_auto_result.get(), r"^H_DL = -4\.0\d\d Oe; H_FL")
             panel.rte_auto_ms.set("0.99")
+            self.assertEqual({name: variable.get() for name, variable in panel.rte_auto_stack.items()}, dict(py_rho="70", source_nm="14.1", source_rho="250", width_um="10"))
+            self.assertEqual(summary["Jc_inputs"]["width_um"], 10.0)
+            panel.rte_auto_stack["width_um"].set("20")
+            self.assertAlmostEqual(panel._rte_auto_lines()["xi_DL"], lines["xi_DL"] * 2.0, delta=0.002)
+            panel.rte_auto_stack["width_um"].set("10")
             self.assertAlmostEqual(summary["maximum_stage_deg"], -90.0, places=3)
             # Another R_AHE in the box: the result follows at once (H_DL scales as 1/R_AHE).
             panel.rte_auto_rahe.set("3.2166")

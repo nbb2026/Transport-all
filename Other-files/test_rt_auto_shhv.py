@@ -215,7 +215,7 @@ class TheWorkflow(ete.OuterScanTests):
             with (folder / f"{folder.name}.csv").open(encoding="utf-8-sig", newline="") as handle:
                 rows = list(csv.DictReader(handle))
             found.append((folder, events, rows))
-        return sorted(found, key=lambda run: run[1][0]["auto_shhv"]["step"])
+        return sorted(found, key=lambda run: (run[1][0]["auto_shhv"]["step"], run[1][0]["auto_shhv"].get("pre_scan", 0)))
 
     def test_start_runs_the_three_scans_centred_on_the_2w_maximum(self):
         h = self.make_auto(maximum=-95.0)
@@ -237,34 +237,39 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertEqual(h.asked[0][0], "Auto-SHHV")
         self.assertRegex(h.asked[0][2], r"^at least \d")
         warning = h.asked[0][3]
-        for text in ("three scans one after another with no further question", "SAMPLE HOLDER with its wires attached", "between -360° and +360° of the stage zero, the positive side included"):
+        for text in ("four scans one after another with no further question", "SAMPLE HOLDER with its wires attached", "between -360° and +360° of the stage zero, the positive side included"):
             self.assertIn(text, warning)
         self.assertEqual(app.filedialog.askdirectory.call_count, 1)
         h.askstring.assert_not_called()
         runs = self.runs(h)
-        self.assertEqual(len(runs), 3)
-        for (folder, _events, _rows), name in zip(runs, ("SHHV", "SHHV", "PHE")):       # user, 2026-12-19: "the 1w scan should be named as PHE_..."
+        # User, 2026-12-19: "add one more scan in new stage angle in the program to locate it more precisely."; "e.g. for scan
+        # from 0 to -360, calculate result to -90 to 270, then scan from -90 to 270 to get a new 2w maximum then start field
+        # scan from that new range pls.": the pre-scan twice, the second over the range the first gave.
+        self.assertEqual(len(runs), 4)
+        self.assertIn("The pre-scan is then run once more over 360° with that maximum in the middle", question)
+        for (folder, _events, _rows), name in zip(runs, ("SHHV", "SHHV", "SHHV", "PHE")):       # user, 2026-12-19: "the 1w scan should be named as PHE_..."
             self.assertRegex(folder.name, rf"^{name}_\d{{8}}_\d{{6}}(_\d+)?$")
             self.assertEqual(sorted(path.name for path in folder.iterdir())[:2], [f"{folder.name}.csv", f"{folder.name}.log"])
         prepared = [events[0] for _folder, events, _rows in runs]
-        self.assertEqual([p["auto_shhv"]["step"] for p in prepared], [1, 2, 3])
-        self.assertEqual([p["auto_shhv"]["name"] for p in prepared], ["2ω pre-scan", "2ω field sequence", "1ω scan"])
+        self.assertEqual([p["auto_shhv"]["step"] for p in prepared], [1, 1, 2, 3])
+        self.assertEqual([p["auto_shhv"].get("pre_scan") for p in prepared], [1, 2, None, None])
+        self.assertEqual([p["auto_shhv"]["name"] for p in prepared], ["2ω pre-scan", "2ω pre-scan", "2ω field sequence", "1ω scan"])
         self.assertNotIn("centre_deg", prepared[0]["auto_shhv"])
         for p in prepared[1:]:
             self.assertEqual(p["auto_shhv"]["centre_deg"], -95.0, "not rounded to the 30° step")
             self.assertAlmostEqual(p["auto_shhv"]["maximum_fit_deg"], -95.0, places=3)
             self.assertEqual(p["auto_shhv"]["pre_scan_folder"], str(runs[0][0]))
-        self.assertEqual([p["outer"]["values"] for p in prepared], [[100.0], [100.0, 20.0], [50.0]])
-        self.assertEqual([p["mode"] for p in prepared], ["Angle+Field"] * 3)
+        self.assertEqual([p["outer"]["values"] for p in prepared], [[100.0], [100.0], [100.0, 20.0], [50.0]])
+        self.assertEqual([p["mode"] for p in prepared], ["Angle+Field"] * 4)
         # The stage: 0 to -360, then twice -275 to 85 (the second field's sweep runs back).
         angles = [[round(float(r["stage_angle_deg"])) for r in rows] for _folder, _events, rows in runs]
         down = [-30 * n for n in range(13)]
         up = [-275 + 30 * n for n in range(13)]
-        self.assertEqual(angles, [down, up + up[::-1], up], "from the low end; the second field's sweep runs back (the alternating sweeps)")
+        self.assertEqual(angles, [down, up, up[::-1] + up, up[::-1]], "from the low end; the second field's sweep runs back (the alternating sweeps)")
         self.assertTrue(all(abs(angle) <= 360 for scan in angles for angle in scan))
         # The read current and the harmonic of each scan.
-        self.assertEqual([c["current_rms_ma"] for c in h.configured], [1.5, 1.5, 0.5])
-        self.assertEqual([c["harmonic_a"] for c in h.configured], [2, 2, 1])
+        self.assertEqual([c["current_rms_ma"] for c in h.configured], [1.5, 1.5, 1.5, 0.5])
+        self.assertEqual([c["harmonic_a"] for c in h.configured], [2, 2, 2, 1])
         for _folder, events, _rows in runs:
             self.assertEqual(events[-1]["outcome"], "completed")
             self.assertEqual(events[-1]["outputs"], {"6221": "zeroed", "kepco": "zeroed"})
@@ -274,7 +279,7 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIn("3) 1ω 50 G, 0.5 mA: running 100 %  |  step 3 of 3, whole workflow 100 %", h.lines[-2])
         # The line moved with every point: step 2's second field, and the whole workflow's share.
         self.assertTrue(any("2) 2ω, 2 field(s), -275° to 85° (2ω maximum at -95°): running 50 %, field 1 of 2  3) 1ω 50 G, 0.5 mA: waiting  |  step 2 of 3, whole workflow 50 %" in line for line in h.lines), h.lines[14:20])
-        self.assertEqual(sum("step 1 of 3" in line for line in h.lines), 15, "one for the start, one for each of the 13 points and one with the range found")
+        self.assertEqual(sum("step 1 of 3" in line for line in h.lines), 30, "per pre-scan: one for the start, one for each of the 13 points and one with the range found")
         self.assertEqual(h.harmonic["830_a"], 1, "SR830-1 back on what its box shows (1+2+3: the first)")
         self.assertIsNone(panel.rte_auto)
         self.assertTrue(any("2ω maximum at stage -95.00°" in line and "from -275° to 85°, centred on -95°" in line for line in h.logged))
@@ -315,7 +320,7 @@ class TheWorkflow(ete.OuterScanTests):
             self.assertAlmostEqual(lines["H_FL_plus_Oe_oe"], t["h_fl"], delta=0.002)
             self.assertRegex(panel.rte_auto_result.get(), r"^H_DL = -4\.0\d\d Oe, ξ_DL = -0\.9[67]\d; H_FL \+ H_Oe = 0\.300 Oe; R_PHE = 50 mΩ$")
             saved = [path for path in self.auto_folder(h).iterdir() if path.suffix == ".json"]
-            self.assertEqual(len([path for path in self.auto_folder(h).iterdir() if path.is_dir()]), 3, "the three runs beside the fit")
+            self.assertEqual(len([path for path in self.auto_folder(h).iterdir() if path.is_dir()]), 4, "the four runs beside the fit")
             self.assertEqual(len(saved), 1)
             self.assertRegex(saved[0].name, r"^AutoSHHV_fit_\d{8}_\d{6}\.json$")
             summary = json.loads(saved[0].read_text(encoding="utf-8"))
@@ -355,7 +360,7 @@ class TheWorkflow(ete.OuterScanTests):
         h.move_hooks[-240.0] = stop
         self.press(h)
         runs = self.runs(h)
-        self.assertEqual([events[-1]["outcome"] for _folder, events, _rows in runs], ["completed", "stopped"])
+        self.assertEqual([events[-1]["outcome"] for _folder, events, _rows in runs], ["completed", "completed", "stopped"])
         self.assertIsNone(panel.rte_auto)
         self.assertTrue(panel.rte_auto_line.get().endswith("|| ended: Stop, an OFF button or Stop stage was pressed in scan 2 of 3"), panel.rte_auto_line.get())
         self.assertEqual([variable.get() for variable in panel._rte_auto_boxes()], ["0", "-360", "100, 20", "1.5", "1+2+3"])
@@ -526,7 +531,7 @@ class TheWorkflow(ete.OuterScanTests):
                         centre=panel.rte_auto_centre.get(), colours=[label.options.get("foreground") for label in panel.rte_auto_value_labels], bar=panel.rte_auto_bar.options.get("value"), button=panel.rte_auto_button.options["text"])
         colour = app.RTE_AUTO_STATE_COLOURS
         self.assertEqual(box(), dict(now="Connect, tick the safety box, then Start scan", values=["waiting"] * 3,
-                                     details=["7000 G, stage 0° to -360°", "the field list, 360° about the maximum", "1000 G, 0.5 mA, 360° about the maximum"],     # the program's fields: written when the page was built
+                                     details=["7000 G, 0° to -360°, then re-centred", "the field list, 360° about the maximum", "1000 G, 0.5 mA, 360° about the maximum"],     # the program's fields: written when the page was built
                                      whole="not started", centre="--", colours=[colour["waiting"]] * 3, bar=0, button="Start scan"))
         seen = []
         real_show = panel._rte_auto_show
@@ -541,9 +546,9 @@ class TheWorkflow(ete.OuterScanTests):
         panel.rte_auto_button.options["command"]()
         self.pump(h, until=lambda: panel.__dict__.get("rte_auto") is None and not panel.ppms_field_scan_running)
         self.pump(h)        # SR830-1 is put back on its box's harmonic: the page is busy until that is done
-        self.assertEqual(len(self.runs(h)), 3)
-        self.assertEqual(box(), dict(now="Finished: the three scans and the fit are saved", values=["done"] * 3,
-                                     details=["100 G, stage 0° to -360°", "2 field(s), stage -275° to 85°", "50 G, 0.5 mA, stage -275° to 85°"],
+        self.assertEqual(len(self.runs(h)), 4)
+        self.assertEqual(box(), dict(now="Finished: the four scans and the fit are saved", values=["done"] * 3,
+                                     details=["100 G, 0° to -360°, then re-centred", "2 field(s), stage -275° to 85°", "50 G, 0.5 mA, stage -275° to 85°"],
                                      whole="100 %", centre="stage -95°", colours=[colour["done"]] * 3, bar=100, button="Start scan"))
         self.assertEqual(panel.rte_auto_button.options["state"], "normal", "the one button is Start scan again")
         # While it ran: the one button read Stop, the running step showed its share and the field, the bar moved.
@@ -551,7 +556,7 @@ class TheWorkflow(ete.OuterScanTests):
         half = [entry for entry in seen if entry["now"] == "Step 2/3, 2ω field sequence: 50 %, field 1 of 2"]
         self.assertTrue(half, [entry["now"] for entry in seen])
         self.assertEqual(half[0], dict(now="Step 2/3, 2ω field sequence: 50 %, field 1 of 2", values=["done", "50 %", "waiting"],
-                                       details=["100 G, stage 0° to -360°", "field 1 of 2, stage -275° to 85°", "50 G, 0.5 mA, stage -275° to 85°"],
+                                       details=["100 G, 0° to -360°, then re-centred", "field 1 of 2, stage -275° to 85°", "50 G, 0.5 mA, stage -275° to 85°"],
                                        whole="50 %", centre="stage -95°", colours=[colour["done"], colour["running"], colour["waiting"]], bar=50, button="Stop"))
         self.assertTrue(all(len(detail) <= app.RTE_AUTO_DETAIL_CHARS for entry in seen for detail in entry["details"]), "the grey lines fit their labels")
 
@@ -570,7 +575,7 @@ class TheWorkflow(ete.OuterScanTests):
         h.move_hooks[-240.0] = stop
         self.press(h)
         self.assertEqual(pressed, ["Stop", "disabled"], "pressed once: it cannot be pressed twice")
-        self.assertEqual([events[-1]["outcome"] for _folder, events, _rows in self.runs(h)], ["completed", "stopped"])
+        self.assertEqual([events[-1]["outcome"] for _folder, events, _rows in self.runs(h)], ["completed", "completed", "stopped"])
         self.assertIsNone(panel.rte_auto)
         self.assertEqual(panel.rte_auto_now.get(), "Workflow ended: Stop, an OFF button or Stop stage was pressed in scan 2 of 3")
         self.assertTrue(panel.rte_auto_whole.get().endswith(" %, ended"), panel.rte_auto_whole.get())
@@ -630,9 +635,16 @@ class TheWorkflow(ete.OuterScanTests):
         panel._draw_nonlocal_series = draw
         self.press(h)
         first = [entry for entry in drawn if entry[0] == 0]
-        pre = [entry for entry in first if "pre-scan" in entry[1]]
+        pre = [entry for entry in first if "pre-scan" in entry[1] and entry[2] == "Stage angle (°), pre-scan at 100 G"]
         self.assertEqual([entry[1]["pre-scan"] for entry in pre][:13], list(range(1, 14)), "a point at a time")
-        self.assertTrue(all(entry[2] == "Stage angle (°), pre-scan at 100 G" and entry[3] == (-360.0, 0.0) for entry in pre))
+        self.assertTrue(all(entry[3] == (-360.0, 0.0) for entry in pre))
+        # The second pre-scan, over the range the first gave, takes the first one's place point by point.
+        again = [entry for entry in first if "pre-scan" in entry[1] and entry not in pre]
+        self.assertEqual([entry[1]["pre-scan"] for entry in again][:13], list(range(1, 14)))
+        self.assertTrue(all(entry[2] == "Stage angle (°), second pre-scan at 100 G" for entry in again))
+        self.assertEqual(tuple(round(v) for v in again[12][3]), (-275, 85))
+        self.assertLess(first.index(pre[-1]), first.index(again[0]))
+        self.assertEqual(len(panel.rte_auto_data["pre2"]), 13)
         stages, values = zip(*pre[12][4]["pre-scan"])
         self.assertEqual([round(stage) for stage in stages], [-30 * n for n in range(13)], "against the stage's own angle")
         self.assertAlmostEqual(max(values), 2e-7 + 1e-6 * math.cos(math.radians(-90 + 95)), places=9)       # SR830-1's Y, as the fit uses
@@ -847,6 +859,9 @@ class TheWorkflow(ete.OuterScanTests):
         for auto, pressed, expected in ((dict(step=1, hold_field=True), False, True), (dict(step=1, hold_field=False), False, False), (dict(step=2, hold_field=True), False, False),
                                         (dict(step=3, hold_field=True), False, False), (dict(step=1, hold_field=True), True, False),
                                         # User, 2026-12-19: "from step 2 to 3, the field can maintain at 1000Oe. no need to set it back to zero."
+                                        # After the first pre-scan the second is at the same field, whatever the list.
+                                        (dict(step=1, hold_field=False, **{"pass": 1}), False, True), (dict(step=1, hold_field=False, **{"pass": 2}), False, False),
+                                        (dict(step=1, hold_field=True, **{"pass": 2}), False, True), (dict(step=1, hold_field=False, **{"pass": 1}), True, False),
                                         (dict(step=2, hold_field_1w=True), False, True), (dict(step=2, hold_field_1w=False, hold_field=True), False, False), (dict(step=1, hold_field_1w=True), False, False),
                                         (dict(step=3, hold_field_1w=True, hold_field=True), False, False), (dict(step=2, hold_field_1w=True), True, False)):
             panel.rte_auto = auto

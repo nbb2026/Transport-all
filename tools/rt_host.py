@@ -1588,7 +1588,7 @@ SOURCE_REPLACE = (
         if auto['step'] == 1:       # the pre-scan: against the stage's own angle, the maximum is not known yet
             stage, value = row.get('stage_angle_deg'), row.get(prefix + 'y_v')
             if all(isinstance(number, (int, float)) and math.isfinite(number) for number in (stage, value)):
-                data['pre'].append((stage, value))
+                data['pre2' if auto.get('pass') == 2 else 'pre'].append((stage, value))
                 self._rte_auto_redraw()
             return
         if not auto.get('fit'):
@@ -1654,7 +1654,10 @@ SOURCE_REPLACE = (
         rte_auto_draw_colorbar(self.__dict__.get('rte_auto_colorbar'), field_colors)
         first = {'1ω' + part * ' (the other end)': line for part, line in enumerate(rte_auto_wrapped([(p[0], p[1]) for p in data.get('v1w') or ()]))} or {'1ω': []}
         centred, pre = ("α' (°), from the pre-scan's 2ω maximum at 180°", (0.0, 360.0)), data.get('pre') or ()
-        if pre and not series:      # until the field sequence's first point replaces it
+        again = data.get('pre2') or ()
+        if again and not series:    # the second pre-scan, over the range the first one gave: it replaces the first one's curve
+            series, colors, first_axis = {RTE_AUTO_PRE_NAME: list(again)}, {RTE_AUTO_PRE_NAME: base}, (f'Stage angle (°), second pre-scan at {RTE_AUTO_PRE_FIELD_G} G', (min(p[0] for p in again), max(p[0] for p in again)))
+        elif pre and not series:    # until the next scan's first point replaces it
             series, colors, first_axis = {RTE_AUTO_PRE_NAME: list(pre)}, {RTE_AUTO_PRE_NAME: base}, (f'Stage angle (°), pre-scan at {RTE_AUTO_PRE_FIELD_G} G', tuple(sorted(float(v) for v in RTE_AUTO_PRE_RANGE)))
         else:
             first_axis = centred
@@ -1709,8 +1712,10 @@ SOURCE_REPLACE = (
         # On the scan's worker, at a scan's end: nothing stopped it and the next scan starts at the field this one ended at.
         # After the pre-scan: the field sequence starts at its field.  After the field sequence: it ended at the 1ω scan's
         # field (user, 2026-12-19: "from step 2 to 3, the field can maintain at 1000Oe. no need to set it back to zero.").
+        # After the first pre-scan: the second pre-scan is at the same field.
         auto = self.__dict__.get('rte_auto')
-        return bool(auto and auto.get({1: 'hold_field', 2: 'hold_field_1w'}.get(auto['step'])) and not self._rte_auto_stop_pressed() and not self.closing and not self.rte_closed)
+        wanted = bool(auto) and (auto['step'] == 1 and auto.get('pass') == 1 or bool(auto.get({1: 'hold_field', 2: 'hold_field_1w'}.get(auto['step']))))
+        return bool(wanted and not self._rte_auto_stop_pressed() and not self.closing and not self.rte_closed)
     def _rte_auto_zero_held(self, auto=None):
         # The supply left at a scan's last field for a next scan that does not come (or waits on a question): to 0 A, as the red button.
         auto = auto or self.__dict__.get('rte_auto')
@@ -1734,6 +1739,8 @@ SOURCE_REPLACE = (
         if not auto or not self._rte_auto_launching():
             return {}
         details = dict(step=auto['step'], steps=len(RTE_AUTO_STEPS), name=RTE_AUTO_STEPS[auto['step'] - 1])
+        if auto['step'] == 1:
+            details['pre_scan'] = auto.get('pass', 1)       # 1: stage 0° to -360°; 2: again, about the maximum the first gave
         if auto.get('fit'):
             details.update(maximum_fit_deg=auto['fit']['angle_deg'], centre_deg=auto['range'][2], fit=auto['fit'], pre_scan_folder=auto.get('pre_scan_folder', ''))
         return {'auto_shhv': details}
@@ -1748,13 +1755,16 @@ SOURCE_REPLACE = (
             done, total, field = 0, self.__dict__.get('ppms_field_scan_total') or 0, None
             if point is not None:
                 done, field = point[0], point[1].get('outer_field_index')
-            self.rte_auto_text = rte_auto_progress_text(auto['step'], auto.get('range'), auto['fields_count'], done / total if total and point is not None else 0.0, field)
-            self.rte_auto_parts = rte_auto_status(auto['step'], auto.get('range'), auto['fields_count'], done / total if total and point is not None else 0.0, field)
+            share = done / total if total and point is not None else 0.0
+            if auto['step'] == 1:       # its two scans, half each
+                share = ((auto.get('pass') == 2) + share) / 2.0
+            self.rte_auto_text = rte_auto_progress_text(auto['step'], auto.get('range'), auto['fields_count'], share, field)
+            self.rte_auto_parts = rte_auto_status(auto['step'], auto.get('range'), auto['fields_count'], share, field)
         line.set(self.__dict__.get('rte_auto_text', RTE_AUTO_IDLE_TEXT) + (f' || {ended}' if ended else ''))
         if self.__dict__.get('rte_auto_value_vars') is None:
             return
         said = self.__dict__.get('rte_auto_parts') or rte_auto_status(0, None, 0)
-        self.rte_auto_now.set(f'Workflow {ended}' if ended and ended != 'completed' else 'Finished: the three scans and the fit are saved' if ended else said['now'])
+        self.rte_auto_now.set(f'Workflow {ended}' if ended and ended != 'completed' else 'Finished: the four scans and the fit are saved' if ended else said['now'])
         self.rte_auto_whole.set(said['whole_text'] + (', ended' if ended and ended != 'completed' else ''))
         self.rte_auto_centre.set(said['centre'])
         self.rte_auto_bar.configure(value=100 * said['whole'])
@@ -1782,27 +1792,28 @@ SOURCE_REPLACE = (
                 raise ValueError('Auto-SHHV finds the 2ω maximum from the Y of SR830-1: connect it and tick its Measure box')
             loops, trips = max(1, int(float(self.ppms_field_scan_loop_var.get()))), 2 if self.rte_round_trip.get() else 1
             per_point = float(self.ppms_field_scan_stable_var.get()) + float(self.ppms_acquisition_time_var.get())
-            sweeps = (len(fields) + 2) * loops * trips
+            sweeps = (len(fields) + 3) * loops * trips      # the pre-scan twice, the fields, the 1ω scan
             least_s = sweeps * ((360.0 / step + 1) * per_point + 360.0 / NEWMARK_SPEED_DEG_S)
         except Exception as error:
             messagebox.showerror('Auto-SHHV', str(error), parent=self.root)
             return
         least_text = self._format_scan_duration(least_s)
-        question = ('Auto-SHHV runs three Angle+Field scans one after another, with no further question:\n\n'
+        question = ('Auto-SHHV runs four Angle+Field scans one after another, with no further question:\n\n'
                     f'1. 2ω pre-scan at {RTE_AUTO_PRE_FIELD_G} G, stage {RTE_AUTO_PRE_RANGE[0]}° to {RTE_AUTO_PRE_RANGE[1]}° in {step:g}° steps, {current_text} mA RMS. '
-                    'The stage angle of the 2ω maximum is taken from it (SR830-1 Y, fit of offset + amplitude x cos(angle - maximum)); the field sweeps then give it again for the plots and the fit.\n'
+                    'The stage angle of the 2ω maximum is taken from it (SR830-1 Y, fit of offset + amplitude x cos(angle - maximum)). The pre-scan is then run once more over 360° with that maximum in the middle, and gives the maximum again, more precisely; the field sweeps give it once more for the fit.\n'
                     f'2. 2ω at the fields {rte_outer_values_text(fields, 80)}, {current_text} mA RMS, over 360° with that maximum in the middle.\n'
                     f'3. 1ω at {RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA RMS, over the same stage range.\n\n'
                     'Step, Loops, Round trip, Settle s and Acquire s are the start values of this tab (its boxes are not shown). Each scan is saved as a run of its own '
-                    '(SHHV_<date>_<time>, the 1ω scan PHE_<date>_<time>), all three and the fit in one new folder AutoSHHV_<date>_<time> inside the folder chosen next, and ends as every scan does: the 6221 and then the magnet supply are zeroed, the stage stays. '
-                    + (f'One exception: after the pre-scan the {self._rte_supply().label} stays at its {RTE_AUTO_PRE_FIELD_G} G current, as the field sequence starts at that field (the 6221 is zeroed). '
+                    '(SHHV_<date>_<time>, the 1ω scan PHE_<date>_<time>), all four and the fit in one new folder AutoSHHV_<date>_<time> inside the folder chosen next, and ends as every scan does: the 6221 and then the magnet supply are zeroed, the stage stays. '
+                    + (f'Between the two pre-scans the {self._rte_supply().label} stays at its {RTE_AUTO_PRE_FIELD_G} G current (the 6221 is zeroed). ' if self._rte_supply().lakeshore else '')        # review, 2026-12-19: said whatever the list
+                    + (f'Likewise after the second pre-scan the {self._rte_supply().label} stays at its {RTE_AUTO_PRE_FIELD_G} G current, as the field sequence starts at that field (the 6221 is zeroed). '
                        if abs(float(fields[0]) - float(RTE_AUTO_PRE_FIELD_G)) < 1e-9 and self._rte_supply().lakeshore else '')
-                    + (f'{"One exception" if abs(float(fields[0]) - float(RTE_AUTO_PRE_FIELD_G)) >= 1e-9 else "Likewise"}: after the field sequence the {self._rte_supply().label} stays at its {RTE_AUTO_1W_FIELD_G} G current, '
+                    + (f'Likewise after the field sequence the {self._rte_supply().label} stays at its {RTE_AUTO_1W_FIELD_G} G current, '
                        'as the 1ω scan is at that field (the 6221 is zeroed). ' if abs(float(fields[-1]) - float(RTE_AUTO_1W_FIELD_G)) < 1e-9 and self._rte_supply().lakeshore else '') +
                     'A scan that is stopped, fails, or leaves an output not confirmed at zero ends the workflow, and so does a pre-scan without a clear maximum.\n\n'
                     f'The Newmark stage turns the SAMPLE HOLDER with its wires attached, at {NEWMARK_SPEED_DEG_S:g}°/s, to angles anywhere between '
                     f'-{NEWMARK_CABLE_LIMIT_DEG:g}° and +{NEWMARK_CABLE_LIMIT_DEG:g}° of the stage zero (absolute moves). Can the wires follow?\n\nStart the workflow?')
-        warning = (f'Auto-SHHV runs three scans one after another with no further question. The stage turns the SAMPLE HOLDER with its wires attached to angles anywhere between '
+        warning = (f'Auto-SHHV runs four scans one after another with no further question. The stage turns the SAMPLE HOLDER with its wires attached to angles anywhere between '
                    f'-{NEWMARK_CABLE_LIMIT_DEG:g}° and +{NEWMARK_CABLE_LIMIT_DEG:g}° of the stage zero, the positive side included: can the wires follow?')
         if not self._ask_scan_start('Auto-SHHV', question, f'at least {least_text}', warning, parent=self.root):
             return
@@ -1819,10 +1830,10 @@ SOURCE_REPLACE = (
             self._rte_dialog('Auto-SHHV: folder', f'Could not create the folder {name} for the workflow; nothing was started: {error!r}')
             return
         folder = str(folder)
-        self.thread_log(f'Auto-SHHV: the three runs and the fit are saved in {folder}')
+        self.thread_log(f'Auto-SHHV: the four runs and the fit are saved in {folder}')
         self.rte_auto = dict(hold_field=abs(float(fields[0]) - float(RTE_AUTO_PRE_FIELD_G)) < 1e-9, hold_field_1w=abs(float(fields[-1]) - float(RTE_AUTO_1W_FIELD_G)) < 1e-9, field_held=False, step=0, folder=folder, step_deg=step, fields=fields_text, fields_count=len(fields), current=current_text,
                              saved=[variable.get() for variable in self._rte_auto_boxes()], launching=False)
-        self.rte_auto_data = dict(pre=[], v2w={}, v1w=[], fits=[], rphe_ohm=None)
+        self.rte_auto_data = dict(pre=[], pre2=[], v2w={}, v1w=[], fits=[], rphe_ohm=None)
         self._rte_auto_redraw()
         self.thread_log(f'Auto-SHHV started: 2ω pre-scan at {RTE_AUTO_PRE_FIELD_G} G, then 2ω at {len(fields)} field(s) and 1ω at {RTE_AUTO_1W_FIELD_G} G / {RTE_AUTO_1W_CURRENT_MA} mA centred on the 2ω maximum; runs in {folder}')
         self._rte_auto_next()
@@ -1836,9 +1847,14 @@ SOURCE_REPLACE = (
         if auto['step'] and self._rte_auto_stop_pressed():
             self._rte_auto_end(f"ended: Stop, an OFF button or Stop stage was pressed after scan {auto['step']}")
             return
-        auto['step'] += 1
+        # The pre-scan is run twice (user, 2026-12-19: "add one more scan in new stage angle in the program to locate it more
+        # precisely."; "e.g. for scan from 0 to -360, calculate result to -90 to 270, then scan from -90 to 270 to get a new 2w
+        # maximum then start field scan from that new range pls."): step 1 again, over the range its first scan gave.
+        again = bool(auto.pop('again', False))
+        auto['step'] += 0 if again else 1
+        auto['pass'] = 2 if again else 1
         step = auto['step']
-        start, stop = RTE_AUTO_PRE_RANGE if step == 1 else (f'{auto["range"][0]:g}', f'{auto["range"][1]:g}')
+        start, stop = RTE_AUTO_PRE_RANGE if step == 1 and not again else (f'{auto["range"][0]:g}', f'{auto["range"][1]:g}')
         fields, current, harmonic = ((RTE_AUTO_PRE_FIELD_G, auto['current'], '2'), (auto['fields'], auto['current'], '2'), (RTE_AUTO_1W_FIELD_G, RTE_AUTO_1W_CURRENT_MA, '1'))[step - 1]
         for variable, value in zip(self._rte_auto_boxes(), (start, stop, fields, current, harmonic)):
             variable.set(value)
@@ -1882,16 +1898,21 @@ SOURCE_REPLACE = (
                 key = f"sr830_{self._ppms_sr830_address(self.ppms_instrument_controllers['830_a'].resource_name)}_y_v"       # 2ω is in Y (B23B, 2026-12-18: Y 1.3-1.95 µV, X 0.1 µV)
                 rows = self.ppms_field_scan_rows
                 fit = rte_auto_maximum([row.get('stage_angle_deg') if isinstance(row.get('stage_angle_deg'), (int, float)) else row.get('stage_target_deg') for row in rows], [row.get(key) for row in rows])
-                auto.update(fit=fit, range=rte_auto_range(fit['angle_deg'], auto['step_deg']), pre_scan_folder=str(self.__dict__.get('rte_run_folder') or ''))
+                second = auto.get('pass') == 2
+                if second:
+                    fit = dict(fit, first_scan_angle_deg=auto['fit']['angle_deg'])
+                auto.update(fit=fit, range=rte_auto_range(fit['angle_deg'], auto['step_deg']), again=not second, **{'second_pre_scan_folder' if second else 'pre_scan_folder': str(self.__dict__.get('rte_run_folder') or '')})
             except Exception as error:
-                self._rte_auto_end(f'ended: no 2ω maximum from the pre-scan ({error})', dialog=True)
+                self._rte_auto_end(f"ended: no 2ω maximum from the {'second ' if auto.get('pass') == 2 else ''}pre-scan ({error})", dialog=True)
                 return
             low, high, centre = auto['range']
-            self.thread_log(f"Auto-SHHV: 2ω maximum at stage {fit['angle_deg']:.2f}° (amplitude {fit['amplitude_v'] * 1e6:.4g} µV, residual {fit['residual_rms_v'] * 1e6:.3g} µV rms, {fit['points']} points); "
-                            f'the next scans run from {low:g}° to {high:g}°, centred on {centre:g}°')
+            self.thread_log(f"Auto-SHHV: {'second pre-scan, ' if second else ''}2ω maximum at stage {fit['angle_deg']:.2f}° (amplitude {fit['amplitude_v'] * 1e6:.4g} µV, residual {fit['residual_rms_v'] * 1e6:.3g} µV rms, {fit['points']} points); "
+                            f'the next scans run from {low:g}° to {high:g}°, centred on {centre:g}°'
+                            + (f"; the first pre-scan gave {fit['first_scan_angle_deg']:.2f}°" + (' (MORE THAN 45° AWAY: check the two pre-scans)' if abs((fit['angle_deg'] - fit['first_scan_angle_deg'] + 180.0) % 360.0 - 180.0) > RTE_AUTO_SHIFT_MAX_DEG else '') if second else ''))
         try:
             if step == 1:
                 self.rte_auto_last_fit = dict(auto['fit'])
+                self.rte_auto_data['pre2'] = [] if not second else self.rte_auto_data.get('pre2', [])
             if step == 2:
                 self._rte_auto_fit_fields()
                 self.thread_log(f"Auto-SHHV: the field sweeps put the 2ω maximum {self.rte_auto_data.get('shift_deg', 0.0):+.2f}° of α' from the pre-scan's; the plots and the fit count α' from the sweeps' maximum")
@@ -2358,7 +2379,7 @@ def rte_auto_status(step: int, stage_range, fields_count: int, fraction: float =
     states = tuple("running" if number == step else "done" if number < step else "waiting" for number in (1, 2, 3))
     turn = f"stage {stage_range[0]:g}° to {stage_range[1]:g}°" if stage_range else "360° about the maximum"
     at = f"field {field} of {fields_count}" if step == 2 and field not in (None, "") else f"{fields_count} field(s)" if fields_count else "the field list"
-    details = (f"{RTE_AUTO_PRE_FIELD_G} G, stage {RTE_AUTO_PRE_RANGE[0]}° to {RTE_AUTO_PRE_RANGE[1]}°", f"{at}, {turn}", f"{RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA, {turn}")
+    details = (f"{RTE_AUTO_PRE_FIELD_G} G, {RTE_AUTO_PRE_RANGE[0]}° to {RTE_AUTO_PRE_RANGE[1]}°, then re-centred", f"{at}, {turn}", f"{RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA, {turn}")
     if 1 <= step <= 3:
         now = f"Step {step}/{len(RTE_AUTO_STEPS)}, {RTE_AUTO_STEPS[step - 1]}: {100 * fraction:.0f} %" + (f", {at}" if step == 2 and field not in (None, "") else "")
     else:

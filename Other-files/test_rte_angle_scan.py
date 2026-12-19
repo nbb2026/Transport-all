@@ -1897,7 +1897,10 @@ class AnglePageTests(unittest.TestCase):
         self.assertEqual({w.grid_options["row"] for w in panel.rte_pulse_widgets}, {4})
         labels = {w.options["text"]: w for w in Recorder.made
                   if w.parent is block and "text" in w.options and "command" not in w.options}
-        buttons = {w.options.get("text"): w for w in Recorder.made if "command" in w.options}
+        buttons = {}
+        for w in Recorder.made:       # the page's own; Auto-SHHV's row has a second set, made later (2026-12-19)
+            if "command" in w.options:
+                buttons.setdefault(w.options.get("text"), w)
         move, zero, stop = buttons["Move stage"], buttons["Set stage 0°"], buttons["Stop stage"]
         self.assertIs(stop, panel.rte_stage_stop_button)
         # Go to 0° right of Stop stage (user, 2026-10-18), as Move stage.
@@ -1975,7 +1978,10 @@ class AnglePageTests(unittest.TestCase):
         panel = self.build_page()
         self.assertIs(panel.rte_stage_prompt_open, False)
         entry, connect, disconnect = panel.rte_connection_widgets["newmark"]
-        buttons = {w.options.get("text"): w for w in Recorder.made if "command" in w.options}
+        buttons = {}
+        for w in Recorder.made:       # the page's own; Auto-SHHV's row has a second set, made later (2026-12-19)
+            if "command" in w.options:
+                buttons.setdefault(w.options.get("text"), w)
         move, zero, stop = buttons["Move stage"], buttons["Set stage 0°"], buttons["Stop stage"]
         target = next(w for w in Recorder.made if w.options.get("textvariable") is panel.rte_stage_target)
         go = buttons["Go to 0°"]     # locked as Move stage (user, 2026-10-18)

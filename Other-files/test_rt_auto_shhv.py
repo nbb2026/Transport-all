@@ -442,7 +442,184 @@ class TheWorkflow(ete.OuterScanTests):
         source = inspect.getsource(app.RTEPanel).replace('"', "'")
         self.assertIn("text='Start scan', command=self._rte_start_pressed", source)
         self.assertIn("self._rte_auto_scan_ended(outcome, results)", source)
-        self.assertIn("show_trimmed(self.rte_auto_label, self.rte_auto_line)", source)
+        self.assertIn("text='Start scan', width=11, command=self._rte_auto_button_pressed", source)
+        self.assertIn("self._rte_auto_buttons(busy)", source)
+
+    # ---- The tab's own control row (user, 2026-12-19: "delete the right settings whole module, only remain the individual stage
+    # angle status show and set. put the Auto-SHHV on the right. the Scan module only remain a start scan button. where's the
+    # status of workflow show???") ----
+    def test_the_tab_shows_its_own_row_and_the_other_tabs_the_scan_and_settings_boxes(self):
+        h = self.make_auto()
+        panel = h.panel
+        self.assertTrue(panel.rte_controls.grid_removed, "Scan and Settings boxes hidden on Auto-SHHV")
+        self.assertFalse(panel.rte_auto_panel.grid_removed)
+        self.assertEqual(panel.rte_auto_panel.grid_options["row"], 3)
+        titles = [w.options.get("text") for w in ete.Recorder.made if w.parent is panel.rte_auto_panel]
+        self.assertEqual(titles, ["Scan", "Auto-SHHV"])
+        scan, side = (w for w in ete.Recorder.made if w.parent is panel.rte_auto_panel)
+        self.assertEqual((scan.grid_options["column"], side.grid_options["column"]), (0, 1), "Auto-SHHV's boxes on the right")
+        # The Scan box: the safety tick (Start needs it), one button, the status box.  No scan list, range, field list or Stop button.
+        in_scan = [w for w in ete.Recorder.made if w.parent is scan]
+        self.assertEqual([w.options.get("text") for w in in_scan], ["Safety confirmed: polarity, cooling, wiring, limits, sample; exclusive rack control", "Start scan", None, None, "Workflow status"],
+                         "the tick, the one button, the bar, the line that says what happens now, the status box")
+        self.assertIs(in_scan[2], panel.rte_auto_bar)
+        self.assertIs(in_scan[3].options["textvariable"], panel.rte_auto_now)
+        # The status box as MS-fourState's (user, 2026-12-19: "for the Workflow status, learn from MS-fourstate.py style"):
+        # per step a title, a large bold value and a grey line; under them grey titles with their values.
+        in_status = [w for w in ete.Recorder.made if w.parent is in_scan[4]]
+        self.assertEqual([w.options.get("text") for w in in_status if w.options.get("text")], ["1  2ω pre-scan", "2  2ω field sequence", "3  1ω scan"])
+        self.assertEqual([w.options["font"] for w in panel.rte_auto_value_labels], [("TkDefaultFont", 15, "bold")] * 3)
+        self.assertEqual([w.options.get("text") for w in ete.Recorder.made if w.parent is in_status[-1] and w.options.get("text")], ["Whole workflow:", "2ω maximum:", "Scan:"])
+        self.assertIs(in_scan[0].options["variable"], panel.ppms_control_safety_var)
+        self.assertIs(in_scan[1], panel.rte_auto_button)
+        # The right box: the stage's angle, its three buttons and its line, the eight boxes of the fit, the result.
+        stage, boxes, result = (w for w in ete.Recorder.made if w.parent is side)
+        in_stage = [w for w in ete.Recorder.made if w.parent is stage]
+        self.assertEqual([w.options.get("text") for w in in_stage if w.options.get("text")], ["Stage °", "Move stage", "Stop stage", "Go to 0°"])
+        self.assertIs(in_stage[1].options["textvariable"], panel.rte_stage_target)
+        self.assertIs(in_stage[-1].options["textvariable"], panel.rte_stage_live.variable)
+        self.assertEqual([w.options["command"] for w in in_stage[2:5]], [panel._rte_stage_move, panel._rte_stage_stop, panel._rte_stage_go_to_zero])
+        self.assertEqual([w.options.get("text") for w in ete.Recorder.made if w.parent is boxes and w.options.get("text")],
+                         ["R_AHE Ω:", "μ0H_k Oe:", "Py μ0M_s T:", "Py t nm:", "Py ρ µΩ·cm:", "SRO t nm:", "SRO ρ µΩ·cm:", "Bar width µm:"])
+        self.assertIs(result.options["textvariable"], panel.rte_auto_result)
+        self.assertFalse(any(w.parent is panel.rte_auto_plot_frame and "textvariable" in w.options for w in ete.Recorder.made), "no boxes left above the plots")
+        self.assertTrue(panel.rte_set_measurement("SHHV"))
+        self.assertFalse(panel.rte_controls.grid_removed)
+        self.assertTrue(panel.rte_auto_panel.grid_removed)
+        self.pump(h)        # the tab change set SR830-1's harmonic: the page is busy until that is done
+        self.assertTrue(panel.rte_set_measurement("Auto-SHHV"))
+        self.assertTrue(panel.rte_controls.grid_removed)
+        self.assertFalse(panel.rte_auto_panel.grid_removed)
+
+    def test_the_status_box_before_during_and_after(self):
+        h = self.make_auto(maximum=-95.0)
+        panel = h.panel
+
+        def box():
+            return dict(now=panel.rte_auto_now.get(), values=[v.get() for v in panel.rte_auto_value_vars], details=[v.get() for v in panel.rte_auto_detail_vars], whole=panel.rte_auto_whole.get(),
+                        centre=panel.rte_auto_centre.get(), colours=[label.options.get("foreground") for label in panel.rte_auto_value_labels], bar=panel.rte_auto_bar.options.get("value"), button=panel.rte_auto_button.options["text"])
+        colour = app.RTE_AUTO_STATE_COLOURS
+        self.assertEqual(box(), dict(now="Connect, tick the safety box, then Start scan", values=["waiting"] * 3,
+                                     details=["7000 G, stage 0° to -360°", "the field list, 360° about the maximum", "1000 G, 0.5 mA, 360° about the maximum"],     # the program's fields: written when the page was built
+                                     whole="not started", centre="--", colours=[colour["waiting"]] * 3, bar=0, button="Start scan"))
+        seen = []
+        real_show = panel._rte_auto_show
+
+        def show(*args, **kwargs):
+            real_show(*args, **kwargs)
+            seen.append(box())
+        panel._rte_auto_show = show
+        panel.ppms_control_safety_var.set(True)
+        panel._update_ppms_control_ui()
+        self.assertEqual((panel.rte_auto_button.options["text"], panel.rte_auto_button.options["state"]), ("Start scan", "normal"))
+        panel.rte_auto_button.options["command"]()
+        self.pump(h, until=lambda: panel.__dict__.get("rte_auto") is None and not panel.ppms_field_scan_running)
+        self.pump(h)        # SR830-1 is put back on its box's harmonic: the page is busy until that is done
+        self.assertEqual(len(self.runs(h)), 3)
+        self.assertEqual(box(), dict(now="Finished: the three scans and the fit are saved", values=["done"] * 3,
+                                     details=["100 G, stage 0° to -360°", "2 field(s), stage -270° to 90°", "50 G, 0.5 mA, stage -270° to 90°"],
+                                     whole="100 %", centre="stage -90°", colours=[colour["done"]] * 3, bar=100, button="Start scan"))
+        self.assertEqual(panel.rte_auto_button.options["state"], "normal", "the one button is Start scan again")
+        # While it ran: the one button read Stop, the running step showed its share and the field, the bar moved.
+        self.assertTrue(all(entry["button"] == "Stop" for entry in seen[2:-1]), [entry["button"] for entry in seen])
+        half = [entry for entry in seen if entry["now"] == "Step 2/3, 2ω field sequence: 50 %, field 1 of 2"]
+        self.assertTrue(half, [entry["now"] for entry in seen])
+        self.assertEqual(half[0], dict(now="Step 2/3, 2ω field sequence: 50 %, field 1 of 2", values=["done", "50 %", "waiting"],
+                                       details=["100 G, stage 0° to -360°", "field 1 of 2, stage -270° to 90°", "50 G, 0.5 mA, stage -270° to 90°"],
+                                       whole="50 %", centre="stage -90°", colours=[colour["done"], colour["running"], colour["waiting"]], bar=50, button="Stop"))
+        self.assertTrue(all(len(detail) <= app.RTE_AUTO_DETAIL_CHARS for entry in seen for detail in entry["details"]), "the grey lines fit their labels")
+
+    def test_the_one_button_stops_a_running_scan_and_the_workflow(self):
+        h = self.make_auto()
+        panel = h.panel
+        pressed = []
+
+        def stop():
+            if panel.rte_auto and panel.rte_auto["step"] == 2:
+                pressed.append(panel.rte_auto_button.options["text"])
+                panel.rte_auto_button.options["command"]()
+                pressed.append(panel.rte_auto_button.options["state"])
+            else:
+                h.move_hooks[-240.0] = stop
+        h.move_hooks[-240.0] = stop
+        self.press(h)
+        self.assertEqual(pressed, ["Stop", "disabled"], "pressed once: it cannot be pressed twice")
+        self.assertEqual([events[-1]["outcome"] for _folder, events, _rows in self.runs(h)], ["completed", "stopped"])
+        self.assertIsNone(panel.rte_auto)
+        self.assertEqual(panel.rte_auto_now.get(), "Workflow ended: Stop, an OFF button or Stop stage was pressed in scan 2 of 3")
+        self.assertTrue(panel.rte_auto_whole.get().endswith(" %, ended"), panel.rte_auto_whole.get())
+        self.assertEqual(panel.rte_auto_value_vars[0].get(), "done")
+        self.assertEqual(panel.rte_auto_button.options["text"], "Start scan")
+
+    def test_the_one_button_pressed_between_two_scans_ends_the_workflow(self):
+        h = self.make_auto()
+        panel = h.panel
+        real_next, calls = panel._rte_auto_next, []
+
+        def next_scan():
+            calls.append(panel.rte_auto["step"])
+            if panel.rte_auto["step"] == 1:
+                self.assertFalse(panel.ppms_field_scan_running)
+                self.assertEqual(panel.rte_auto_button.options["text"], "Stop")
+                panel.rte_auto_button.options["command"]()
+            real_next()
+        panel._rte_auto_next = next_scan
+        self.press(h)
+        self.assertEqual(calls, [0, 1])
+        self.assertEqual(len(self.runs(h)), 1, "the second scan was not started")
+        self.assertIn("ended: Stop, an OFF button or Stop stage was pressed after scan 1", panel.rte_auto_now.get())
+        self.assertIsNone(panel.rte_auto)
+        self.assertEqual(panel.rte_auto_button.options["text"], "Start scan")
+
+    def test_an_error_after_a_scan_ends_the_workflow(self):
+        """Review, 2026-12-19: an error in the fit, the plots or the saving after a scan left the workflow set for good
+        (tabs locked, the one button a dead Stop)."""
+        h = self.make_auto()
+        panel = h.panel
+
+        def broken():
+            if panel.rte_auto and panel.rte_auto.get("fit"):      # after the pre-scan, not at the start
+                raise RuntimeError("no font")
+        panel._rte_auto_redraw = broken
+        self.press(h)
+        self.assertIsNone(panel.rte_auto)
+        self.assertEqual(len(self.runs(h)), 1)
+        self.assertEqual(panel.rte_auto_now.get(), "Workflow ended: an error after scan 1 of 3 (no font); the scans run so far are saved")
+        self.pump(h)
+        self.assertEqual(panel.rte_auto_button.options["text"], "Start scan")
+
+    def test_subscripts(self):
+        # User, 2026-12-19: "for the GUI show, can you make a real Subscript for V_2w, V_w, etc? for the button two y-axis label,
+        # simple use A(10^-3), B(10^-3) pls."
+        self.assertEqual(app.rte_subscript_parts("V_2ω (SR830-1 Y) vs α"), [("V", False), ("2ω", True), (" (SR830-1 Y) vs α", False)])
+        self.assertEqual(app.rte_subscript_parts("1/(μ0H_k + μ0H) (1/T)"), [("1/(μ", False), ("0", True), ("H", False), ("k", True), (" + μ", False), ("0", True), ("H) (1/T)", False)])
+        self.assertEqual(app.rte_subscript_parts("R_2ω(DL+ANE) / R_AHE"), [("R", False), ("2ω", True), ("(DL+ANE) / R", False), ("AHE", True)])
+        self.assertEqual(app.rte_subscript_parts("H_FL + H_Oe = 0.300 Oe"), [("H", False), ("FL", True), (" + H", False), ("Oe", True), (" = 0.300 Oe", False)])
+        self.assertEqual(app.rte_subscript_parts("Bar width µm:"), [("Bar width µm:", False)])
+        for title in app.RTE_AUTO_PLOT_TITLES:
+            self.assertTrue(any(lowered for _piece, lowered in app.rte_subscript_parts(title)), title)
+        from unittest.mock import Mock
+        canvas = Mock()     # a stand-in: one plain text, as written
+        app.rte_draw_subscript_text(canvas, 5, 6, "H_DL = 1 Oe", anchor="w", fill="red")
+        canvas.create_text.assert_called_once_with(5, 6, text="H_DL = 1 Oe", anchor="w", fill="red")
+        source = inspect.getsource(app.RTEPanel).replace('"', "'")
+        self.assertIn("'A (10⁻³)'", source)
+        self.assertIn("'B (10⁻³)' if normalised else 'B (µΩ)'", source)
+        self.assertIn("labelwidget=rte_subscript_label(box, title, 'TLabelframe.Label')", source)
+
+    def test_the_status_values(self):
+        said = app.rte_auto_status(2, (-270.0, 90.0, -90.0), 9, 0.25, 3)
+        self.assertEqual(said["states"], ("done", "running", "waiting"))
+        self.assertEqual(said["values"], ("done", "25 %", "waiting"))
+        self.assertEqual(said["details"][1], "field 3 of 9, stage -270° to 90°")
+        self.assertEqual(said["now"], "Step 2/3, 2ω field sequence: 25 %, field 3 of 9")
+        self.assertAlmostEqual(said["whole"], (1 + 9 * 0.25) / 11)
+        self.assertEqual((said["whole_text"], said["centre"]), ("30 %", "stage -90°"))
+        before, after = app.rte_auto_status(0, None, 0), app.rte_auto_status(4, (-270.0, 90.0, -90.0), 9)
+        self.assertEqual((before["states"], before["whole"], before["whole_text"], before["now"]), (("waiting",) * 3, 0.0, "not started", app.RTE_AUTO_START_TEXT))
+        self.assertEqual((after["states"], after["whole"], after["whole_text"]), (("done",) * 3, 1.0, "100 %"))
+        for detail in app.rte_auto_status(2, (-185.0, 175.0, -5.0), 9, 0.5, 9)["details"]:
+            self.assertLessEqual(len(detail), app.RTE_AUTO_DETAIL_CHARS, detail)
 
 
 # The harness's own tests are not run a second time from this module.

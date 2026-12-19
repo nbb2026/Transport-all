@@ -1260,15 +1260,18 @@ SOURCE_REPLACE = (
      "                    self._rte_auto_scan_ended(outcome, results)\n            self.rte_scan_outputs = None\n"),
     ("        show_trimmed(self.rte_status_label, self.ppms_field_scan_status_var)\n",
      "        show_trimmed(self.rte_status_label, self.ppms_field_scan_status_var)\n"
-     "        self.rte_auto_line = tk.StringVar(value=RTE_AUTO_IDLE_TEXT)\n"
-     "        self.rte_auto_label = ttk.Label(scan_status, width=1, wraplength=0)\n"
-     "        self.rte_auto_label.grid(row=1, column=0, columnspan=2, sticky='ew', padx=(4, 0))\n"
-     "        show_trimmed(self.rte_auto_label, self.rte_auto_line)\n"
-     "        self.rte_auto_label.grid_remove()\n"),
+     "        self.rte_auto_line = tk.StringVar(value=RTE_AUTO_IDLE_TEXT)\n"),
+    # Auto-SHHV's own control row (user, 2026-12-19, with a figure of the tab: "delete the right settings whole module,
+    # only remain the individual stage angle status show and set. put the Auto-SHHV on the right. the Scan module only
+    # remain a start scan button. where's the status of workflow show???"): on that tab the Scan and Settings boxes are
+    # hidden and _rte_auto_build_controls' row is shown in their place.
+    ("        controls = ttk.Frame(outer)\n        controls.grid(row=2, column=0, sticky='ew')\n",
+     "        controls = ttk.Frame(outer)\n        controls.grid(row=2, column=0, sticky='ew')\n        self.rte_controls, self.rte_page_frame = controls, outer\n"),
+    ("        self.rte_start_button.configure(state='normal' if not busy and self.ppms_control_safety_var.get() else 'disabled')\n",
+     "        self.rte_start_button.configure(state='normal' if not busy and self.ppms_control_safety_var.get() else 'disabled')\n        self._rte_auto_buttons(busy)\n"),
     ("    def _rte_show_tab_stage_parts(self):\n        state = self.__dict__\n",
      "    def _rte_show_tab_stage_parts(self):\n        state = self.__dict__\n"
-     "        if state.get('rte_auto_label') is not None:\n"
-     "            (self.rte_auto_label.grid if state.get('rte_measurement') in RTE_AUTO_TABS else self.rte_auto_label.grid_remove)()\n"),
+     "        self._rte_auto_show_controls()\n"),
     ("    def _rte_show_point(self, row, progress):\n        if self.rte_closed or self.closing:\n            return\n",
      "    def _rte_show_point(self, row, progress):\n        if self.rte_closed or self.closing:\n            return\n        self._rte_auto_point(progress, row)\n"),
     ("        self.rte_time_frame, self.rte_time_row_on = frame, False\n",
@@ -1279,25 +1282,31 @@ SOURCE_REPLACE = (
         self.rte_auto_rahe, self.rte_auto_hk, self.rte_auto_result = tk.StringVar(value=RTE_AUTO_RAHE_OHM), tk.StringVar(value=RTE_AUTO_HK_OE), tk.StringVar(value='')
         self.rte_auto_ms, self.rte_auto_py = tk.StringVar(value=RTE_AUTO_MS_T), tk.StringVar(value=RTE_AUTO_PY_NM)
         frame = ttk.Frame(self.ppms_plot_frame)
-        top = ttk.Frame(frame)
-        top.grid(row=0, column=0, columnspan=2, sticky='ew')
+        top = self._rte_auto_build_controls()
         self.rte_auto_stack = dict(py_rho=tk.StringVar(value=f'{RTE_AUTO_PY_RHO_UOHM_CM:g}'), source_nm=tk.StringVar(value=f'{RTE_AUTO_SOURCE_NM:g}'), source_rho=tk.StringVar(value=f'{RTE_AUTO_SOURCE_RHO_UOHM_CM:g}'),
                                    width_um=tk.StringVar(value=f'{RTE_AUTO_BAR_WIDTH_UM:g}'))
-        top.columnconfigure(8, weight=1)
         boxes = (('R_AHE Ω:', self.rte_auto_rahe), ('μ0H_k Oe:', self.rte_auto_hk), ('Py μ0M_s T:', self.rte_auto_ms), ('Py t nm:', self.rte_auto_py),
                  ('Py ρ µΩ·cm:', self.rte_auto_stack['py_rho']), ('SRO t nm:', self.rte_auto_stack['source_nm']), ('SRO ρ µΩ·cm:', self.rte_auto_stack['source_rho']), ('Bar width µm:', self.rte_auto_stack['width_um']))
         for index, (text, variable) in enumerate(boxes):
             column = index % 4
-            ttk.Label(top, text=text).grid(row=index // 4, column=2 * column, padx=(8 if column else 2, 2), sticky='e')
+            rte_subscript_label(top, text).grid(row=index // 4, column=2 * column, padx=(8 if column else 2, 2), sticky='e')
             ttk.Entry(top, textvariable=variable, width=7).grid(row=index // 4, column=2 * column + 1)
             if callable(getattr(variable, 'trace_add', None)):      # the window-free tests' stand-ins have none
                 variable.trace_add('write', lambda *_: self._rte_auto_redraw())
-        label = ttk.Label(top, width=1, wraplength=0)
-        label.grid(row=0, column=8, rowspan=2, sticky='ew', padx=(10, 0))
-        show_trimmed(label, self.rte_auto_result)
+        if isinstance(self.rte_auto_side, tk.Widget):       # drawn, for the subscripts of H_DL, ξ_DL, ...
+            label = self.rte_auto_result_canvas = tk.Canvas(self.rte_auto_side, width=1, height=int(1.4 * tkfont.nametofont('TkDefaultFont', root=self.root).metrics('linespace')) + 2, highlightthickness=0, borderwidth=0,
+                                                            background=ttk.Style(self.root).lookup('TFrame', 'background') or self.root.cget('background'))
+        else:
+            label = ttk.Label(self.rte_auto_side, width=1, wraplength=0)
+            show_trimmed(label, self.rte_auto_result)
+        label.grid(row=2, column=0, sticky='ew', padx=2, pady=(2, 0))
+        self._rte_auto_show_controls()
+        self._rte_auto_show()
         self.rte_auto_canvases = []
         for index, title in enumerate(RTE_AUTO_PLOT_TITLES):
             box = ttk.LabelFrame(frame, text=title, padding=2)
+            if isinstance(box, tk.Widget):
+                box.configure(labelwidget=rte_subscript_label(box, title, 'TLabelframe.Label'))
             box.grid(row=1 + index // 2, column=index % 2, sticky='nsew')
             box.rowconfigure(0, weight=1)
             box.columnconfigure(0, weight=1)
@@ -1311,6 +1320,115 @@ SOURCE_REPLACE = (
         for column in (0, 1):
             frame.columnconfigure(column, weight=1, uniform='rte_auto_plots')
         self.rte_auto_plot_frame = frame
+    def _rte_auto_build_controls(self):
+        page = self.__dict__.get('rte_page_frame')
+        panel = ttk.Frame(page if page is not None else self.ppms_plot_frame)
+        panel.grid(row=3, column=0, sticky='ew')
+        panel.grid_remove()
+        scan = ttk.LabelFrame(panel, text='Scan', padding=4)
+        scan.grid(row=0, column=0, sticky='nsew', padx=(0, 6))
+        safety = ttk.Checkbutton(scan, text='Safety confirmed: polarity, cooling, wiring, limits, sample; exclusive rack control', variable=self.ppms_control_safety_var, command=self._update_ppms_control_ui)
+        safety.grid(row=0, column=0, columnspan=3, sticky='w')
+        scan.columnconfigure(2, weight=1)
+        self.rte_auto_button = ttk.Button(scan, text='Start scan', width=11, command=self._rte_auto_button_pressed)
+        self.rte_auto_button.grid(row=1, column=0, sticky='w', pady=(4, 0))
+        self.rte_auto_bar = ttk.Progressbar(scan, mode='determinate', maximum=100, length=110)
+        self.rte_auto_bar.grid(row=1, column=1, padx=(10, 6), pady=(4, 0))
+        self.rte_auto_now = tk.StringVar(value='')
+        now = ttk.Label(scan, width=1, wraplength=0)
+        now.grid(row=1, column=2, sticky='ew', pady=(4, 0))
+        show_trimmed(now, self.rte_auto_now)
+        status = ttk.LabelFrame(scan, text='Workflow status', padding=6)
+        status.grid(row=2, column=0, columnspan=3, sticky='ew', pady=(4, 0))
+        family = tkfont.nametofont('TkDefaultFont', root=self.root).actual('family') if isinstance(status, tk.Widget) else 'TkDefaultFont'      # in a tuple the named font's name would be read as a family
+        self.rte_auto_value_vars = [tk.StringVar(value='') for _step in RTE_AUTO_STEPS]
+        self.rte_auto_detail_vars = [tk.StringVar(value='') for _step in RTE_AUTO_STEPS]
+        self.rte_auto_value_labels = []
+        for column, name in enumerate(RTE_AUTO_STEPS):
+            padx = (0 if column == 0 else 22, 0)
+            ttk.Label(status, text=f'{column + 1}  {name}').grid(row=0, column=column, sticky='w', padx=padx)
+            value = ttk.Label(status, textvariable=self.rte_auto_value_vars[column], font=(family, 15, 'bold'), width=9, anchor='w')
+            value.grid(row=1, column=column, sticky='w', padx=padx)
+            detail = ttk.Label(status, foreground=RTE_AUTO_GREY, width=1, wraplength=0, anchor='w')
+            detail.grid(row=2, column=column, sticky='ew', padx=padx)
+            show_trimmed(detail, self.rte_auto_detail_vars[column])
+            status.columnconfigure(column, weight=1, uniform='rte_auto_steps')
+            self.rte_auto_value_labels.append(value)
+        line = ttk.Frame(status)
+        line.grid(row=3, column=0, columnspan=len(RTE_AUTO_STEPS), sticky='ew', pady=(4, 0))
+        line.columnconfigure(5, weight=1)
+        self.rte_auto_whole, self.rte_auto_centre = tk.StringVar(value=''), tk.StringVar(value='')
+        for column, (title, variable) in enumerate((('Whole workflow:', self.rte_auto_whole), ('2ω maximum:', self.rte_auto_centre))):
+            ttk.Label(line, text=title, foreground=RTE_AUTO_GREY).grid(row=0, column=2 * column, padx=(0 if column == 0 else 12, 3))
+            ttk.Label(line, textvariable=variable).grid(row=0, column=2 * column + 1)
+        ttk.Label(line, text='Scan:', foreground=RTE_AUTO_GREY).grid(row=0, column=4, padx=(12, 3))
+        point = ttk.Label(line, width=1, wraplength=0)
+        point.grid(row=0, column=5, sticky='ew')
+        show_trimmed(point, self.ppms_field_scan_status_var)
+        side = ttk.LabelFrame(panel, text='Auto-SHHV', padding=4)
+        side.grid(row=0, column=1, sticky='nsew')
+        side.columnconfigure(0, weight=1)
+        stage = ttk.Frame(side)
+        stage.grid(row=0, column=0, sticky='ew')
+        stage.columnconfigure(5, weight=1)
+        ttk.Label(stage, text='Stage °').grid(row=0, column=0, sticky='e', padx=(2, 3))
+        entry = ttk.Entry(stage, textvariable=self.rte_stage_target, width=9)
+        entry.grid(row=0, column=1, sticky='ew')
+        move = ttk.Button(stage, text='Move stage', width=11, style='Inline.TButton', command=self._rte_stage_move)
+        move.grid(row=0, column=2, padx=2, sticky='ew')
+        self.rte_auto_stage_stop_button = ttk.Button(stage, text='Stop stage', width=11, style='Inline.TButton', command=self._rte_stage_stop)
+        self.rte_auto_stage_stop_button.grid(row=0, column=3, padx=2, sticky='ew')
+        home = ttk.Button(stage, text='Go to 0°', width=11, style='Inline.TButton', command=self._rte_stage_go_to_zero)
+        home.grid(row=0, column=4, padx=2, sticky='w')
+        live = ttk.Label(stage, width=1, wraplength=0)
+        live.grid(row=0, column=5, sticky='ew', padx=(6, 0))
+        show_trimmed(live, self.rte_stage_live.variable)
+        for widget in (safety, entry, move, home):
+            self.rte_edit_widgets.append((widget, 'normal'))
+        top = ttk.Frame(side)
+        top.grid(row=1, column=0, sticky='w', pady=(4, 0))
+        self.rte_auto_panel, self.rte_auto_side = panel, side
+        if isinstance(panel, tk.Widget):
+            panel.columnconfigure(0, weight=1)
+            panel.columnconfigure(1, weight=1)
+            zero_px = tkfont.nametofont('TkDefaultFont', root=self.root).measure('0')
+            self._arrange_pair_by_width(panel, scan, side, gap=6, stack_gap=4, left_width=lambda: self._pair_inset(scan) + max(safety.winfo_reqwidth(), status.winfo_reqwidth(), len(RTE_AUTO_STEPS) * (RTE_AUTO_DETAIL_CHARS * zero_px + 22)),
+                                        right_width=lambda: self._pair_inset(side) + max(stage.winfo_reqwidth() + 32 * zero_px, top.winfo_reqwidth()))
+        return top
+    def _rte_auto_show_controls(self):
+        state = self.__dict__
+        panel, controls = state.get('rte_auto_panel'), state.get('rte_controls')
+        if panel is None or controls is None:
+            return
+        auto = state.get('rte_measurement') in RTE_AUTO_TABS
+        if state.get('rte_auto_controls_shown') is auto:
+            return
+        self.rte_auto_controls_shown = auto
+        (controls.grid_remove if auto else controls.grid)()
+        (panel.grid if auto else panel.grid_remove)()
+    def _rte_auto_button_pressed(self):
+        if self.ppms_field_scan_running:
+            self.stop_ppms_field_scan()
+        elif self.__dict__.get('rte_auto'):
+            self.ppms_field_scan_stop_event.set()       # a scan being started (its stage check) does not begin
+            if not self.ppms_environment_busy:          # between two scans, nothing running: ended here (review, 2026-12-19)
+                self._rte_auto_end(f"ended: Stop, an OFF button or Stop stage was pressed after scan {self.rte_auto['step']}")
+                return
+        else:
+            self._rte_start_pressed()
+            return
+        self._rte_auto_buttons(True)
+    def _rte_auto_buttons(self, busy):
+        state = self.__dict__
+        button = state.get('rte_auto_button')
+        if button is None:
+            return
+        if state.get('rte_auto') or (self.ppms_field_scan_running and state.get('rte_measurement') in RTE_AUTO_TABS):
+            button.configure(text='Stop', state='disabled' if self.ppms_field_scan_stop_event.is_set() or self.rte_closed else 'normal')
+        else:
+            button.configure(text='Start scan', state='normal' if not busy and self.ppms_control_safety_var.get() else 'disabled')
+        stage = self.rte_controllers.get('newmark')
+        state['rte_auto_stage_stop_button'].configure(state='normal' if stage is not None and stage.connected and not self.rte_closed else 'disabled')
     def _rte_auto_plots_shown(self) -> bool:
         # The tab's own scans only (the program offers no other there; the window-free tests put other scans on the start-up tab).
         tab = self.__dict__.get('rte_measurement')
@@ -1410,11 +1528,15 @@ SOURCE_REPLACE = (
         if data.get('rphe_ohm'):
             said.append(f"R_PHE = {data['rphe_ohm'] * 1e3:.4g} mΩ")
         self.rte_auto_result.set('; '.join(said))
+        shown = self.__dict__.get('rte_auto_result_canvas')
+        if shown is not None:
+            shown.delete('all')
+            rte_draw_subscript_text(shown, 2, int(shown.cget('height')) * 0.4, '; '.join(said), anchor='w')
         normalised = bool(data.get('rphe_ohm'))
         rte_auto_draw_line_plot(canvases[2], [(x, y * 1e3, keep) for x, y, keep in lines['dl_points']], lines['dl_line'] and tuple(1e3 * value for value in lines['dl_line']),
-                                '1/(μ0H_k + μ0H) (1/T)', 'A / R_AHE (10⁻³)', said[0] if lines['H_DL_oe'] is not None else '', self._draw_plot_grid)
+                                '1/(μ0H_k + μ0H) (1/T)', 'A (10⁻³)', said[0] if lines['H_DL_oe'] is not None else '', self._draw_plot_grid)
         rte_auto_draw_line_plot(canvases[3], [(x, y * (1e3 if normalised else 1e6), keep) for x, y, keep in lines['fl_points']], lines['fl_line'] and tuple(1e3 * value for value in lines['fl_line']),
-                                '1/μ0H (1/T)', 'B / R_PHE (10⁻³)' if normalised else 'B (µΩ); / R_PHE after the 1ω scan',
+                                '1/μ0H (1/T)', 'B (10⁻³)' if normalised else 'B (µΩ)',
                                 f"H_FL + H_Oe = {lines['H_FL_plus_Oe_oe']:.3f} Oe" if lines['H_FL_plus_Oe_oe'] is not None else '', self._draw_plot_grid)
     def _rte_auto_save_fit(self, folder):
         data = self.__dict__.get('rte_auto_data') or {}
@@ -1460,12 +1582,25 @@ SOURCE_REPLACE = (
             return
         if auto and ended == 'completed':
             self.rte_auto_text = rte_auto_progress_text(len(RTE_AUTO_STEPS) + 1, auto.get('range'), auto['fields_count'])
+            self.rte_auto_parts = rte_auto_status(len(RTE_AUTO_STEPS) + 1, auto.get('range'), auto['fields_count'])
         elif auto and not ended:
             done, total, field = 0, self.__dict__.get('ppms_field_scan_total') or 0, None
             if point is not None:
                 done, field = point[0], point[1].get('outer_field_index')
             self.rte_auto_text = rte_auto_progress_text(auto['step'], auto.get('range'), auto['fields_count'], done / total if total and point is not None else 0.0, field)
+            self.rte_auto_parts = rte_auto_status(auto['step'], auto.get('range'), auto['fields_count'], done / total if total and point is not None else 0.0, field)
         line.set(self.__dict__.get('rte_auto_text', RTE_AUTO_IDLE_TEXT) + (f' || {ended}' if ended else ''))
+        if self.__dict__.get('rte_auto_value_vars') is None:
+            return
+        said = self.__dict__.get('rte_auto_parts') or rte_auto_status(0, None, 0)
+        self.rte_auto_now.set(f'Workflow {ended}' if ended and ended != 'completed' else 'Finished: the three scans and the fit are saved' if ended else said['now'])
+        self.rte_auto_whole.set(said['whole_text'] + (', ended' if ended and ended != 'completed' else ''))
+        self.rte_auto_centre.set(said['centre'])
+        self.rte_auto_bar.configure(value=100 * said['whole'])
+        for index, label in enumerate(self.rte_auto_value_labels):
+            self.rte_auto_value_vars[index].set(said['values'][index])
+            self.rte_auto_detail_vars[index].set(said['details'][index])
+            label.configure(foreground=RTE_AUTO_STATE_COLOURS[said['states'][index]])
     def _rte_auto_stop_pressed(self) -> bool:
         return self.ppms_field_scan_stop_event.is_set() or self.rte_stage_stop_event.is_set()
     def _rte_auto_start(self):
@@ -1497,7 +1632,7 @@ SOURCE_REPLACE = (
                     'The stage angle of the 2ω maximum is taken from it (SR830-1 Y, fit of offset + amplitude x cos(angle - maximum), rounded to the step).\n'
                     f'2. 2ω at the fields {rte_outer_values_text(fields, 80)}, {current_text} mA RMS, over 360° with that maximum in the middle.\n'
                     f'3. 1ω at {RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA RMS, over the same stage range.\n\n'
-                    'Step, Loops, Round trip, Settle s and Acquire s are those of this tab. Each scan is saved as a run of its own '
+                    'Step, Loops, Round trip, Settle s and Acquire s are the start values of this tab (its boxes are not shown). Each scan is saved as a run of its own '
                     '(SHHV_<date>_<time>) in the folder chosen next, and ends as every scan does: the 6221 and then the magnet supply are zeroed, the stage stays. '
                     'A scan that is stopped, fails, or leaves an output not confirmed at zero ends the workflow, and so does a pre-scan without a clear maximum.\n\n'
                     f'The Newmark stage turns the SAMPLE HOLDER with its wires attached, at {NEWMARK_SPEED_DEG_S:g}°/s, to angles anywhere between '
@@ -1573,18 +1708,25 @@ SOURCE_REPLACE = (
             low, high, centre = auto['range']
             self.thread_log(f"Auto-SHHV: 2ω maximum at stage {fit['angle_deg']:.2f}° (amplitude {fit['amplitude_v'] * 1e6:.4g} µV, residual {fit['residual_rms_v'] * 1e6:.3g} µV rms, {fit['points']} points); "
                             f'the next scans run from {low:g}° to {high:g}°, centred on {centre:g}°')
-        if step == 1:
-            self.rte_auto_last_fit = dict(auto['fit'])
-        if step == 2:
-            self._rte_auto_fit_fields()
+        try:
+            if step == 1:
+                self.rte_auto_last_fit = dict(auto['fit'])
+            if step == 2:
+                self._rte_auto_fit_fields()
+            if step >= len(RTE_AUTO_STEPS):
+                self._rte_auto_fit_rphe()
+                self._rte_auto_redraw()
+                self._rte_auto_save_fit(auto['folder'])
+            else:
+                self._rte_auto_redraw()
+                self._rte_auto_show()
+        except Exception as error:      # review, 2026-12-19: the workflow must end, or the tab stays locked on a dead Stop button
+            self.thread_log(f'Auto-SHHV: error after scan {step} ({error!r})')
+            self._rte_auto_end(f'ended: an error after scan {step} of {len(RTE_AUTO_STEPS)} ({error}); the scans run so far are saved')
+            return
         if step >= len(RTE_AUTO_STEPS):
-            self._rte_auto_fit_rphe()
-            self._rte_auto_redraw()
-            self._rte_auto_save_fit(auto['folder'])
             self._rte_auto_end('completed')
             return
-        self._rte_auto_redraw()
-        self._rte_auto_show()
         self.root.after(RTE_AUTO_GAP_MS, self._rte_auto_next)
     def _rte_auto_end(self, text, dialog=False):
         auto = self.__dict__.get('rte_auto')
@@ -1814,6 +1956,60 @@ def rte_auto_lines(fits, rahe_ohm, hk_oe, rphe_ohm, current_ma, ms_t=None, py_nm
     return found
 
 
+RTE_SUBSCRIPT_PARTS = re.compile(r"_([0-9A-Za-zω]+)|(?<=μ)(0)")
+RTE_SUBSCRIPT_SIZE = 0.78       # of the text's font size
+RTE_SUBSCRIPT_DROP = 0.28       # of its line height
+
+
+def rte_subscript_parts(text: str) -> list:
+    """The text in pieces (piece, lowered): what follows an underscore up to the next sign or space is a subscript
+    (V_2ω, R_AHE, H_k) and so is the 0 of μ0; the underscore itself is not shown."""
+    parts, at = [], 0
+    for found in RTE_SUBSCRIPT_PARTS.finditer(text):
+        if found.start() > at:
+            parts.append((text[at:found.start()], False))
+        parts.append((found.group(1) or found.group(2), True))
+        at = found.end()
+    if at < len(text):
+        parts.append((text[at:], False))
+    return parts
+
+
+def rte_draw_subscript_text(canvas, x, y, text, anchor="center", font="TkDefaultFont", **options):
+    """Draw the text on one line at (x, y) ("w", "center" or "e") with real subscripts: smaller and lower.  A stand-in
+    canvas, or a text with no subscript, gets one plain create_text."""
+    parts = rte_subscript_parts(str(text))
+    if not isinstance(canvas, tk.Widget) or not any(lowered for _piece, lowered in parts):
+        canvas.create_text(x, y, text=text, anchor=anchor, **({"font": font} if isinstance(canvas, tk.Widget) else {}), **options)
+        return
+    fonts = canvas.__dict__.setdefault("_rte_subscript_fonts", {})     # kept: Tk drops a font with its object
+    if str(font) not in fonts:
+        base, small = tkfont.Font(root=canvas, font=font), tkfont.Font(root=canvas, font=font)
+        small.configure(size=int(round(base.actual("size") * RTE_SUBSCRIPT_SIZE)) or base.actual("size"))
+        fonts[str(font)] = (base, small)
+    base, small = fonts[str(font)]
+    widths = [(small if lowered else base).measure(piece) for piece, lowered in parts]
+    at = x - (sum(widths) / 2 if anchor == "center" else sum(widths) if anchor == "e" else 0)
+    drop = round(base.metrics("linespace") * RTE_SUBSCRIPT_DROP)
+    for (piece, lowered), width in zip(parts, widths):
+        canvas.create_text(at, y + (drop if lowered else 0), text=piece, anchor="w", font=small if lowered else base, **options)
+        at += width
+
+
+def rte_subscript_label(parent, text, style="TLabel"):
+    """A label that shows the text with real subscripts (a small canvas in the style's font and colours); an ordinary
+    label when the text has none or the parent is a window-free stand-in."""
+    if not isinstance(parent, tk.Widget) or not any(lowered for _piece, lowered in rte_subscript_parts(text)):
+        return ttk.Label(parent, text=text)
+    looks = ttk.Style(parent)
+    canvas = tk.Canvas(parent, highlightthickness=0, borderwidth=0, background=str(looks.lookup(style, "background") or looks.lookup("TFrame", "background") or parent.winfo_toplevel().cget("background")))
+    rte_draw_subscript_text(canvas, 0, 0, text, anchor="w", font=looks.lookup(style, "font") or "TkDefaultFont", fill=str(looks.lookup(style, "foreground") or "black"))
+    box = canvas.bbox("all")
+    canvas.move("all", 1 - box[0], 1 - box[1])
+    canvas.configure(width=box[2] - box[0] + 2, height=box[3] - box[1] + 2)
+    return canvas
+
+
 def rte_auto_draw_line_plot(canvas, points, line, x_label, y_label, text, grid) -> None:
     """Points (x, y, used: filled; else hollow), the fitted line (slope, intercept) and its result on a canvas."""
     if not callable(getattr(canvas, "create_line", None)) or not callable(getattr(canvas, "delete", None)):
@@ -1826,7 +2022,7 @@ def rte_auto_draw_line_plot(canvas, points, line, x_label, y_label, text, grid) 
     plot_width, plot_height = max(1, width - left - right), max(1, height - top - bottom)
     grid(canvas, left, top, plot_width, plot_height)
     canvas.create_rectangle(left, top, left + plot_width, top + plot_height, outline="#444444")
-    canvas.create_text(left + plot_width / 2, height - 10, text=x_label)
+    rte_draw_subscript_text(canvas, left + plot_width / 2, height - 12, x_label)
     canvas.create_text(16, top + plot_height / 2, text=y_label, angle=90)
     points = [(float(x), float(y), keep) for x, y, keep in points if math.isfinite(x) and math.isfinite(y)]
     if not points:
@@ -1848,7 +2044,32 @@ def rte_auto_draw_line_plot(canvas, points, line, x_label, y_label, text, grid) 
     for x, y, keep in points:
         canvas.create_oval(to_x(x) - 4, to_y(y) - 4, to_x(x) + 4, to_y(y) + 4, fill="#1976a3" if keep else "white", outline="#1976a3")
     if text:
-        canvas.create_text(left + 8, top + 10, text=text, anchor="w", fill="#d32f2f")
+        rte_draw_subscript_text(canvas, left + 8, top + 10, text, anchor="w", fill="#d32f2f")
+
+
+RTE_AUTO_STATE_COLOURS = {"done": "#2e7d32", "running": "#1565c0", "waiting": "#5f6670"}
+RTE_AUTO_GREY = "#5f6670"
+RTE_AUTO_DETAIL_CHARS = 38      # "1000 G, 0.5 mA, 360° about the maximum"
+RTE_AUTO_START_TEXT = "Connect, tick the safety box, then Start scan"
+
+
+def rte_auto_status(step: int, stage_range, fields_count: int, fraction: float = 0.0, field=None) -> dict:
+    """The status box, as MS-fourState's: per step a large value ("waiting", the share done, "done"), a grey line with
+    what the step is, and its state; the share of the whole workflow (counted as in rte_auto_progress_text), the stage
+    angle of the 2ω maximum, and one line that says what happens now.  ``step`` 0 is before the start, 4 after the last scan."""
+    fraction = min(1.0, max(0.0, float(fraction)))
+    sweeps = (1, max(1, fields_count), 1)
+    whole = (sum(sweeps[:step - 1]) + sweeps[step - 1] * fraction) / sum(sweeps) if 1 <= step <= 3 else float(step > 3)
+    states = tuple("running" if number == step else "done" if number < step else "waiting" for number in (1, 2, 3))
+    turn = f"stage {stage_range[0]:g}° to {stage_range[1]:g}°" if stage_range else "360° about the maximum"
+    at = f"field {field} of {fields_count}" if step == 2 and field not in (None, "") else f"{fields_count} field(s)" if fields_count else "the field list"
+    details = (f"{RTE_AUTO_PRE_FIELD_G} G, stage {RTE_AUTO_PRE_RANGE[0]}° to {RTE_AUTO_PRE_RANGE[1]}°", f"{at}, {turn}", f"{RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA, {turn}")
+    if 1 <= step <= 3:
+        now = f"Step {step}/{len(RTE_AUTO_STEPS)}, {RTE_AUTO_STEPS[step - 1]}: {100 * fraction:.0f} %" + (f", {at}" if step == 2 and field not in (None, "") else "")
+    else:
+        now = RTE_AUTO_START_TEXT if step < 1 else "Finished"
+    return dict(states=states, values=tuple(f"{100 * fraction:.0f} %" if state == "running" else state for state in states), details=details, whole=whole,
+                whole_text=f"{100 * whole:.0f} %" if step else "not started", centre=f"stage {stage_range[2]:g}°" if stage_range else "--", now=now)
 
 
 def rte_auto_progress_text(step: int, stage_range, fields_count: int, fraction: float = 0.0, field=None) -> str:

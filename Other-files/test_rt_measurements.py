@@ -829,7 +829,9 @@ class ThePage(unittest.TestCase):
 
     def test_the_scan_box_is_left_of_the_settings_box(self):
         panel = self.page()
-        boxes = {str(w.options.get("text")): w for w in ete.Recorder.made if w.options.get("text") in ("Scan", "Settings")}
+        made = list(ete.Recorder.made)
+        # Auto-SHHV has its own Scan box since 2026-12-19, made after the page's: the page's are the ones under rte_controls.
+        boxes = {str(w.options.get("text")): w for w in made if w.options.get("text") in ("Scan", "Settings") and w.parent is panel.rte_controls}
         self.assertEqual(boxes["Scan"].grid_options["column"], 0)
         self.assertEqual(boxes["Settings"].grid_options["column"], 1)
         self.assertIs(boxes["Scan"].parent, boxes["Settings"].parent)

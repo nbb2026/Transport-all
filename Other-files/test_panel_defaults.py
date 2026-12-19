@@ -273,7 +273,13 @@ class RTEStatusRowTests(unittest.TestCase):
         for index in range(notebook.index("end")):
             if notebook.tab(index, "text") == "SHHV & Switch":
                 notebook.select(index)
+        # The program opens on Auto-SHHV, which has its own control row since 2026-12-19 (the Scan and Settings boxes are
+        # hidden there): this class is about the SHHV tab's.
+        tabs = cls.app.notebook
+        tabs.select([tabs.tab(tab, "text") for tab in tabs.tabs()].index("SHHV"))
         cls.root.update()
+        cls.root.update()
+        assert cls.app.rte_panel.rte_measurement == "SHHV"
 
     @classmethod
     def tearDownClass(cls):
@@ -354,7 +360,13 @@ class SHHVConnectionColumnsTests(unittest.TestCase):
         for index in range(notebook.index("end")):
             if notebook.tab(index, "text") == "SHHV & Switch":
                 notebook.select(index)
+        # The program opens on Auto-SHHV, which has its own control row since 2026-12-19 (the Scan and Settings boxes are
+        # hidden there): this class is about the SHHV tab's.
+        tabs = cls.app.notebook
+        tabs.select([tabs.tab(tab, "text") for tab in tabs.tabs()].index("SHHV"))
         cls.root.update()
+        cls.root.update()
+        assert cls.app.rte_panel.rte_measurement == "SHHV"
 
     @classmethod
     def tearDownClass(cls):

@@ -36,9 +36,9 @@ class TheMaximum(unittest.TestCase):
             app.rte_auto_maximum(angles, [2e-6] * 13)
 
     def test_the_range_puts_the_maximum_in_the_middle_inside_the_stages_limit(self):
-        for maximum, step, expected in ((-95.0, 5.0, (-275.0, 85.0, -95.0)), (-93.0, 5.0, (-275.0, 85.0, -95.0)), (-300.0, 5.0, (-120.0, 240.0, 60.0)),
-                                        (0.0, 5.0, (-180.0, 180.0, 0.0)), (-180.0, 5.0, (-360.0, 0.0, -180.0)), (179.0, 5.0, (-360.0, 0.0, -180.0)),
-                                        (-359.0, 5.0, (-180.0, 180.0, 0.0)), (100.0, 30.0, (-90.0, 270.0, 90.0))):
+        for maximum, step, expected in ((-95.0, 5.0, (-275.0, 85.0, -95.0)), (-93.0, 5.0, (-273.0, 87.0, -93.0)), (-300.0, 5.0, (-120.0, 240.0, 60.0)),
+                                        (0.0, 5.0, (-180.0, 180.0, 0.0)), (-180.0, 5.0, (-360.0, 0.0, -180.0)), (179.0, 5.0, (-1.0, 359.0, 179.0)), (179.97, 5.0, (-360.0, 0.0, -180.0)),
+                                        (-359.0, 5.0, (-179.0, 181.0, 1.0)), (100.0, 30.0, (-80.0, 280.0, 100.0)), (-93.3721, 5.0, (-273.4, 86.6, -93.4))):      # user, 2026-12-19: "not restrict to multiples of 5-degree"
             found = app.rte_auto_range(maximum, step)
             self.assertEqual(found, expected, maximum)
             self.assertTrue(all(abs(angle) <= app.NEWMARK_CABLE_LIMIT_DEG for angle in found[:2]))
@@ -241,15 +241,15 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertEqual([p["auto_shhv"]["name"] for p in prepared], ["2ω pre-scan", "2ω field sequence", "1ω scan"])
         self.assertNotIn("centre_deg", prepared[0]["auto_shhv"])
         for p in prepared[1:]:
-            self.assertEqual(p["auto_shhv"]["centre_deg"], -90.0, "-95° rounded to the 30° step")
+            self.assertEqual(p["auto_shhv"]["centre_deg"], -95.0, "not rounded to the 30° step")
             self.assertAlmostEqual(p["auto_shhv"]["maximum_fit_deg"], -95.0, places=3)
             self.assertEqual(p["auto_shhv"]["pre_scan_folder"], str(runs[0][0]))
         self.assertEqual([p["outer"]["values"] for p in prepared], [[100.0], [100.0, 20.0], [50.0]])
         self.assertEqual([p["mode"] for p in prepared], ["Angle+Field"] * 3)
-        # The stage: 0 to -360, then twice -270 to 90 (the second field's sweep runs back).
+        # The stage: 0 to -360, then twice -275 to 85 (the second field's sweep runs back).
         angles = [[round(float(r["stage_angle_deg"])) for r in rows] for _folder, _events, rows in runs]
         down = [-30 * n for n in range(13)]
-        up = [-270 + 30 * n for n in range(13)]
+        up = [-275 + 30 * n for n in range(13)]
         self.assertEqual(angles, [down, up + up[::-1], up], "from the low end; the second field's sweep runs back (the alternating sweeps)")
         self.assertTrue(all(abs(angle) <= 360 for scan in angles for angle in scan))
         # The read current and the harmonic of each scan.
@@ -260,14 +260,14 @@ class TheWorkflow(ete.OuterScanTests):
             self.assertEqual(events[-1]["outputs"], {"6221": "zeroed", "kepco": "zeroed"})
         # The boxes are the user's again; the line says how it ended.
         self.assertEqual([variable.get() for variable in panel._rte_auto_boxes()], before)
-        self.assertEqual(panel.rte_auto_line.get(), "Auto-SHHV: 1) 2ω pre-scan 100 G: done  2) 2ω, 2 field(s), -270° to 90° (2ω maximum at -90°): done  3) 1ω 50 G, 0.5 mA: done  |  whole workflow 100 % || completed")
+        self.assertEqual(panel.rte_auto_line.get(), "Auto-SHHV: 1) 2ω pre-scan 100 G: done  2) 2ω, 2 field(s), -275° to 85° (2ω maximum at -95°): done  3) 1ω 50 G, 0.5 mA: done  |  whole workflow 100 % || completed")
         self.assertIn("3) 1ω 50 G, 0.5 mA: running 100 %  |  step 3 of 3, whole workflow 100 %", h.lines[-2])
         # The line moved with every point: step 2's second field, and the whole workflow's share.
-        self.assertTrue(any("2) 2ω, 2 field(s), -270° to 90° (2ω maximum at -90°): running 50 %, field 1 of 2  3) 1ω 50 G, 0.5 mA: waiting  |  step 2 of 3, whole workflow 50 %" in line for line in h.lines), h.lines[14:20])
+        self.assertTrue(any("2) 2ω, 2 field(s), -275° to 85° (2ω maximum at -95°): running 50 %, field 1 of 2  3) 1ω 50 G, 0.5 mA: waiting  |  step 2 of 3, whole workflow 50 %" in line for line in h.lines), h.lines[14:20])
         self.assertEqual(sum("step 1 of 3" in line for line in h.lines), 15, "one for the start, one for each of the 13 points and one with the range found")
         self.assertEqual(h.harmonic["830_a"], 1, "SR830-1 back on what its box shows (1+2+3: the first)")
         self.assertIsNone(panel.rte_auto)
-        self.assertTrue(any("2ω maximum at stage -95.00°" in line and "from -270° to 90°, centred on -90°" in line for line in h.logged))
+        self.assertTrue(any("2ω maximum at stage -95.00°" in line and "from -275° to 85°, centred on -95°" in line for line in h.logged))
         self.assertEqual({entry[-1] for entry in h.log if entry[0] in ("stage", "kepco")}, {h.worker}, "all on the worker")
 
     def test_the_fit_follows_the_scans_and_is_saved_at_the_end(self):
@@ -340,7 +340,7 @@ class TheWorkflow(ete.OuterScanTests):
             if panel.rte_auto and panel.rte_auto["step"] == 2:
                 panel.stop_ppms_field_scan()        # the Stop button, while the worker is in a move
             else:
-                h.move_hooks[-240.0] = stop
+                h.move_hooks[-245.0] = stop      # the second scan's stops: -275°, -245°, ...
         h.move_hooks[-240.0] = stop
         self.press(h)
         runs = self.runs(h)
@@ -493,7 +493,10 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIs(in_stage[-1].options["textvariable"], panel.rte_stage_live.variable)
         self.assertEqual([w.options["command"] for w in in_stage[2:5]], [panel._rte_stage_move, panel._rte_stage_stop, panel._rte_stage_go_to_zero])
         self.assertEqual([w.options.get("text") for w in ete.Recorder.made if w.parent is boxes and w.options.get("text")],
-                         ["R_AHE Ω:", "μ0H_k Oe:", "Py μ0M_s T:", "Py t nm:", "Py ρ µΩ·cm:", "SRO t nm:", "SRO ρ µΩ·cm:", "Bar width µm:"])
+                         ["R_AHE:", "Ω", "μ0H_k:", "Oe", "Py μ0M_s:", "T", "Py t:", "nm", "Py ρ:", "µΩ·cm", "SRO t:", "nm", "SRO ρ:", "µΩ·cm", "Bar width:", "µm"],
+                         'user, 2026-12-19: "put the unit on the right of input pls."')
+        in_boxes = [w for w in ete.Recorder.made if w.parent is boxes]
+        self.assertEqual([w.grid_options.get("column") for w in in_boxes[:6]], [0, 1, 2, 3, 4, 5], "name, box, unit")
         self.assertIs(result.options["textvariable"], panel.rte_auto_result)
         self.assertFalse(any(w.parent is panel.rte_auto_plot_frame and "textvariable" in w.options for w in ete.Recorder.made), "no boxes left above the plots")
         self.assertTrue(panel.rte_set_measurement("SHHV"))
@@ -530,16 +533,16 @@ class TheWorkflow(ete.OuterScanTests):
         self.pump(h)        # SR830-1 is put back on its box's harmonic: the page is busy until that is done
         self.assertEqual(len(self.runs(h)), 3)
         self.assertEqual(box(), dict(now="Finished: the three scans and the fit are saved", values=["done"] * 3,
-                                     details=["100 G, stage 0° to -360°", "2 field(s), stage -270° to 90°", "50 G, 0.5 mA, stage -270° to 90°"],
-                                     whole="100 %", centre="stage -90°", colours=[colour["done"]] * 3, bar=100, button="Start scan"))
+                                     details=["100 G, stage 0° to -360°", "2 field(s), stage -275° to 85°", "50 G, 0.5 mA, stage -275° to 85°"],
+                                     whole="100 %", centre="stage -95°", colours=[colour["done"]] * 3, bar=100, button="Start scan"))
         self.assertEqual(panel.rte_auto_button.options["state"], "normal", "the one button is Start scan again")
         # While it ran: the one button read Stop, the running step showed its share and the field, the bar moved.
         self.assertTrue(all(entry["button"] == "Stop" for entry in seen[2:-1]), [entry["button"] for entry in seen])
         half = [entry for entry in seen if entry["now"] == "Step 2/3, 2ω field sequence: 50 %, field 1 of 2"]
         self.assertTrue(half, [entry["now"] for entry in seen])
         self.assertEqual(half[0], dict(now="Step 2/3, 2ω field sequence: 50 %, field 1 of 2", values=["done", "50 %", "waiting"],
-                                       details=["100 G, stage 0° to -360°", "field 1 of 2, stage -270° to 90°", "50 G, 0.5 mA, stage -270° to 90°"],
-                                       whole="50 %", centre="stage -90°", colours=[colour["done"], colour["running"], colour["waiting"]], bar=50, button="Stop"))
+                                       details=["100 G, stage 0° to -360°", "field 1 of 2, stage -275° to 85°", "50 G, 0.5 mA, stage -275° to 85°"],
+                                       whole="50 %", centre="stage -95°", colours=[colour["done"], colour["running"], colour["waiting"]], bar=50, button="Stop"))
         self.assertTrue(all(len(detail) <= app.RTE_AUTO_DETAIL_CHARS for entry in seen for detail in entry["details"]), "the grey lines fit their labels")
 
     def test_the_one_button_stops_a_running_scan_and_the_workflow(self):
@@ -553,7 +556,7 @@ class TheWorkflow(ete.OuterScanTests):
                 panel.rte_auto_button.options["command"]()
                 pressed.append(panel.rte_auto_button.options["state"])
             else:
-                h.move_hooks[-240.0] = stop
+                h.move_hooks[-245.0] = stop      # the second scan's stops: -275°, -245°, ...
         h.move_hooks[-240.0] = stop
         self.press(h)
         self.assertEqual(pressed, ["Stop", "disabled"], "pressed once: it cannot be pressed twice")
@@ -629,11 +632,11 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertEqual(sum(after[0][1].values()), 1)
         self.assertTrue(all(entry[0] != 1 or "pre-scan" not in entry[1] for entry in drawn), "the 1ω plot never shows it")
         self.assertEqual(len(panel.rte_auto_data["pre"]), 13)
-        # The colours of the SHHV tab's own Angle+Field plot (user, 2026-12-19: "the field scan use the color-series before"):
-        # shades of SR830-1's colour, one per field; the pre-scan and the 1ω scan in that colour.
+        # The decks' field colours (user, 2026-12-19, with the deck's figure: "you can use the colour series like this plot in the
+        # program. also add the colourbar."), one per field; the pre-scan and the 1ω scan in SR830-1's colour.
         base = app.PPMS_METER_COLORS["830_a"]
         last = [colours for plot, colours in shades if plot == 0][-1]
-        self.assertEqual(sorted(last.values()), sorted(app.RTEPanel._ppms_frequency_plot_colors(base, {0: 0, 1: 1}).values()))
+        self.assertEqual(sorted(last.values()), sorted(app.rte_auto_field_colors([f for f in {round(sum(p[3] for p in points) / len(points), -2) for points in panel.rte_auto_data["v2w"].values()}]).values()))
         self.assertEqual(len(set(last.values())), 2)
         self.assertEqual([colours for plot, colours in shades if plot == 0 and colours][0], {"pre-scan": base})
         self.assertEqual([colours for plot, colours in shades if plot == 1][-1], {"1ω": base})
@@ -785,6 +788,63 @@ class TheWorkflow(ete.OuterScanTests):
         app.rte_auto_draw_line_plot(canvas, [(0.7, -0.0905, True), (0.9, -0.0885, True), (0.83, -0.0932, True)], (0.0015, -0.0924), "x", "y", "", Mock(), y_span=0.05, y_tick=0.01)
         labels = [call.kwargs.get("text") for call in canvas.create_text.call_args_list if call.kwargs.get("anchor") == "e" and call.args[0] < 86]
         self.assertEqual(labels, [app.format_nice_tick(value, 0.01) for value in (-0.12, -0.11, -0.1, -0.09, -0.08, -0.07)])
+
+    def test_the_field_sweeps_give_the_maximum_again(self):
+        """User, 2026-12-19, with sweeps whose maximum sat near 200° of α': "seems also has a little shift, you can fit for
+        the 2w maximum angle. not restrict to multiples of 5-degree."
+        """
+        def sweep(shift, field, amplitude=2e-7, a=-1.0, b=0.3, c=0.1, d=0.2):
+            points = []
+            for alpha in range(0, 361, 5):
+                t = math.radians(alpha - shift)
+                points.append((float(alpha), 1.5e-6 + amplitude * (a * math.cos(t) + b * (2 * math.cos(t) ** 3 - math.cos(t)) + c * math.cos(2 * t) + d * math.sin(2 * t)), 1.5, field))
+            return points
+        self.assertEqual(app.rte_auto_shift([]), 0.0)
+        self.assertAlmostEqual(app.rte_auto_shift([sweep(0.0, 7000.0)]), 0.0, places=6, msg="cos 2α' and sin 2α' do not move it")
+        self.assertAlmostEqual(app.rte_auto_shift([sweep(17.3, 7000.0), sweep(17.3, 3000.0, 4e-7)]), 17.3, delta=0.2)
+        self.assertAlmostEqual(app.rte_auto_shift([sweep(-12.0, 7000.0), sweep(60.0, 500.0, 9e-7)]), -12.0, delta=0.2, msg="sweeps under 995 Oe are left out")
+        self.assertEqual(app.rte_auto_shift([sweep(20.0, 7000.0)[:30]]), 0.0, "a part of a sweep gives none")
+        # Review, 2026-12-19: a low field whose first harmonic has the other sign (B/2 above |A|) must not turn the axis over.
+        self.assertAlmostEqual(app.rte_auto_shift([sweep(10.0, 7000.0), sweep(10.0, 1000.0, 9e-7, a=-1.0, b=6.0)]), 10.0, delta=0.5)
+        self.assertEqual(app.rte_auto_shift([sweep(60.0, 7000.0)]), 0.0, "more than 45° away: the pre-scan's maximum is kept")
+        self.assertEqual(str(app.rte_auto_range(-0.04, 5.0)[2]), "0.0")
+        # The fit of a shifted sweep finds the terms it was made with, once the shift is taken out.
+        shifted = sweep(17.3, 7000.0)
+        found = app.rte_auto_field_fit([p[0] - app.rte_auto_shift([shifted]) for p in shifted], [p[1] / (p[2] * 1e-3) for p in shifted])
+        for key, value in (("A", -1.0), ("B", 0.3), ("C", 0.1), ("D", 0.2)):
+            self.assertAlmostEqual(found[key], value * 2e-7 / 1.5e-3, delta=2e-7, msg=key)
+        source = inspect.getsource(app.RTEPanel).replace('"', "'")
+        self.assertIn("rte_auto_field_fit([p[0] - shift for p in points]", source)
+        self.assertIn("rte_auto_rphe([p[0] - data.get('shift_deg', 0.0) for p in data['v1w']]", source)
+        self.assertIn("[(p[0] - shift, p[1]) for p in points]", source)
+
+    def test_the_fields_have_the_decks_colours_and_a_colour_bar(self):
+        """User, 2026-12-19, with the deck's figure (1 kOe dark blue ... 7 kOe dark red and its bar): "you can use the colour
+        series like this plot in the program. also add the colourbar."  The decks: turbo(0.08 + 0.84 k / (n - 1))."""
+        self.assertEqual((app.rte_auto_turbo(0.0), app.rte_auto_turbo(1.0), app.rte_auto_turbo(0.5), app.rte_auto_turbo(-1), app.rte_auto_turbo(2)), ("#30123b", "#7a0403", "#a4fc3c", "#30123b", "#7a0403"))
+        self.assertEqual((app.rte_auto_turbo(3 / 32), app.rte_auto_turbo(2.5 / 32)), ("#4456c7", "#424bb4"), "the table's colours, and half-way between two")
+        colours = app.rte_auto_field_colors([7000.2, 999.0, 1004.0, 3300.0])
+        self.assertEqual(list(colours), [1000.0, 3300.0, 7000.0])
+        self.assertEqual((colours[1000.0], colours[7000.0]), (app.rte_auto_turbo(0.08), app.rte_auto_turbo(0.92)))
+        self.assertEqual(app.rte_auto_field_colors([5000.0]), {5000.0: app.rte_auto_turbo(0.08)})
+        from unittest.mock import Mock
+        canvas = Mock()
+        canvas.winfo_height.return_value = 300
+        app.rte_auto_draw_colorbar(canvas, colours)
+        fills = [call.kwargs.get("fill") for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill")]
+        tops = [call.args[1] for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill")]
+        self.assertEqual(fills, list(colours.values()))
+        self.assertTrue(tops[0] > tops[1] > tops[2], "the highest field on top")
+        self.assertEqual([call.kwargs["text"] for call in canvas.create_text.call_args_list], ["1", "3.3", "7", "H (kOe)"])
+        canvas = Mock()
+        canvas.winfo_height.return_value = 300
+        app.rte_auto_draw_colorbar(canvas, {})
+        canvas.create_rectangle.assert_not_called()
+        app.rte_auto_draw_colorbar(object(), colours)       # a stand-in: nothing
+        canvas = Mock()
+        canvas.winfo_width.return_value, canvas.winfo_height.return_value = 500, 300
+        app.rte_auto_draw_line_plot(canvas, [(1.0, 2.0, True, "#123456"), (2.0, 4.0, False, "#654321"), (3.0, 5.0, True)], None, "x", "y", "", Mock())
+        self.assertEqual([(call.kwargs["fill"], call.kwargs["outline"]) for call in canvas.create_oval.call_args_list], [("#123456", "#123456"), ("white", "#654321"), ("#1976a3", "#1976a3")])
 
     def test_the_status_values(self):
         said = app.rte_auto_status(2, (-270.0, 90.0, -90.0), 9, 0.25, 3)

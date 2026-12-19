@@ -109,8 +109,9 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   the stage warning) and one folder at the start:
   1. 2ω pre-scan at 7000 G, stage 0° to -360°, the tab's read current (1.5 mA at start-up), SR830-1 harmonic 2;
   2. 2ω at the tab's Outer field G list, from centre - 180° to centre + 180°: centre is the stage angle of the
-     pre-scan's 2ω maximum (least-squares offset + cosine fit of SR830-1 **Y**, where the 2ω signal is; rounded to the
-     step; taken in -180° ... 180° so the scan stays inside ±360°);
+     pre-scan's 2ω maximum (least-squares offset + cosine fit of SR830-1 **Y**, where the 2ω signal is; to 0.1°, not
+     rounded to the step; taken in -180° ... 180° so the scan stays inside ±360°). The plots and the fit then count α'
+     from the maximum the field sweeps of 995 Oe and more give themselves (same fit, joined by amplitude);
   3. 1ω at 1000 G, 0.5 mA, SR830-1 harmonic 1, same stage range.
   Step, Loops, Round trip, Settle s and Acquire s are the tab's. Each scan is an ordinary run (`SHHV_<date>_<time>`)
   whose log's `run_prepared` has `auto_shhv` (step, name, and from step 2 `maximum_fit_deg`, `centre_deg`, the fit,
@@ -136,7 +137,7 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   with its inputs in boxes as well (user, 2026-12-19: "yes, add those boxes too with default values pls including SRO, Py
   thickness and its resistivity."): bar width 10 µm, SRO 14 nm at 250 µΩ·cm, Py at 70 µΩ·cm. The defaults give 0.2424 per Oe at 1.5 mA (the analysis scripts, with 0.99 T and 14.1 nm: 0.2406). Field-like: line through the origin, H_FL + H_Oe = slope;
   R_PHE is the sin 2α' amplitude of R_ω from the 1ω scan, so until that scan has ended the fourth plot shows B in µΩ.
-  Boxes above the plots: R_AHE Ω (1.6) and μ0H_k Oe (7100), Py μ0M_s T and Py t nm; changing one redraws the lines and the result
+  Boxes above the plots: R_AHE (1.6 Ω) and μ0H_k (7100 Oe), Py μ0M_s and Py t, each with its unit right of the box; changing one redraws the lines and the result
   line (H_DL, ξ_DL, H_FL + H_Oe, R_PHE). At the end the fit is saved as `AutoSHHV_fit_<date>_<time>.json` in the
   workflow's folder. The other tabs' plots are unchanged.
 - **How a run is saved** (one rule since 2026-11-28). The folder and the file

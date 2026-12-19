@@ -11548,10 +11548,10 @@ class RTEPanel(PPMSPanel):
         status = ttk.LabelFrame(scan, text='Workflow status', padding=6)
         status.grid(row=2, column=0, columnspan=3, sticky='ew', pady=(4, 0))
         family = tkfont.nametofont('TkDefaultFont', root=self.root).actual('family') if isinstance(status, tk.Widget) else 'TkDefaultFont'      # in a tuple the named font's name would be read as a family
-        self.rte_auto_value_vars = [tk.StringVar(value='') for _step in RTE_AUTO_STEPS]
-        self.rte_auto_detail_vars = [tk.StringVar(value='') for _step in RTE_AUTO_STEPS]
+        self.rte_auto_value_vars = [tk.StringVar(value='') for _step in RTE_AUTO_SHOWN]
+        self.rte_auto_detail_vars = [tk.StringVar(value='') for _step in RTE_AUTO_SHOWN]
         self.rte_auto_value_labels = []
-        for column, name in enumerate(RTE_AUTO_STEPS):
+        for column, name in enumerate(RTE_AUTO_SHOWN):
             padx = (0 if column == 0 else 22, 0)
             ttk.Label(status, text=f'{column + 1}  {name}').grid(row=0, column=column, sticky='w', padx=padx)
             value = ttk.Label(status, textvariable=self.rte_auto_value_vars[column], font=(family, 15, 'bold'), width=9, anchor='w')
@@ -11562,7 +11562,7 @@ class RTEPanel(PPMSPanel):
             status.columnconfigure(column, weight=1, uniform='rte_auto_steps')
             self.rte_auto_value_labels.append(value)
         line = ttk.Frame(status)
-        line.grid(row=3, column=0, columnspan=len(RTE_AUTO_STEPS), sticky='ew', pady=(4, 0))
+        line.grid(row=3, column=0, columnspan=len(RTE_AUTO_SHOWN), sticky='ew', pady=(4, 0))
         line.columnconfigure(5, weight=1)
         self.rte_auto_whole, self.rte_auto_centre = tk.StringVar(value=''), tk.StringVar(value='')
         for column, (title, variable) in enumerate((('Whole workflow:', self.rte_auto_whole), ('2ω maximum:', self.rte_auto_centre))):
@@ -11608,7 +11608,7 @@ class RTEPanel(PPMSPanel):
             panel.columnconfigure(0, weight=1)
             panel.columnconfigure(1, weight=1)
             zero_px = tkfont.nametofont('TkDefaultFont', root=self.root).measure('0')
-            self._arrange_pair_by_width(panel, scan, right, gap=6, stack_gap=4, left_width=lambda: self._pair_inset(scan) + max(safety.winfo_reqwidth(), status.winfo_reqwidth(), len(RTE_AUTO_STEPS) * (RTE_AUTO_DETAIL_CHARS * zero_px + 22)),
+            self._arrange_pair_by_width(panel, scan, right, gap=6, stack_gap=4, left_width=lambda: self._pair_inset(scan) + max(safety.winfo_reqwidth(), status.winfo_reqwidth(), len(RTE_AUTO_SHOWN) * (RTE_AUTO_DETAIL_CHARS * zero_px + 22)),
                                         right_width=lambda: right.winfo_reqwidth())
         return top
     def _rte_auto_show_controls(self):
@@ -11702,7 +11702,7 @@ class RTEPanel(PPMSPanel):
         elif self.__dict__.get('rte_auto'):
             self.ppms_field_scan_stop_event.set()       # a scan being started (its stage check) does not begin
             if not self.ppms_environment_busy:          # between two scans, nothing running: ended here (review, 2026-12-19)
-                self._rte_auto_end(f"ended: Stop, an OFF button or Stop stage was pressed after scan {self.rte_auto['step']}")
+                self._rte_auto_end(f"ended: Stop, an OFF button or Stop stage was pressed after scan {self._rte_auto_scan_number(self.rte_auto)} of {len(RTE_AUTO_SHOWN)}")
                 return
         else:
             self._rte_start_pressed()
@@ -11919,17 +11919,16 @@ class RTEPanel(PPMSPanel):
         if line is None or (point is not None and not auto):
             return
         if auto and ended == 'completed':
-            self.rte_auto_text = rte_auto_progress_text(len(RTE_AUTO_STEPS) + 1, auto.get('range'), auto['fields_count'])
-            self.rte_auto_parts = rte_auto_status(len(RTE_AUTO_STEPS) + 1, auto.get('range'), auto['fields_count'])
+            self.rte_auto_text = rte_auto_progress_text(len(RTE_AUTO_SHOWN) + 1, auto.get('range'), auto['fields_count'])
+            self.rte_auto_parts = rte_auto_status(len(RTE_AUTO_SHOWN) + 1, auto.get('range'), auto['fields_count'])
         elif auto and not ended:
             done, total, field = 0, self.__dict__.get('ppms_field_scan_total') or 0, None
             if point is not None:
                 done, field = point[0], point[1].get('outer_field_index')
-            share = done / total if total and point is not None else 0.0
-            if auto['step'] == 1:       # its two scans, half each
-                share = ((auto.get('pass') == 2) + share) / 2.0
-            self.rte_auto_text = rte_auto_progress_text(auto['step'], auto.get('range'), auto['fields_count'], share, field)
-            self.rte_auto_parts = rte_auto_status(auto['step'], auto.get('range'), auto['fields_count'], share, field)
+            share = auto['share'] = (done / total if total else 0.0) if point is not None else auto.get('share', 0.0)      # between two scans: the last one's share, not 0 %
+            shown = self._rte_auto_scan_number(auto)
+            self.rte_auto_text = rte_auto_progress_text(shown, auto.get('range'), auto['fields_count'], share, field)
+            self.rte_auto_parts = rte_auto_status(shown, auto.get('range'), auto['fields_count'], share, field)
         line.set(self.__dict__.get('rte_auto_text', RTE_AUTO_IDLE_TEXT) + (f' || {ended}' if ended else ''))
         if self.__dict__.get('rte_auto_value_vars') is None:
             return
@@ -11942,6 +11941,13 @@ class RTEPanel(PPMSPanel):
             self.rte_auto_value_vars[index].set(said['values'][index])
             self.rte_auto_detail_vars[index].set(said['details'][index])
             label.configure(foreground=RTE_AUTO_STATE_COLOURS[said['states'][index]])
+    @staticmethod
+    def _rte_auto_scan_number(auto) -> int:
+        # The scan's number in the status box (1 pre-scan, 2 pre-scan again, 3 field sequence, 4 1ω): the second pre-scan
+        # has an entry of its own (user, 2026-12-19, with step 1 "done" in the box: "why only one pre-scan?").  The run
+        # files keep the workflow's own step (1, 1, 2, 3) with auto_shhv.pre_scan 1 / 2.
+        step = (auto or {}).get('step') or 0
+        return (2 if auto.get('pass') == 2 else 1) if step == 1 else step + 1 if step else 0
     def _rte_auto_stop_pressed(self) -> bool:
         return self.ppms_field_scan_stop_event.is_set() or self.rte_stage_stop_event.is_set()
     def _rte_auto_start(self):
@@ -12015,7 +12021,7 @@ class RTEPanel(PPMSPanel):
             self._rte_auto_end('ended: the Auto-SHHV tab or its Angle+Field scan was left')
             return
         if auto['step'] and self._rte_auto_stop_pressed():
-            self._rte_auto_end(f"ended: Stop, an OFF button or Stop stage was pressed after scan {auto['step']}")
+            self._rte_auto_end(f"ended: Stop, an OFF button or Stop stage was pressed after scan {self._rte_auto_scan_number(auto)} of {len(RTE_AUTO_SHOWN)}")
             return
         # The pre-scan is run twice (user, 2026-12-19: "add one more scan in new stage angle in the program to locate it more
         # precisely."; "e.g. for scan from 0 to -360, calculate result to -90 to 270, then scan from -90 to 270 to get a new 2w
@@ -12028,13 +12034,14 @@ class RTEPanel(PPMSPanel):
         fields, current, harmonic = ((RTE_AUTO_PRE_FIELD_G, auto['current'], '2'), (auto['fields'], auto['current'], '2'), (RTE_AUTO_1W_FIELD_G, RTE_AUTO_1W_CURRENT_MA, '1'))[step - 1]
         for variable, value in zip(self._rte_auto_boxes(), (start, stop, fields, current, harmonic)):
             variable.set(value)
+        auto['share'] = 0.0
         self._rte_auto_show()
         auto['launching'] = True
         try:
             self.start_ppms_field_scan()
         except Exception as error:
             auto['launching'] = False
-            self._rte_auto_end(f'ended: scan {step} of {len(RTE_AUTO_STEPS)} was not started ({error})')
+            self._rte_auto_end(f'ended: scan {self._rte_auto_scan_number(auto)} of {len(RTE_AUTO_SHOWN)} was not started ({error})')
             raise
         finally:
             auto['launching'] = False
@@ -12050,7 +12057,7 @@ class RTEPanel(PPMSPanel):
         if self.ppms_environment_busy or self.__dict__.get('rte_stage_prompt_open', False):
             self.root.after(RTE_AUTO_WATCH_MS, lambda: self._rte_auto_watch(step))
             return
-        self._rte_auto_end(f'ended: scan {step} of {len(RTE_AUTO_STEPS)} was not started')
+        self._rte_auto_end(f'ended: scan {self._rte_auto_scan_number(auto)} of {len(RTE_AUTO_SHOWN)} was not started')
     def _rte_auto_scan_ended(self, outcome, results):
         auto = self.__dict__.get('rte_auto')
         if not auto:
@@ -12058,10 +12065,10 @@ class RTEPanel(PPMSPanel):
         step = auto['step']
         auto['field_held'] = (results or {}).get('kepco') == RTE_AUTO_FIELD_HELD        # every end of the workflow from here zeroes it (_rte_auto_end)
         if self._rte_auto_stop_pressed():
-            self._rte_auto_end(f'ended: Stop, an OFF button or Stop stage was pressed in scan {step} of {len(RTE_AUTO_STEPS)}')
+            self._rte_auto_end(f'ended: Stop, an OFF button or Stop stage was pressed in scan {self._rte_auto_scan_number(auto)} of {len(RTE_AUTO_SHOWN)}')
             return
         if outcome != 'completed' or not results or 'FAILED' in ' '.join(map(str, results.values())):
-            self._rte_auto_end(f'ended: scan {step} of {len(RTE_AUTO_STEPS)} {outcome}' + ('' if outcome != 'completed' else ', an output was not confirmed at zero'))
+            self._rte_auto_end(f'ended: scan {self._rte_auto_scan_number(auto)} of {len(RTE_AUTO_SHOWN)} {outcome}' + ('' if outcome != 'completed' else ', an output was not confirmed at zero'))
             return
         if step == 1:
             try:
@@ -12095,7 +12102,7 @@ class RTEPanel(PPMSPanel):
                 self._rte_auto_show()
         except Exception as error:      # review, 2026-12-19: the workflow must end, or the tab stays locked on a dead Stop button
             self.thread_log(f'Auto-SHHV: error after scan {step} ({error!r})')
-            self._rte_auto_end(f'ended: an error after scan {step} of {len(RTE_AUTO_STEPS)} ({error}); the scans run so far are saved')
+            self._rte_auto_end(f'ended: an error after scan {self._rte_auto_scan_number(auto)} of {len(RTE_AUTO_SHOWN)} ({error}); the scans run so far are saved')
             return
         if step >= len(RTE_AUTO_STEPS):
             self._rte_auto_end('completed')
@@ -13288,7 +13295,8 @@ RTE_AUTO_PRE_FIELD_G = "7000"
 RTE_AUTO_PRE_RANGE = ("0", "-360")
 RTE_AUTO_1W_FIELD_G = "1000"
 RTE_AUTO_1W_CURRENT_MA = "0.5"
-RTE_AUTO_STEPS = ("2ω pre-scan", "2ω field sequence", "1ω scan")
+RTE_AUTO_STEPS = ("2ω pre-scan", "2ω field sequence", "1ω scan")      # the workflow's steps, as the run files name them
+RTE_AUTO_SHOWN = ("2ω pre-scan", "2ω pre-scan again", "2ω field sequence", "1ω scan")     # the status box's four scans
 RTE_AUTO_PRE_NAME = "pre-scan"
 RTE_AUTO_MAX_STEP_DEG = 30.0
 RTE_AUTO_MIN_POINTS = 12
@@ -13555,36 +13563,39 @@ RTE_AUTO_GREY = "#5f6670"
 RTE_AUTO_DETAIL_CHARS = 38      # "1000 G, 0.5 mA, 360° about the maximum"
 RTE_AUTO_START_TEXT = "Connect, tick the safety box, then Start scan"
 def rte_auto_status(step: int, stage_range, fields_count: int, fraction: float = 0.0, field=None) -> dict:
-    """The status box, as MS-fourState's: per step a large value ("waiting", the share done, "done"), a grey line with
-    what the step is, and its state; the share of the whole workflow (counted as in rte_auto_progress_text), the stage
-    angle of the 2ω maximum, and one line that says what happens now.  ``step`` 0 is before the start, 4 after the last scan."""
+    """The status box, as MS-fourState's: per scan a large value ("waiting", the share done, "done"), a grey line with
+    what the scan is, and its state; the share of the whole workflow (counted as in rte_auto_progress_text), the stage
+    angle of the 2ω maximum, and one line that says what happens now.  ``step`` is the scan's number in RTE_AUTO_SHOWN:
+    0 before the start, 5 after the last scan."""
     fraction = min(1.0, max(0.0, float(fraction)))
-    sweeps = (1, max(1, fields_count), 1)
-    whole = (sum(sweeps[:step - 1]) + sweeps[step - 1] * fraction) / sum(sweeps) if 1 <= step <= 3 else float(step > 3)
-    states = tuple("running" if number == step else "done" if number < step else "waiting" for number in (1, 2, 3))
+    count = len(RTE_AUTO_SHOWN)
+    sweeps = (1, 1, max(1, fields_count), 1)
+    whole = (sum(sweeps[:step - 1]) + sweeps[step - 1] * fraction) / sum(sweeps) if 1 <= step <= count else float(step > count)
+    states = tuple("running" if number == step else "done" if number < step else "waiting" for number in range(1, count + 1))
     turn = f"stage {stage_range[0]:g}° to {stage_range[1]:g}°" if stage_range else "360° about the maximum"
-    at = f"field {field} of {fields_count}" if step == 2 and field not in (None, "") else f"{fields_count} field(s)" if fields_count else "the field list"
-    details = (f"{RTE_AUTO_PRE_FIELD_G} G, {RTE_AUTO_PRE_RANGE[0]}° to {RTE_AUTO_PRE_RANGE[1]}°, then re-centred", f"{at}, {turn}", f"{RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA, {turn}")
-    if 1 <= step <= 3:
-        now = f"Step {step}/{len(RTE_AUTO_STEPS)}, {RTE_AUTO_STEPS[step - 1]}: {100 * fraction:.0f} %" + (f", {at}" if step == 2 and field not in (None, "") else "")
+    at = f"field {field} of {fields_count}" if step == 3 and field not in (None, "") else f"{fields_count} field(s)" if fields_count else "the field list"
+    details = (f"{RTE_AUTO_PRE_FIELD_G} G, stage {RTE_AUTO_PRE_RANGE[0]}° to {RTE_AUTO_PRE_RANGE[1]}°", f"{RTE_AUTO_PRE_FIELD_G} G, {turn}", f"{at}, {turn}", f"{RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA, {turn}")
+    if 1 <= step <= count:
+        now = f"Step {step}/{count}, {RTE_AUTO_SHOWN[step - 1]}: {100 * fraction:.0f} %" + (f", {at}" if step == 3 and field not in (None, "") else "")
     else:
         now = RTE_AUTO_START_TEXT if step < 1 else "Finished"
     return dict(states=states, values=tuple(f"{100 * fraction:.0f} %" if state == "running" else state for state in states), details=details, whole=whole,
                 whole_text=f"{100 * whole:.0f} %" if step else "not started", centre=f"stage {stage_range[2]:g}°" if stage_range else "--", now=now)
 def rte_auto_progress_text(step: int, stage_range, fields_count: int, fraction: float = 0.0, field=None) -> str:
-    """The workflow's line: the step that runs with its share done, each step with done / running / waiting, and the
-    share of the whole workflow (a sweep at each field counts the same: 1 + the fields + 1 sweeps)."""
+    """The workflow's line: the scan that runs with its share done, each scan with done / running / waiting, and the
+    share of the whole workflow (a sweep at each field counts the same: 2 pre-scans + the fields + 1 sweeps)."""
     fraction = min(1.0, max(0.0, float(fraction)))
-    sweeps = (1, max(1, fields_count), 1)
-    whole = (sum(sweeps[:step - 1]) + sweeps[step - 1] * fraction) / sum(sweeps) if 1 <= step <= 3 else float(step > 3)
+    count = len(RTE_AUTO_SHOWN)
+    sweeps = (1, 1, max(1, fields_count), 1)
+    whole = (sum(sweeps[:step - 1]) + sweeps[step - 1] * fraction) / sum(sweeps) if 1 <= step <= count else float(step > count)
     def state(number):
         if number != step:
             return "done" if number < step else "waiting"
-        at = f", field {field} of {fields_count}" if number == 2 and field not in (None, "") else ""
+        at = f", field {field} of {fields_count}" if number == 3 and field not in (None, "") else ""
         return f"running {100 * fraction:.0f} %{at}"
     centred = f", {stage_range[0]:g}° to {stage_range[1]:g}° (2ω maximum at {stage_range[2]:g}°)" if stage_range else ""
-    return (f"Auto-SHHV: 1) 2ω pre-scan {RTE_AUTO_PRE_FIELD_G} G: {state(1)}  2) 2ω, {fields_count} field(s){centred}: {state(2)}  "
-            f"3) 1ω {RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA: {state(3)}  |  " + (f"step {step} of 3, " if step <= 3 else "") + f"whole workflow {100 * whole:.0f} %")
+    return (f"Auto-SHHV: 1) 2ω pre-scan {RTE_AUTO_PRE_FIELD_G} G: {state(1)}  2) 2ω pre-scan again: {state(2)}  3) 2ω, {fields_count} field(s){centred}: {state(3)}  "
+            f"4) 1ω {RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA: {state(4)}  |  " + (f"step {step} of {count}, " if step <= count else "") + f"whole workflow {100 * whole:.0f} %")
 K3706_DEFAULT_RESOURCE = "GPIB0::16::INSTR"
 K3706_SLOTS = range(1, 7)
 K3706_CARD = "3730"

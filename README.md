@@ -131,10 +131,10 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   two line plots get a point after each field. Damping-like: straight line with a free intercept through the fields
   of 995 Oe and above (the others hollow), H_DL = 2 x slope, ξ_DL = (2e/ħ) μ0M_s t_Py H_DL / J_c with the Py's
   μ0M_s and thickness from two more boxes (user, 2026-12-19: "make the magnetisation and thickness of the Py layer also
-  as input pls. also set a default values."; 0.99 T and 6 nm, which give the analysis's 0.2406 per Oe at 1.5 mA). J_c
+  as input pls. also set a default values."; 1 T and 6 nm; user: "Py default u0Ms use 1 T pls, SRO 14nm."). J_c
   is the peak current density in the SRO: √2 I_rms x SRO's share of the sheet conductance / (width x SRO thickness),
   with its inputs in boxes as well (user, 2026-12-19: "yes, add those boxes too with default values pls including SRO, Py
-  thickness and its resistivity."): bar width 10 µm, SRO 14.1 nm at 250 µΩ·cm, Py at 70 µΩ·cm (the analysis scripts' bars). Field-like: line through the origin, H_FL + H_Oe = slope;
+  thickness and its resistivity."): bar width 10 µm, SRO 14 nm at 250 µΩ·cm, Py at 70 µΩ·cm. The defaults give 0.2424 per Oe at 1.5 mA (the analysis scripts, with 0.99 T and 14.1 nm: 0.2406). Field-like: line through the origin, H_FL + H_Oe = slope;
   R_PHE is the sin 2α' amplitude of R_ω from the 1ω scan, so until that scan has ended the fourth plot shows B in µΩ.
   Boxes above the plots: R_AHE Ω (1.6083) and μ0H_k Oe (7102), B26B's, Py μ0M_s T and Py t nm; changing one redraws the lines and the result
   line (H_DL, ξ_DL, H_FL + H_Oe, R_PHE). At the end the fit is saved as `AutoSHHV_fit_<date>_<time>.json` in the

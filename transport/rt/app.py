@@ -12985,10 +12985,10 @@ def rte_auto_range(maximum_deg: float, step_deg: float) -> tuple[float, float, f
     return centre - 180.0, centre + 180.0, centre
 RTE_AUTO_RAHE_OHM = "1.6083"            # B26B (user: "default using the B26B parameters")
 RTE_AUTO_HK_OE = "7102"                 # B26B, its PPMS2 AHE
-RTE_AUTO_MS_T = "0.99"                  # μ0M_s of the Py (T): 5.94 T nm / 6 nm, A3's SQUID, the analysis's value
+RTE_AUTO_MS_T = "1"                     # μ0M_s of the Py (T); user, 2026-12-19: "Py default u0Ms use 1 T pls, SRO 14nm." (the analysis: 0.99 T, 14.1 nm)
 RTE_AUTO_PY_NM = "6"
 RTE_AUTO_BAR_WIDTH_UM = 10.0            # the rest of J_c, boxes too (user, 2026-12-19: "yes, add those boxes too with default values pls including SRO, Py thickness and its resistivity."); the analysis scripts' SRO/BFO/Py bars
-RTE_AUTO_SOURCE_NM = 14.1
+RTE_AUTO_SOURCE_NM = 14.0
 RTE_AUTO_SOURCE_RHO_UOHM_CM = 250.0
 RTE_AUTO_PY_RHO_UOHM_CM = 70.0
 RTE_AUTO_LINE_MIN_FIELD_OE = 995.0      # the 1000 G step reads 999 Oe and belongs to the line

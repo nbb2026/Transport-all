@@ -1722,15 +1722,15 @@ def rte_auto_range(maximum_deg: float, step_deg: float) -> tuple[float, float, f
 #                 H_DL = 2 x slope; ξ_DL = (2e/ħ) μ0M_s t_Py H_DL / J_c (user, 2026-12-19: "make the magnetisation and
 #                 thickness of the Py layer also as input pls. also set a default values."), with J_c the peak current
 #                 density in the SRO: √2 I_rms x SRO's share of the sheet conductance / (bar width x SRO thickness).
-#                 With the defaults (μ0M_s 0.99 T, 6 nm: 5.94 T nm, A3's SQUID) it is the analysis's 0.2406 per Oe at 1.5 mA.
+#                 With μ0M_s 0.99 T and SRO 14.1 nm it is the analysis's 0.2406 per Oe at 1.5 mA; with the defaults 0.2424.
 #   field-like:   B / R_PHE against 1/μ0H, line through the origin, same fields; H_FL + H_Oe = slope;
 #                 R_PHE = the sin 2α' amplitude of R_ω = V_ω,X / I_rms (Fourier series to the 4th order) of the 1ω scan.
 RTE_AUTO_RAHE_OHM = "1.6083"            # B26B (user: "default using the B26B parameters")
 RTE_AUTO_HK_OE = "7102"                 # B26B, its PPMS2 AHE
-RTE_AUTO_MS_T = "0.99"                  # μ0M_s of the Py (T): 5.94 T nm / 6 nm, A3's SQUID, the analysis's value
+RTE_AUTO_MS_T = "1"                     # μ0M_s of the Py (T); user, 2026-12-19: "Py default u0Ms use 1 T pls, SRO 14nm." (the analysis: 0.99 T, 14.1 nm)
 RTE_AUTO_PY_NM = "6"
 RTE_AUTO_BAR_WIDTH_UM = 10.0            # the rest of J_c, boxes too (user, 2026-12-19: "yes, add those boxes too with default values pls including SRO, Py thickness and its resistivity."); the analysis scripts' SRO/BFO/Py bars
-RTE_AUTO_SOURCE_NM = 14.1
+RTE_AUTO_SOURCE_NM = 14.0
 RTE_AUTO_SOURCE_RHO_UOHM_CM = 250.0
 RTE_AUTO_PY_RHO_UOHM_CM = 70.0
 RTE_AUTO_LINE_MIN_FIELD_OE = 995.0      # the 1000 G step reads 999 Oe and belongs to the line

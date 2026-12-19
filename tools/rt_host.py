@@ -1432,8 +1432,8 @@ SOURCE_REPLACE = (
         readings = self._rte_build_readings(right, RTE_READINGS_AUTO_COLUMNS)
         readings.grid(row=0, column=1, sticky='nsew', padx=(6, 0))
         right.columnconfigure(1, weight=1)
-        self.rte_readings_strip = self._rte_build_readings(self.rte_page_frame, RTE_READINGS_STRIP_COLUMNS)       # the other tabs: under the tab bar
-        self.rte_readings_strip.grid(row=1, column=0, sticky='ew', pady=(0, 2))
+        self.rte_readings_strip = self._rte_build_readings(self.rte_page_frame, RTE_READINGS_STRIP_COLUMNS, boxed=False)       # the other tabs: under the tab bar
+        self.rte_readings_strip.grid(row=1, column=0, sticky='ew')
         if isinstance(panel, tk.Widget):
             panel.columnconfigure(0, weight=1)
             panel.columnconfigure(1, weight=1)
@@ -1474,10 +1474,16 @@ SOURCE_REPLACE = (
         if key.startswith('ppms_ref_') and key[9:] in (self.__dict__.get('rte_lockin_lock') or {}):       # the SR830's reference lamp, also said in the readings
             self.rte_lockin_lock[key[9:]] = 'OVERLOAD' if fault else 'locked' if connected else 'NOT locked'
             self._rte_lockin_reading(key[9:])
-    def _rte_build_readings(self, parent, columns):
-        box = ttk.LabelFrame(parent, text=RTE_READINGS_TITLE, padding=(6, 2))
+    def _rte_build_readings(self, parent, columns, boxed=True):
+        # boxed: a titled box.  Not boxed (the strip of the other tabs): the title is the first cell of its two rows, so that
+        # the strip costs the plots two text lines and no more (GitHub's real window, 2026-12-19: a titled box left the Switch
+        # plots 51 px in the 1101 px window, under their 55 px floor).
+        box = ttk.LabelFrame(parent, text=RTE_READINGS_TITLE, padding=(6, 2)) if boxed else ttk.Frame(parent, padding=(6, 0))
+        first = 0 if boxed else 1
+        if not boxed:
+            ttk.Label(box, text=RTE_READINGS_TITLE, style='TLabelframe.Label').grid(row=0, column=0, sticky='w', padx=(0, 10))
         labels = {}
-        for index, (key, variable) in enumerate(self._rte_readings_variables()):
+        for index, (key, variable) in enumerate(self._rte_readings_variables(), first):
             box.columnconfigure(index % columns, weight=1, uniform='readings')
             label = ttk.Label(box, width=1, wraplength=0)
             show_trimmed(label, variable)
@@ -2047,27 +2053,24 @@ def rte_auto_wrapped(points) -> list:
 
 
 def rte_auto_shift(sweeps) -> float:
-    """How far (° of α') the 2ω maximum of the field sweeps is from 180°, where the pre-scan put it (user, 2026-12-19,
-    with sweeps whose maximum sat near 200°: "seems also has a little shift, you can fit for the 2w maximum angle").
-    Each sweep of 995 Oe or more gives its maximum as the pre-scan does (offset + cos + sin fit); they are joined
-    weighted by their amplitude.  0 where no sweep gives one, and where they put it more than 45° away (the pre-scan's
-    is then kept: a shift near 90° or 180° would turn the terms' signs over)."""
-    x = y = 0.0
-    for points in sweeps:
-        if not points or sum(p[3] for p in points) / len(points) < RTE_AUTO_LINE_MIN_FIELD_OE:
-            continue
+    """How far (° of α') the 2ω maximum of the highest field's sweep is from 180°, where the pre-scan put it (user,
+    2026-12-19: "seems also has a little shift, you can fit for the 2w maximum angle"; then, with the 7 kOe curve's
+    maximum still a few degrees off: "make sure 2w maximum is located at 180 degree in the new alpha'").  The decks'
+    axis has the HIGH-FIELD 2ω maximum at 180°, so the highest field of 995 Oe or more that gives a maximum decides
+    alone (not all fields joined, as before).  Its maximum is the cosine's, fitted as the pre-scan's: the highest
+    point of the curve itself would be moved by a sin 2α' part, and taking it would force that part to zero and
+    change A and B.  0 where no sweep gives one, and where it is more than 45° away (the pre-scan's is then kept)."""
+    fields = sorted(((sum(p[3] for p in points) / len(points), points) for points in sweeps if points), key=lambda item: -item[0])
+    for field, points in fields:
+        if field < RTE_AUTO_LINE_MIN_FIELD_OE:
+            break
         try:
             found = rte_auto_maximum([p[0] for p in points], [p[1] for p in points])
         except ValueError:
             continue
-        away = (found["angle_deg"] % 360.0) - 180.0
-        away -= 180.0 * round(away / 180.0)      # review, 2026-12-19: a low field whose cos α' term has the other sign (B/2 above |A|) has its maximum at 0°: the same axis
-        x += found["amplitude_v"] * math.cos(math.radians(away))
-        y += found["amplitude_v"] * math.sin(math.radians(away))
-    if not (x or y):
-        return 0.0
-    shift = math.degrees(math.atan2(y, x))
-    return shift if abs(shift) <= RTE_AUTO_SHIFT_MAX_DEG else 0.0
+        shift = (found["angle_deg"] % 360.0) - 180.0
+        return shift if abs(shift) <= RTE_AUTO_SHIFT_MAX_DEG else 0.0
+    return 0.0
 
 
 # ---- Auto-SHHV's plots and fit (user, 2026-12-19: "so there're four plotting to show: V2w vs alpha, Vw vs alpha, two

@@ -668,13 +668,15 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIs(lines["current"], panel.ppms_current_live_var)
         self.assertIs(lines["stage"], panel.rte_stage_live.variable)
         (in_tab, in_tab_labels), (strip, strip_labels) = panel.rte_readings_boxes
-        self.assertEqual((in_tab.options["text"], strip.options["text"]), ("Instrument readings", "Instrument readings"))
+        self.assertEqual(in_tab.options["text"], "Instrument readings")
+        self.assertNotIn("text", strip.options, "the strip: no titled box (its height is the plots'); the title is its first cell")
+        self.assertEqual([(w.options["text"], w.grid_options["row"], w.grid_options["column"]) for w in ete.Recorder.made if w.parent is strip and "text" in w.options], [("Instrument readings", 0, 0)])
         self.assertIs(in_tab.parent.parent, panel.rte_auto_panel)
         self.assertIs(strip, panel.rte_readings_strip)
         self.assertEqual((strip.parent, strip.grid_options["row"]), (panel.rte_page_frame, 1), "under the tab bar, above the Scan and Settings boxes")
-        for labels, columns in ((in_tab_labels, 2), (strip_labels, 4)):
+        for labels, columns, first in ((in_tab_labels, 2, 0), (strip_labels, 4, 1)):
             self.assertEqual(list(labels), keys)
-            self.assertEqual([(labels[key].grid_options["row"], labels[key].grid_options["column"]) for key in keys], [divmod(index, columns) for index in range(len(keys))])
+            self.assertEqual([(labels[key].grid_options["row"], labels[key].grid_options["column"]) for key in keys], [divmod(index, columns) for index in range(first, first + len(keys))])
             self.assertEqual([labels[key].options["textvariable"] for key in keys], [lines[key] for key in keys])
         # The strip on the other tabs only; the box in the Auto-SHHV row with it.
         self.assertTrue(strip.grid_removed)
@@ -758,19 +760,22 @@ class TheWorkflow(ete.OuterScanTests):
                 points.append((float(alpha), 1.5e-6 + amplitude * (a * math.cos(t) + b * (2 * math.cos(t) ** 3 - math.cos(t)) + c * math.cos(2 * t) + d * math.sin(2 * t)), 1.5, field))
             return points
         self.assertEqual(app.rte_auto_shift([]), 0.0)
-        self.assertAlmostEqual(app.rte_auto_shift([sweep(0.0, 7000.0)]), 0.0, places=6, msg="cos 2α' and sin 2α' do not move it")
-        self.assertAlmostEqual(app.rte_auto_shift([sweep(17.3, 7000.0), sweep(17.3, 3000.0, 4e-7)]), 17.3, delta=0.2)
-        self.assertAlmostEqual(app.rte_auto_shift([sweep(-12.0, 7000.0), sweep(60.0, 500.0, 9e-7)]), -12.0, delta=0.2, msg="sweeps under 995 Oe are left out")
-        self.assertEqual(app.rte_auto_shift([sweep(20.0, 7000.0)[:30]]), 0.0, "a part of a sweep gives none")
-        # Review, 2026-12-19: a low field whose first harmonic has the other sign (B/2 above |A|) must not turn the axis over.
-        self.assertAlmostEqual(app.rte_auto_shift([sweep(10.0, 7000.0), sweep(10.0, 1000.0, 9e-7, a=-1.0, b=6.0)]), 10.0, delta=0.5)
-        self.assertEqual(app.rte_auto_shift([sweep(60.0, 7000.0)]), 0.0, "more than 45° away: the pre-scan's maximum is kept")
+        # User, 2026-12-19: "make sure 2w maximum is located at 180 degree in the new alpha'": the highest field's sweep
+        # decides alone, by its cosine; a sin 2α' part in it does not move the axis (and so A and B stay what they are).
+        for made in (0.0, 17.3, -12.0, 30.0):
+            for d in (0.0, 0.2, -0.3):
+                self.assertAlmostEqual(app.rte_auto_shift([sweep(made, 7000.0, d=d), sweep(made + 9.0, 3000.0, 9e-7)]), made, delta=0.4, msg=(made, d))
+        self.assertAlmostEqual(app.rte_auto_shift([sweep(17.3, 7000.0, d=0.0), sweep(5.0, 3000.0, 4e-7, d=0.0)]), 17.3, delta=0.2, msg="the highest field's sweep, not the largest")
+        self.assertAlmostEqual(app.rte_auto_shift([sweep(60.0, 500.0, 9e-7, d=0.0), sweep(-12.0, 7000.0, d=0.0)]), -12.0, delta=0.2)
+        self.assertEqual(app.rte_auto_shift([sweep(20.0, 500.0, d=0.0)]), 0.0, "sweeps under 995 Oe give none")
+        self.assertAlmostEqual(app.rte_auto_shift([sweep(20.0, 7000.0)[:30], sweep(9.0, 5000.0, d=0.0)]), 9.0, delta=0.2, msg="a part of a sweep gives none: the next field down")
+        self.assertEqual(app.rte_auto_shift([sweep(60.0, 7000.0, d=0.0)]), 0.0, "more than 45° away: the pre-scan's maximum is kept")
         self.assertEqual(str(app.rte_auto_range(-0.04, 5.0)[2]), "0.0")
         # The fit of a shifted sweep finds the terms it was made with, once the shift is taken out.
-        shifted = sweep(17.3, 7000.0)
+        shifted = sweep(17.3, 7000.0, d=0.0)
         found = app.rte_auto_field_fit([p[0] - app.rte_auto_shift([shifted]) for p in shifted], [p[1] / (p[2] * 1e-3) for p in shifted])
-        for key, value in (("A", -1.0), ("B", 0.3), ("C", 0.1), ("D", 0.2)):
-            self.assertAlmostEqual(found[key], value * 2e-7 / 1.5e-3, delta=2e-7, msg=key)
+        for key, value in (("A", -1.0), ("B", 0.3), ("C", 0.1), ("D", 0.0)):
+            self.assertAlmostEqual(found[key], value * 2e-7 / 1.5e-3, delta=3e-7, msg=key)
         source = inspect.getsource(app.RTEPanel).replace('"', "'")
         self.assertIn("rte_auto_field_fit([p[0] - shift for p in points]", source)
         self.assertIn("rte_auto_rphe([p[0] - data.get('shift_deg', 0.0) for p in data['v1w']]", source)

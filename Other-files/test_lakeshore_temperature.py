@@ -188,30 +188,19 @@ class TheWindow(unittest.TestCase):
         Avtech row, under the LS475's line.  In both it is inside a row that was there, and inside the box."""
         from lab_screen import LAB_WIDE, lab_window
         panel_ = self.a.rte_panel
-        label, set_field = panel_.rte_magnet_temperature_label, panel_.rte_set_field_button
-        field_line = next(w for w in panel_.rte_measurement_frame.winfo_children()
-                          if isinstance(w, tk.ttk.Label) and str(w.cget("textvariable")) == str(panel_.rte_field_live))
-        middle = lambda widget: widget.winfo_rooty() + widget.winfo_height() / 2
+        # Since 2026-12-19 the line is in the "Instrument readings" (user: "delete these status in other positions pls."):
+        # its old label is in no row at any width, and the readings show the same text.
+        label = panel_.rte_magnet_temperature_label
         box = panel_.rte_measurement_frame
         try:
             for width in (lab_window(self.a)[0], LAB_WIDE, lab_window(self.a)[0]):
                 self.show(width)
-                wide = width == LAB_WIDE
                 with self.subTest(width=width):
-                    self.assertIs(box._pair_side_by_side, wide)
-                    self.assertTrue(label.winfo_ismapped())
-                    self.assertEqual(int(label.cget("width")), app.LAKESHORE_TEMPERATURE_LABEL_CHARS)
-                    self.assertGreaterEqual(label.winfo_width(), label.winfo_reqwidth(), "squeezed")
-                    self.assertLessEqual(label.winfo_rootx() + label.winfo_width(), box.winfo_rootx() + box.winfo_width())
-                    self.assertEqual(label.winfo_rootx(), field_line.winfo_rootx(), "in the live lines' column")
-                    self.assertGreaterEqual(label.winfo_rooty(), set_field.winfo_rooty() + set_field.winfo_height() - 2)
-                    beside = panel_.rte_avtech_row if wide else panel_.ppms_device_resource_widgets["2400"]
-                    self.assertLessEqual(abs(middle(label) - middle(beside)), 8)
-                    self.assertGreater(label.winfo_rootx(), beside.winfo_rootx() + beside.winfo_width() - 2)
-                    # No row of its own: it is inside the row of the connection beside it, and no taller.
-                    self.assertLessEqual(label.winfo_height(), beside.winfo_height() + 2)
-                    self.assertGreaterEqual(label.winfo_rooty(), beside.winfo_rooty() - 4)
-                    self.assertLessEqual(label.winfo_rooty() + label.winfo_height(), beside.winfo_rooty() + beside.winfo_height() + 4)
+                    self.assertIs(box._pair_side_by_side, width == LAB_WIDE)
+                    self.assertFalse(label.winfo_ismapped())
+                    shown = [labels["temperature"] for _box, labels in panel_.rte_readings_boxes if labels["temperature"].winfo_ismapped()]
+                    self.assertEqual(len(shown), 1, "in the readings of the tab that is open")
+                    self.assertEqual(str(shown[0].cget("textvariable")), "", "drawn by show_trimmed from the line's variable")
         finally:
             self.show(lab_window(self.a)[0])
 

@@ -427,10 +427,10 @@ class SHHVConnectionColumnsTests(unittest.TestCase):
                     self.assertLess(first.winfo_rooty(), source.winfo_rooty())
                     # The field setting right of the LS475's line, in SR830-2's row (user, 2026-12-06: "put the field
                     # G on the right of LS475 not connected row in all module in RT pls.").
+                    # (The LS475's line itself is in the "Instrument readings" since 2026-12-19; the setting kept its row.)
                     field_line = next(w for w in self.descendants(area) if isinstance(w, tk.ttk.Label) and str(w.cget("textvariable")) == str(panel.rte_field_live))
-                    self.assertLessEqual(abs(middle(set_field) - middle(field_line)), 8)
-                    self.assertLessEqual(abs(middle(field_line) - middle(third)), 8)
-                    self.assertGreater(set_field.master.winfo_rootx(), field_line.winfo_rootx() + field_line.winfo_reqwidth() - 2)
+                    self.assertFalse(field_line.winfo_ismapped())
+                    self.assertLessEqual(abs(middle(set_field) - middle(third)), 8)
                     self.assertLess(set_field.winfo_rooty() + set_field.winfo_height(), zurich.winfo_rooty() + 2)
                     # The lock-ins' four rows are no taller than the rack's
                     # five, so the box is as tall as the rack alone.

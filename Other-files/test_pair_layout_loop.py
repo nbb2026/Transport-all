@@ -282,8 +282,8 @@ class RTEStageBlockTests(Built, unittest.TestCase):
                     if on_windows:
                         for key, canvas in panel.ppms_harmonic_canvases.items():
                             self.assertGreaterEqual(canvas.winfo_height(), 55, f"{key}: Increase the window height")
-            # 79 characters in a box 32 digits wide cannot fit on one line.
-            self.assertGreater(live.winfo_height(), one_line, "the failure wraps, it is not cut")
+            # Since 2026-12-19 the stage's line is in the "Instrument readings" (cut there with an ellipsis): not in the block.
+            self.assertFalse(live.winfo_ismapped())
         finally:
             panel.rte_stage_live.set("Stage: not connected")
             self.root.update()

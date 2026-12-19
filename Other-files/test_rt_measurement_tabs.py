@@ -144,21 +144,19 @@ class TheTabs(unittest.TestCase):
             self.assertEqual((block._rte_stage_place, block._rte_stage_one_row), ("under params", True))
             self.assertEqual(int(panel.rte_stage_slot.grid_info()["row"]), 0)
             self.assertFalse(panel.rte_stage_zero_button.winfo_ismapped())
+            # Since 2026-12-19 the stage's line and the supply's two lines are in the "Instrument readings" strip under the
+            # tab bar (user: "delete these status in other positions pls."): not in the block, not in the instruments box.
             live = next(w for w in block.winfo_children() if isinstance(w, tk.ttk.Label) and str(w.cget("textvariable")) == str(panel.rte_stage_live))
-            self.assertGreater(live.winfo_rootx(), panel.rte_stage_home_button.winfo_rootx() + panel.rte_stage_home_button.winfo_width() - 2)
-            self.assertLess(abs(live.winfo_rooty() - panel.rte_stage_home_button.winfo_rooty()), 12)
+            self.assertFalse(live.winfo_ismapped())
             settings = block.master.master
             self.assertLessEqual(block.winfo_rootx() + block.winfo_width(), settings.winfo_rootx() + settings.winfo_width())
-            # The supply's live line holds the field-setting text on one line.
             lines = [w for w in panel.rte_measurement_frame.winfo_children()
                      if isinstance(w, tk.ttk.Label) and str(w.cget("textvariable")) in (str(panel.rte_drive_live), str(panel.rte_field_live))]
-            self.assertEqual(len(lines), 2)
-            font = tk.font.nametofont("TkDefaultFont")
-            for line in lines:
-                drive = str(line.cget("textvariable")) == str(panel.rte_drive_live)
-                self.assertEqual(int(line.cget("width")), app.RTE_LIVE_WIDE_CHARS if drive else app.RTE_LIVE_FIELD_CHARS)
-                self.assertGreaterEqual(int(float(str(line.cget("wraplength")))),
-                                        font.measure("Field 1/1 +200 G, step 6: I -1.136 A, B +198.667 G" if drive else "LS475 field: not connected"))
+            self.assertEqual([w.winfo_ismapped() for w in lines], [0, 0])
+            strip = panel.rte_readings_strip
+            self.assertTrue(strip.winfo_ismapped())
+            self.assertEqual(sum(1 for w in strip.winfo_children() if w.winfo_ismapped()), 8, "the title and the seven readings")
+            self.assertLessEqual(strip.winfo_height(), 2 * tk.font.nametofont("TkDefaultFont").metrics("linespace") + 12, "two text lines")
         finally:
             self.choose("SHHV")
 

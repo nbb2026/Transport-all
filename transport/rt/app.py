@@ -11850,7 +11850,7 @@ class RTEPanel(PPMSPanel):
         colors = {name: field_colors[field] for name, field in colors.items()}
         rte_auto_draw_colorbar(self.__dict__.get('rte_auto_colorbar'), field_colors)
         first = {'1ω' + part * ' (the other end)': line for part, line in enumerate(rte_auto_wrapped([(p[0], p[1]) for p in data.get('v1w') or ()]))} or {'1ω': []}
-        centred, pre = ("α' (°), from the pre-scan's 2ω maximum at 180°", (0.0, 360.0)), data.get('pre') or ()
+        centred, pre = ("α' (°), the pre-scan's A cos α maximum at 180°", (0.0, 360.0)), data.get('pre') or ()
         again = data.get('pre2') or ()
         if again and not series:    # the second pre-scan, over the range the first one gave: it replaces the first one's curve
             series, colors, first_axis = {RTE_AUTO_PRE_NAME: list(again)}, {RTE_AUTO_PRE_NAME: base}, (f'Stage angle (°), second pre-scan at {RTE_AUTO_PRE_FIELD_G} G', (min(p[0] for p in again), max(p[0] for p in again)))
@@ -12004,7 +12004,7 @@ class RTEPanel(PPMSPanel):
         least_text = self._format_scan_duration(least_s)
         question = ('Auto-SHHV runs four Angle+Field scans one after another, with no further question:\n\n'
                     f'1. 2ω pre-scan at {RTE_AUTO_PRE_FIELD_G} G, stage {RTE_AUTO_PRE_RANGE[0]}° to {RTE_AUTO_PRE_RANGE[1]}° in {step:g}° steps, {current_text} mA RMS. '
-                    'The stage angle of the 2ω maximum is taken from it (SR830-1 Y, fit of offset + amplitude x cos(angle - maximum)). The pre-scan is then run once more over 360° with that maximum in the middle, and gives the maximum again, more precisely; the field sweeps give it once more for the fit.\n'
+                    'The stage angle of the 2ω maximum is taken from it (SR830-1 Y, fit of A cos α + B (2cos³α - cos α) + C cos 2α + D sin 2α + offset; the maximum of A cos α). The pre-scan is then run once more over 360° with that maximum in the middle, and gives the maximum again, more precisely; the field sweeps give it once more for the fit.\n'
                     f'2. 2ω at the fields {rte_outer_values_text(fields, 80)}, {current_text} mA RMS, over 360° with that maximum in the middle.\n'
                     f'3. 1ω at {RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA RMS, over the same stage range.\n\n'
                     'Step, Loops, Round trip, Settle s and Acquire s are the start values of this tab (its boxes are not shown). Each scan is saved as a run of its own '
@@ -13335,19 +13335,33 @@ RTE_AUTO_GAP_MS = 200           # between a scan's end and the next scan's start
 RTE_AUTO_WATCH_MS = 300
 RTE_AUTO_IDLE_TEXT = (f"Auto-SHHV: Start scan runs 1) 2ω pre-scan at {RTE_AUTO_PRE_FIELD_G} G, 0° to -360°  2) 2ω at the field list, 360° centred on the 2ω maximum  "
                       f"3) 1ω at {RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA")
+def rte_auto_model_row(alpha_deg) -> tuple:
+    """The SHHV equation's terms at α: A, B, C, D and the offset."""
+    a = math.radians(alpha_deg)
+    return math.cos(a), 2.0 * math.cos(a) ** 3 - math.cos(a), math.cos(2.0 * a), math.sin(2.0 * a), 1.0
 def rte_auto_maximum(angles_deg, values) -> dict:
-    """The stage angle at which offset + c cos(angle) + s sin(angle), fitted by least squares, is largest."""
+    """The stage angle where the A cos α term of the fitted SHHV equation is largest (user, 2026-12-20: "use the real fit
+    equation", then with the deck's figure, A's maximum at 180° and the curve's own top near 135°: "like this left-button
+    plot shift method"; it was a plain cosine's).  V = A cos α + B (2cos³α - cos α) + C cos 2α + D sin 2α + offset with α = -stage - α0, and α0 fitted
+    too (the decks' way, the smallest residual): the typed Fit α0 may still be another pad pair's when the scan starts."""
     points = [(float(angle), float(value)) for angle, value in zip(angles_deg, values)
               if isinstance(angle, (int, float)) and isinstance(value, (int, float)) and math.isfinite(angle) and math.isfinite(value)]
     if len(points) < RTE_AUTO_MIN_POINTS or max(a for a, _ in points) - min(a for a, _ in points) < RTE_AUTO_MIN_SPAN_DEG:
         raise ValueError(f"{len(points)} readings of SR830-1 with a stage angle; at least {RTE_AUTO_MIN_POINTS} over {RTE_AUTO_MIN_SPAN_DEG:g}° are needed")
-    basis = [(1.0, math.cos(math.radians(angle)), math.sin(math.radians(angle))) for angle, _ in points]
-    offset, cosine, sine = rte_auto_least_squares(basis, [value for _, value in points])
-    amplitude = math.hypot(cosine, sine)
-    residual = math.sqrt(sum((value - offset - cosine * b[1] - sine * b[2]) ** 2 for b, (_, value) in zip(basis, points)) / len(points))
+
+    def fitted(alpha0):
+        basis = [rte_auto_model_row(-angle - alpha0) for angle, _ in points]
+        found = rte_auto_least_squares(basis, [value for _, value in points])
+        return sum((value - sum(c * b for c, b in zip(found, row))) ** 2 for row, (_, value) in zip(basis, points)), alpha0, found
+    best = min((fitted(float(alpha0)) for alpha0 in range(-90, 90, 3)), key=lambda item: item[0])
+    for step in (0.5, 0.05):
+        best = min((fitted(best[1] + n * step) for n in range(-6 if step == 0.5 else -10, 7 if step == 0.5 else 11)), key=lambda item: item[0])
+    squares, alpha0, found = best
+    amplitude, residual = abs(found[0]), math.sqrt(squares / len(points))
     if not amplitude > max(2.0 * residual, RTE_AUTO_MIN_AMPLITUDE_V):
-        raise ValueError(f"the cosine's amplitude {amplitude * 1e6:.3g} µV is not above twice what it leaves ({residual * 1e6:.3g} µV rms) and {RTE_AUTO_MIN_AMPLITUDE_V * 1e9:g} nV")
-    return dict(angle_deg=math.degrees(math.atan2(sine, cosine)), amplitude_v=amplitude, offset_v=offset, residual_rms_v=residual, points=len(points))
+        raise ValueError(f"the A cos α term, {amplitude * 1e6:.3g} µV, is not above twice what the fit leaves ({residual * 1e6:.3g} µV rms) and {RTE_AUTO_MIN_AMPLITUDE_V * 1e9:g} nV")
+    top = -alpha0 - (180.0 if found[0] < 0.0 else 0.0)      # the stage angle where A cos α is largest
+    return dict(angle_deg=(top + 180.0) % 360.0 - 180.0, amplitude_v=amplitude, offset_v=found[4], residual_rms_v=residual, points=len(points))
 def rte_auto_range(maximum_deg: float, step_deg: float) -> tuple[float, float, float]:
     """(first, last, centre) stage angles of a 360° scan with the maximum (to 0.1°, whatever the step) in the middle; inside ±360°."""
     centre = round((float(maximum_deg) + 180.0) % 360.0 - 180.0, 1)
@@ -13369,9 +13383,8 @@ def rte_auto_shift(sweeps) -> float:
     2026-12-19: "seems also has a little shift, you can fit for the 2w maximum angle"; then, with the 7 kOe curve's
     maximum still a few degrees off: "make sure 2w maximum is located at 180 degree in the new alpha'").  The decks'
     axis has the HIGH-FIELD 2ω maximum at 180°, so the highest field of 995 Oe or more that gives a maximum decides
-    alone (not all fields joined, as before).  Its maximum is the cosine's, fitted as the pre-scan's: the highest
-    point of the curve itself would be moved by a sin 2α' part, and taking it would force that part to zero and
-    change A and B.  0 where no sweep gives one, and where it is more than 45° away (the pre-scan's is then kept)."""
+    alone (not all fields joined, as before).  Its maximum is the A cos α term's, as the pre-scan's
+    (2026-12-20); it is only reported, A and B do not use it.  0 where no sweep gives one, and where it is more than 45° away (the pre-scan's is then kept)."""
     fields = sorted(((sum(p[3] for p in points) / len(points), points) for points in sweeps if points), key=lambda item: -item[0])
     for field, points in fields:
         if field < RTE_AUTO_LINE_MIN_FIELD_OE:

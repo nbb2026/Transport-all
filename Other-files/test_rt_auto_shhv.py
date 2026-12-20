@@ -22,8 +22,21 @@ class TheMaximum(unittest.TestCase):
             values = [3e-7 + 2e-6 * math.cos(math.radians(a - maximum)) + 4e-7 * math.cos(math.radians(3 * (a - maximum))) + (1.5e-7 * a / -360.0) for a in angles]
             fit = app.rte_auto_maximum(angles, values)
             self.assertAlmostEqual((fit["angle_deg"] - maximum + 180.0) % 360.0 - 180.0, 0.0, delta=3.0, msg=maximum)
-            self.assertAlmostEqual(fit["amplitude_v"], 2e-6, delta=2e-7)
+            self.assertAlmostEqual(fit["amplitude_v"], 1.6e-6, delta=1e-7, msg="A: of 2 cos + 0.4 cos 3, B = 0.8 takes 0.4 of the cos")
             self.assertEqual(fit["points"], 73)
+
+    def test_the_maximum_is_the_a_terms_in_the_real_equation(self):
+        """User, 2026-12-20: "use the real fit equation", then with the deck's figure (the A term's maximum at 180°, the
+        curve's own top near 135°): "like this left-button plot shift method"."""
+        angles = [-5.0 * n for n in range(73)]
+        for alpha0 in (0.0, -89.3, 45.0, 6.3):
+            for a, b, c, d in ((-1.0, 0.3, 0.05, 0.4), (-1.0, -0.4, 0.05, -0.4), (1.0, -0.1, 0.1, 0.3), (-1.0, 0.0, 0.0, 0.0)):
+                values = [1e-6 * sum(k * t for k, t in zip((a, b, c, d, 1.5), app.rte_auto_model_row(-stage - alpha0))) for stage in angles]
+                fit = app.rte_auto_maximum(angles, values)
+                wanted = -alpha0 - (180.0 if a < 0 else 0.0)
+                self.assertAlmostEqual((fit["angle_deg"] - wanted + 180.0) % 360.0 - 180.0, 0.0, delta=0.06, msg=(alpha0, a, b, c, d))
+                self.assertAlmostEqual(fit["amplitude_v"], 1e-6, delta=1e-9)
+                self.assertTrue(-180.0 <= fit["angle_deg"] < 180.0)
 
     def test_blank_angles_and_readings_are_left_out_and_too_few_or_flat_is_refused(self):
         angles = [-30.0 * n for n in range(13)]

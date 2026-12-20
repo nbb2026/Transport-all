@@ -153,14 +153,16 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
     itself a torque.
   - D: thermal, constant with H.
 
-  **Fit α0** = 90° - the direction of the current (I+ to I-). Choosing the "Cross" and the "I+ → I-" pads sets it; it can
-  also be typed, which empties the pads box:
+  **Fit α0** = 90° - the direction of the current (I+ to I-). Choosing the "Cross" and the pads (I+, I-, V+, V-) sets it, and
+  it can also be typed. One pad chosen sets the other three the usual way round (10I+ 11V- 12I- 13V+ and its turns); V+ and V-
+  can then be swapped, and A and B (so H_DL, ξ_DL and H_FL + H_Oe) count with the other sign (`hall_sign` -1 in the json,
+  where each field's A and B stay as measured):
 
   | Current direction | -135° | -90° | -45° | 0° | 45° | 90° | 135° | 180° |
   |---|---|---|---|---|---|---|---|---|
   | Fit α0 | -135° | 180° | 135° | 90° | 45° | 0° | -45° | -90° |
 
-  | Cross | 11→13 | 13→11 | 12→10 | 10→12 |
+  | Cross, I+→I- | 11→13 | 13→11 | 12→10 | 10→12 |
   |---|---|---|---|---|
   | 0A, 0B, 0C | 0° | 180° | 90° | -90° |
   | 45C, 45D | 45° | -135° | 135° | -45° |

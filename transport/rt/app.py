@@ -11531,6 +11531,8 @@ class RTEPanel(PPMSPanel):
             if index == 0:      # the fields' colour bar, right of the V_2ω plot
                 self.rte_auto_colorbar = tk.Canvas(box, height=PPMS_PLOT_ROW_MIN_HEIGHT_PX, width=RTE_AUTO_COLORBAR_WIDTH, background='white', highlightthickness=0)
                 self.rte_auto_colorbar.grid(row=0, column=1, sticky='ns')
+            elif index == 2:    # under it, the same room left free: both axes equally wide (user, 2026-12-20: "same width for these two axis")
+                tk.Canvas(box, height=PPMS_PLOT_ROW_MIN_HEIGHT_PX, width=RTE_AUTO_COLORBAR_WIDTH, background='white', highlightthickness=0).grid(row=0, column=1, sticky='ns')
             self.rte_auto_canvases.append(canvas)
         self.rte_auto_canvases, self.rte_auto_fit_canvases = self.rte_auto_canvases[:len(RTE_AUTO_PLOT_TITLES)], self.rte_auto_canvases[len(RTE_AUTO_PLOT_TITLES):]
         self.rte_auto_fit_shown = None      # the field_index clicked to; None: the latest fitted field

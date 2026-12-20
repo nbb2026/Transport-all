@@ -11516,11 +11516,12 @@ class RTEPanel(PPMSPanel):
         except Exception as error:      # the window still opens; the lines then show in both places
             self.thread_log(f'Instrument readings: the old status lines were not taken out ({error!r})')
         self.rte_auto_canvases = []
-        for index, title in enumerate(RTE_AUTO_PLOT_TITLES):
+        for index, title in enumerate((*RTE_AUTO_PLOT_TITLES, *RTE_AUTO_FIT_TITLES)):       # the third column: one field's fit and its terms
             box = ttk.LabelFrame(frame, text=title, padding=2)
             if isinstance(box, tk.Widget):
                 box.configure(labelwidget=rte_subscript_label(box, title, 'TLabelframe.Label'))
-            box.grid(row=1 + index // 2, column=index % 2, sticky='nsew')
+            row, column = (index // 2, index % 2) if index < len(RTE_AUTO_PLOT_TITLES) else (index - len(RTE_AUTO_PLOT_TITLES), 2)
+            box.grid(row=1 + row, column=column, sticky='nsew')
             box.rowconfigure(0, weight=1)
             box.columnconfigure(0, weight=1)
             canvas = tk.Canvas(box, height=PPMS_PLOT_ROW_MIN_HEIGHT_PX, width=300, background='white', highlightthickness=0)
@@ -11531,9 +11532,12 @@ class RTEPanel(PPMSPanel):
                 self.rte_auto_colorbar = tk.Canvas(box, height=PPMS_PLOT_ROW_MIN_HEIGHT_PX, width=RTE_AUTO_COLORBAR_WIDTH, background='white', highlightthickness=0)
                 self.rte_auto_colorbar.grid(row=0, column=1, sticky='ns')
             self.rte_auto_canvases.append(canvas)
+        self.rte_auto_canvases, self.rte_auto_fit_canvases = self.rte_auto_canvases[:len(RTE_AUTO_PLOT_TITLES)], self.rte_auto_canvases[len(RTE_AUTO_PLOT_TITLES):]
+        self.rte_auto_fit_shown = None      # the field_index clicked to; None: the latest fitted field
+        self.rte_auto_fit_canvases[0].bind('<Button-1>', lambda _event: self._rte_auto_next_fit())
         for row in (1, 2):
             frame.rowconfigure(row, weight=1, uniform='rte_auto_plots')
-        for column in (0, 1):
+        for column in (0, 1, 2):
             frame.columnconfigure(column, weight=1, uniform='rte_auto_plots')
         self.rte_auto_plot_frame = frame
     def _rte_auto_build_controls(self):
@@ -11880,6 +11884,27 @@ class RTEPanel(PPMSPanel):
         rte_auto_draw_line_plot(canvases[3], by_field(lines['fl_points']), lines['fl_line'] and tuple(1e3 * value for value in lines['fl_line']),
                                 '1/μ0H (1/T)', 'B (10⁻³)',
                                 f"H_FL + H_Oe = {lines['H_FL_plus_Oe_oe']:+.3f} ± {lines['H_FL_plus_Oe_se_oe']:.3f} Oe" if lines['H_FL_plus_Oe_oe'] is not None else 'H_FL + H_Oe after the 1ω scan (R_PHE)' if lines['fl_line'] else '', self._draw_plot_grid)
+        self._rte_auto_draw_fit(field_colors)
+    def _rte_auto_shown_fit(self):
+        fits = (self.__dict__.get('rte_auto_data') or {}).get('fits') or []
+        chosen = [fit for fit in fits if fit['field_index'] == self.__dict__.get('rte_auto_fit_shown')]
+        return chosen[0] if chosen else fits[-1] if fits else None
+    def _rte_auto_next_fit(self):       # a click on the fit's plot: the next field, after the last one the latest again
+        order = [fit['field_index'] for fit in (self.__dict__.get('rte_auto_data') or {}).get('fits') or []]
+        if not order:
+            return
+        shown = self.__dict__.get('rte_auto_fit_shown')
+        self.rte_auto_fit_shown = order[0] if shown not in order else order[order.index(shown) + 1] if shown != order[-1] else None
+        self._rte_auto_redraw()
+    def _rte_auto_draw_fit(self, field_colors):
+        canvases = self.__dict__.get('rte_auto_fit_canvases')
+        if not canvases:
+            return
+        fit, alpha0 = self._rte_auto_shown_fit(), self._rte_auto_alpha0()
+        points = [] if fit is None else [(rte_auto_fit_alpha(p[4], alpha0) % 360.0, p[1]) for p in self.rte_auto_data['v2w'].get(fit['field_index'], ())]
+        latest = fit is not None and self.__dict__.get('rte_auto_fit_shown') != fit['field_index']
+        rte_auto_draw_fit_plot(canvases[0], points, fit, None if fit is None else field_colors.get(round(fit['field_oe'], -2)), latest, self._draw_plot_grid)
+        rte_auto_draw_terms(canvases[1], fit)
     def _rte_auto_save_fit(self, folder):
         data = self.__dict__.get('rte_auto_data') or {}
         lines = self._rte_auto_lines()
@@ -12035,6 +12060,7 @@ class RTEPanel(PPMSPanel):
             return
         folder = str(folder)
         self.thread_log(f'Auto-SHHV: the four runs and the fit are saved in {folder}')
+        self.rte_auto_fit_shown = None
         self.rte_auto = dict(hold_field=abs(float(fields[0]) - float(RTE_AUTO_PRE_FIELD_G)) < 1e-9, hold_field_1w=abs(float(fields[-1]) - float(RTE_AUTO_1W_FIELD_G)) < 1e-9, field_held=False, step=0, folder=folder, step_deg=step, fields=fields_text, fields_count=len(fields), current=current_text,
                              saved=[variable.get() for variable in self._rte_auto_boxes()], launching=False)
         self.rte_auto_data = dict(pre=[], pre2=[], v2w={}, v1w=[], fits=[], rphe_ohm=None)
@@ -13413,6 +13439,11 @@ RTE_AUTO_SAMPLES = {"B23B": dict(RTE_AUTO_STACK_DEFAULTS, R_AHE_ohm="1.105", mu0
 RTE_AUTO_SAMPLE = "B23B"
 RTE_AUTO_FIT_MIN_POINTS = 12
 RTE_AUTO_PLOT_TITLES = ("V_2ω (SR830-1 Y) vs α", "V_ω (SR830-1 X) vs α", "Damping-like: R_2ω(DL+ANE) / R_AHE vs 1/(μ0H_k + μ0H)", "Field-like: R_2ω(FL+Oe) / R_PHE vs 1/μ0H")
+RTE_AUTO_FIT_TITLES = ("Single-field fit: V_2ω vs α", "Fit terms")
+RTE_AUTO_TERMS = (("A", "cos α", "#1f5fa8", (), "A = R_AHE H_DL / 2(H_k + H) + R_ANE: damping-like, ANE"),
+                  ("B", "(2cos³α - cos α)", "#2e9a5b", (), "B = R_PHE (H_FL + H_Oe) / H: field-like, Oersted"),
+                  ("C", "cos 2α", "#a8840b", (8, 4), "C: thermal if constant with H, torque if ∝ 1/H"),
+                  ("D", "sin 2α", "#7e4fa8", (2, 3), "D: planar Nernst if constant, torque if ∝ 1/H"))
 def rte_auto_least_squares(basis, values) -> list[float]:
     """Coefficients of the least-squares sum of the basis columns (rows of ``basis``) for ``values``."""
     count = len(basis[0])
@@ -13632,6 +13663,62 @@ def rte_auto_draw_line_plot(canvas, points, line, x_label, y_label, text, grid, 
         canvas.create_oval(to_x(x) - 4, to_y(y) - 4, to_x(x) + 4, to_y(y) + 4, fill=color if keep else "white", outline=color)
     if text:
         rte_draw_subscript_text(canvas, left + 8, top + 10, text, anchor="w", fill="#d32f2f")
+def rte_auto_draw_fit_plot(canvas, points, fit, color, latest, grid) -> None:
+    """One field's V_2ω points (α in 0° ... 360°, V), the whole fit in black and its four terms, without the offset."""
+    if not callable(getattr(canvas, "create_line", None)) or not callable(getattr(canvas, "delete", None)):
+        return
+    canvas.delete("all")
+    width, height = canvas.winfo_width(), canvas.winfo_height()
+    if width <= 1 or height <= 1:
+        return
+    left, right, top, bottom = 70, 20, 32, 44
+    plot_width, plot_height = max(1, width - left - right), max(1, height - top - bottom)
+    grid(canvas, left, top, plot_width, plot_height)
+    canvas.create_rectangle(left, top, left + plot_width, top + plot_height, outline="#444444")
+    canvas.create_text(left + plot_width / 2, height - 12, text="α = -stage - α0 (°)")
+    to_x = lambda alpha: left + alpha / 360.0 * plot_width
+    for value in (0, 90, 180, 270, 360):
+        canvas.create_line(to_x(value), top + plot_height, to_x(value), top + plot_height + 4)
+        canvas.create_text(to_x(value), top + plot_height + 15, text=str(value))
+    if fit is None or not points:
+        canvas.create_text(left + plot_width / 2, top + plot_height / 2, text="Waiting for a field's sweep", fill="#666666")
+        return
+    volts = fit["current_ma"] * 1e-3        # V per ohm: the fit is of V / I_rms
+    alphas, rows = range(0, 361, 3), [rte_auto_model_row(alpha) for alpha in range(0, 361, 3)]
+    terms = [[fit[name] * volts * row[index] for row in rows] for index, (name, *_rest) in enumerate(RTE_AUTO_TERMS)]
+    whole = [sum(values) for values in zip(*terms)]
+    shown = [(alpha, value - fit["offset"] * volts) for alpha, value in points]
+    every = [value for _alpha, value in shown] + whole + [value for term in terms for value in term]
+    unit, factor = ("µV", 1e6) if max(abs(value) for value in every) >= 1e-6 else ("nV", 1e9)
+    y_min, y_max, y_ticks, y_step = nice_linear_ticks(min(every) * factor, max(every) * factor)
+    to_y = lambda value: top + (y_max - value * factor) / (y_max - y_min) * plot_height
+    rte_draw_subscript_text(canvas, left, 14, f"{fit['field_oe']:.0f} Oe{' (latest)' if latest else ''}, rms {fit['residual'] * volts * 1e9:.0f} nV; click: next field", anchor="w")
+    canvas.create_text(14, top + plot_height / 2, text=f"Y - offset ({unit})", angle=90)
+    for value in y_ticks:
+        canvas.create_line(left - 4, to_y(value / factor), left, to_y(value / factor))
+        canvas.create_text(left - 7, to_y(value / factor), text=format_nice_tick(value, y_step), anchor="e")
+    for (_name, _shape, shade, dash, _means), term in zip(RTE_AUTO_TERMS, terms):
+        canvas.create_line(*(at for alpha, value in zip(alphas, term) for at in (to_x(alpha), to_y(value))), fill=shade, width=2, **({"dash": dash} if dash else {}))
+    for alpha, value in shown:
+        canvas.create_oval(to_x(alpha) - 3, to_y(value) - 3, to_x(alpha) + 3, to_y(value) + 3, outline=color or "#1976a3")
+    canvas.create_line(*(at for alpha, value in zip(alphas, whole) for at in (to_x(alpha), to_y(value))), fill="#000000", width=2)
+def rte_auto_draw_terms(canvas, fit) -> None:
+    """What A, B, C and D are, each with its colour in the plot above and the shown field's value (µΩ)."""
+    if not callable(getattr(canvas, "create_line", None)) or not callable(getattr(canvas, "delete", None)):
+        return
+    canvas.delete("all")
+    height = canvas.winfo_height()
+    if canvas.winfo_width() <= 1 or height <= 1:
+        return
+    step = min(24.0, (height - 6) / 10.0)
+    rte_draw_subscript_text(canvas, 10, step * 0.7, "R_2ω = V_2ω / I = A cos α + B (2cos³α - cos α)", anchor="w")
+    canvas.create_text(10, step * 1.7, text="              + C cos 2α + D sin 2α + offset" + ("" if fit is None else f"     at {fit['field_oe']:.0f} Oe:"), anchor="w")
+    for index, (name, shape, shade, dash, means) in enumerate(RTE_AUTO_TERMS):
+        y = step * (2.8 + 1.85 * index)
+        canvas.create_line(10, y, 38, y, fill=shade, width=2, **({"dash": dash} if dash else {}))
+        value = "" if fit is None else f"   {name} = {fit[name] * 1e6:+.1f} ± {fit[name + '_se'] * 1e6:.1f} µΩ"
+        canvas.create_text(46, y, text=f"{name} {shape}{value}", anchor="w", fill=shade)
+        rte_draw_subscript_text(canvas, 14, y + step * 0.85, means, anchor="w", fill="#444444")
 RTE_AUTO_STATE_COLOURS = {"done": "#2e7d32", "running": "#1565c0", "waiting": "#5f6670"}
 RTE_AUTO_GREY = "#5f6670"
 RTE_AUTO_DETAIL_CHARS = 38      # "1000 G, 0.5 mA, 360° about the maximum"

@@ -198,6 +198,57 @@ class TheFit(unittest.TestCase):
         self.assertAlmostEqual(lines["H_FL_plus_Oe_se_oe"], 1e4 * math.sqrt((1e-6 / 0.32) ** 2 / sum((1e4 / h) ** 2 for h in fields)), places=9)
         self.assertIsNone(app.rte_auto_lines(fits, rahe, hk, None, 1.5)["H_FL_plus_Oe_se_oe"])
 
+    def test_the_third_column_shows_one_fields_fit_and_its_terms(self):
+        """User, 2026-12-20: "add one more column to show the 2w single curve fitting results pls. on the right"; "right
+        button area show the A,B,C,D definition"."""
+        from unittest.mock import Mock
+        self.assertEqual([name for name, *_rest in app.RTE_AUTO_TERMS], ["A", "B", "C", "D"])
+        truth = dict(A=-1.4e-4, B=3e-5, C=1e-5, D=-2e-5, offset=4e-4)
+        stages = [-5.0 * n for n in range(73)]
+        volts = lambda stage: 1.5e-3 * sum(truth[k] * t for k, t in zip(("A", "B", "C", "D", "offset"), app.rte_auto_model_row(-stage)))
+
+        def canvas(width=420, height=300):
+            made = Mock()
+            made.winfo_width.return_value, made.winfo_height.return_value = width, height
+            return made
+        panel = app.RTEPanel.__new__(app.RTEPanel)
+        panel.rte_auto_data = dict(v2w={n: [(0.0, volts(s), 1.5, h, s) for s in stages] for n, h in ((1, 7000.0), (2, 5900.0), (3, 4900.0))}, fits=[])
+        panel.rte_auto_alpha0 = Mock(get=lambda: "0")
+        panel._rte_auto_redraw, panel.rte_auto_fit_shown = (lambda: None), None
+        plot, terms = panel.rte_auto_fit_canvases = [canvas(), canvas()]
+        texts = lambda made: [call.kwargs.get("text", "") for call in made.create_text.call_args_list]
+        panel._rte_auto_draw_fit({})
+        self.assertIn("Waiting for a field's sweep", texts(plot))
+        self.assertTrue(any("D: planar Nernst" in text for text in texts(terms)), "the definitions are there before a fit")
+        panel._rte_auto_next_fit()      # nothing to step through yet
+        panel._rte_auto_fit_fields()
+        self.assertEqual(len(panel.rte_auto_data["fits"]), 3)
+        seen = []
+        for _click in range(5):
+            seen.append((panel._rte_auto_shown_fit()["field_index"], panel.rte_auto_fit_shown))
+            panel._rte_auto_next_fit()
+        self.assertEqual(seen, [(3, None), (1, 1), (2, 2), (3, 3), (3, None)], "the latest, then each field, then the latest again")
+        plot, terms = panel.rte_auto_fit_canvases = [canvas(), canvas()]
+        panel.rte_auto_fit_shown = None
+        panel._rte_auto_draw_fit({4900.0: "#123456"})
+        self.assertEqual(plot.create_oval.call_count, 73)
+        self.assertEqual({call.kwargs["outline"] for call in plot.create_oval.call_args_list}, {"#123456"})
+        self.assertTrue(any(text.startswith("4900 Oe (latest), rms 0 nV") for text in texts(plot)))
+        curves = {call.kwargs["fill"]: call.args for call in plot.create_line.call_args_list if len(call.args) > 100}
+        self.assertEqual(set(curves), {"#000000", *(term[2] for term in app.RTE_AUTO_TERMS)})
+        black = curves["#000000"]       # the fit goes through the points
+        for call in plot.create_oval.call_args_list:
+            x, y = call.args[0] + 3, call.args[1] + 3
+            nearest = min(zip(black[::2], black[1::2]), key=lambda at: abs(at[0] - x))
+            self.assertLess(abs(nearest[1] - y), 5.0)
+        blue = curves[app.RTE_AUTO_TERMS[0][2]]
+        self.assertEqual(min(range(len(blue) // 2), key=lambda n: blue[2 * n + 1]), 60, "A < 0: its maximum at 180°")
+        self.assertTrue(any("A = -140.0 ± 0.0 µΩ" in text for text in texts(terms)))
+        self.assertTrue(any("B = +30.0 ± 0.0 µΩ" in text for text in texts(terms)))
+        for tiny in (canvas(1, 1), canvas(120, 60)):
+            app.rte_auto_draw_fit_plot(tiny, [(0.0, 1e-7)], panel.rte_auto_data["fits"][0], None, False, Mock())
+            app.rte_auto_draw_terms(tiny, None)
+
     def test_the_line_plot_draws_points_line_and_result(self):
         from unittest.mock import Mock
         canvas = Mock()

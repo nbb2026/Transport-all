@@ -1340,6 +1340,8 @@ SOURCE_REPLACE = (
         for row, column, text, variable, values, name in ((2, 6, 'Cross:', self.rte_auto_cross, RTE_AUTO_CROSS_TURNS, None),
                                                           *((3, 3 * n, f'{name}:', variable, RTE_AUTO_PAD_RING, name) for n, (name, variable) in enumerate(self.rte_auto_pads.items()))):
             ttk.Label(top, text=text).grid(row=row, column=column, padx=(8 if column else 2, 2), sticky='e')
+            if name is None:
+                ttk.Label(top, text='°').grid(row=row, column=column + 2, padx=(2, 0), sticky='w')
             combo = ttk.Combobox(top, textvariable=variable, values=tuple(values), state='readonly', width=5)
             combo.grid(row=row, column=column + 1, sticky='w')
             combo.bind('<<ComboboxSelected>>', lambda _event, name=name: self._rte_auto_pick_pads(name))
@@ -2292,8 +2294,9 @@ RTE_AUTO_ALPHA0_DEG = "0"
 # wiring has it, so the turn in the holder is 0° and 15°.
 RTE_AUTO_PAD_ALPHA0 = {"11": 0.0, "13": 180.0, "12": 90.0, "10": -90.0}       # by the I+ pad; I- is the pad across
 RTE_AUTO_PAD_RING = ("10", "11", "12", "13")      # round the cross, clockwise; V+ is usually the pad before I+ on it (10I+ 11V- 12I- 13V+)
-RTE_AUTO_CROSS_TURNS = {"0A": 0.0, "0B": 0.0, "0C": 0.0, "15A": 15.0, "15B": 15.0, "45C": -45.0, "45D": -45.0}
-RTE_AUTO_CROSS = "0C"
+# By the angle in the cross's name (user, 2026-12-20: "Cross: 0,15,30,45 four selection"); 30: no SHHV run yet, taken as turned like 15.
+RTE_AUTO_CROSS_TURNS = {"0": 0.0, "15": 15.0, "30": 30.0, "45": -45.0}
+RTE_AUTO_CROSS = "0"
 RTE_AUTO_FIRST_PAD = "11"       # I+: α0 = 0, as the box starts
 
 

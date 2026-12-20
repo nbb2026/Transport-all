@@ -148,11 +148,8 @@ class TheFit(unittest.TestCase):
     def test_the_pads_choice_sets_alpha0(self):
         """User, 2026-12-20: "add a pads selection to set Fit α0 automatically"."""
         table = {cross: [app.rte_auto_pads_alpha0(cross, *pads) for pads in (("11", "13"), ("13", "11"), ("12", "10"), ("10", "12"))] for cross in app.RTE_AUTO_CROSS_TURNS}
-        for crosses, wanted in ((("0A", "0B", "0C"), [0, 180, 90, -90]), (("45C", "45D"), [45, -135, 135, -45]), (("15A", "15B"), [-15, 165, 75, -105])):
-            for cross in crosses:
-                self.assertEqual(table.pop(cross), wanted, cross)
-        self.assertEqual(table, {})
-        self.assertIsNone(app.rte_auto_pads_alpha0("0C", "11", "12"))
+        self.assertEqual(table, {"0": [0, 180, 90, -90], "15": [-15, 165, 75, -105], "30": [-30, 150, 60, -120], "45": [45, -135, 135, -45]})
+        self.assertIsNone(app.rte_auto_pads_alpha0("0", "11", "12"))
         self.assertEqual(app.rte_auto_pads_alpha0(app.RTE_AUTO_CROSS, app.RTE_AUTO_FIRST_PAD, "13"), float(app.RTE_AUTO_ALPHA0_DEG), "the boxes start in step")
         # The pin sets of the raw folders, from any one pad of them.
         for plus, minus, v_plus, v_minus in (("10", "12", "13", "11"), ("11", "13", "10", "12"), ("12", "10", "11", "13"), ("13", "11", "12", "10")):
@@ -171,7 +168,7 @@ class TheFit(unittest.TestCase):
             def set(self, value): self.value = value
         panel = app.RTEPanel.__new__(app.RTEPanel)
         panel._rte_auto_redraw = lambda: None
-        panel.rte_auto_alpha0, panel.rte_auto_cross = Box("0"), Box("45C")
+        panel.rte_auto_alpha0, panel.rte_auto_cross = Box("0"), Box("45")
         panel.rte_auto_rahe, panel.rte_auto_hk = Box("1"), Box("7000")
         panel.rte_auto_pads = {name: Box(pad) for name, pad in app.rte_auto_usual_pads("I+", "11").items()}
         panel._rte_auto_pick_pads()
@@ -520,7 +517,7 @@ class TheWorkflow(ete.OuterScanTests):
             self.assertEqual((summary["R_AHE_ohm"], summary["mu0Hk_oe"], summary["Py_mu0Ms_T"], summary["Py_thickness_nm"], len(summary["fields"])), (1.6083, 7102.0, 1.0, 6.0, 2))
             self.assertEqual(summary["alpha0_deg"], -90.0)
             self.assertEqual((summary["alpha0_warning"], panel.rte_auto_alpha0_said.get()), (None, "Fit α0 = -90° is typed; the pads give 0°"))
-            self.assertEqual((summary["pads"], summary["hall_sign"], summary["cross"]), ({"I+": "11", "I-": "13", "V+": "10", "V-": "12"}, 1, "0C"))
+            self.assertEqual((summary["pads"], summary["hall_sign"], summary["cross"]), ({"I+": "11", "I-": "13", "V+": "10", "V-": "12"}, 1, "0"))
             panel._rte_auto_fit_fields = real
             panel.rte_auto_alpha0.set("0")      # another cross's: said in red, and α0 is left as typed
             panel._rte_auto_refit()
@@ -715,7 +712,7 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIs(in_stage[1].options["textvariable"], panel.rte_stage_target)
         self.assertEqual([w.options["command"] for w in in_stage[2:5]], [panel._rte_stage_move, panel._rte_stage_stop, panel._rte_stage_go_to_zero])
         self.assertEqual([w.options.get("text") for w in ete.Recorder.made if w.parent is boxes and w.options.get("text")],
-                         ["R_AHE:", "Ω", "μ0H_k:", "Oe", "Py μ0M_s:", "T", "Py t:", "nm", "Py ρ:", "µΩ·cm", "SRO t:", "nm", "SRO ρ:", "µΩ·cm", "Bar width:", "µm", "Fit α0:", "°", "Sample:", "Cross:", "I+:", "I-:", "V+:", "V-:"],
+                         ["R_AHE:", "Ω", "μ0H_k:", "Oe", "Py μ0M_s:", "T", "Py t:", "nm", "Py ρ:", "µΩ·cm", "SRO t:", "nm", "SRO ρ:", "µΩ·cm", "Bar width:", "µm", "Fit α0:", "°", "Sample:", "Cross:", "°", "I+:", "I-:", "V+:", "V-:"],
                          'user, 2026-12-19: "put the unit on the right of input pls."')
         in_boxes = [w for w in ete.Recorder.made if w.parent is boxes]
         self.assertEqual([w.grid_options.get("column") for w in in_boxes[:6]], [0, 1, 2, 3, 4, 5], "name, box, unit")

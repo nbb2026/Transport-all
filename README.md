@@ -164,11 +164,13 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
 
   | Cross, I+→I- | 11→13 | 13→11 | 12→10 | 10→12 |
   |---|---|---|---|---|
-  | 0A, 0B, 0C | 0° | 180° | 90° | -90° |
-  | 45C, 45D | 45° | -135° | 135° | -45° |
-  | 15A, 15B | -15° | 165° | 75° | -105° |
+  | 0 (0A, 0B, 0C) | 0° | 180° | 90° | -90° |
+  | 15 (15A, 15B) | -15° | 165° | 75° | -105° |
+  | 30 | -30° | 150° | 60° | -120° |
+  | 45 (45C, 45D) | 45° | -135° | 135° | -45° |
 
   0B and 15A follow the measured 2ω maxima (as 0C and 15B), not the sketches with the mark upright, which are 180° round.
+  The row for 30 is not measured: it assumes the cross is turned the same way as 15.
 
   α0 and α0 + 180° fit equally well, but the signs of H_DL and of H_FL + H_Oe are then the other way round. The program does
   not change α0 by itself. It warns in red under the results ("CHECK Fit α0 ..."), in the two line plots, in the log and in the fit's json

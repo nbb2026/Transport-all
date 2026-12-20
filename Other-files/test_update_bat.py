@@ -25,8 +25,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT, = ROOT.glob("Update_Transport_*.bat")
 NAME = SCRIPT.stem[len("Update_"):]          # Transport_RT
-BRANCH = NAME.replace("_", "-")  # Transport-PPMS2-Magnon since 2026-12-07 night (was PPMS-Magnon, then Transport-PPMS-Magnon)
-KEY = NAME[len("Transport_"):].lower().replace("_", "-")   # ppms2-magnon
+BRANCH = NAME.replace("_", "-")  # Transport-PPMS-Magnon (was Transport-PPMS2-Magnon 2026-12-07 to 2026-12-20)
+KEY = NAME[len("Transport_"):].lower().replace("_", "-")   # ppms-magnon
 EXE = f"{NAME}.exe"
 WINDOWS = sys.platform == "win32"
 

@@ -219,7 +219,8 @@ class TheFit(unittest.TestCase):
         texts = lambda made: [call.kwargs.get("text", "") for call in made.create_text.call_args_list]
         panel._rte_auto_draw_fit({})
         self.assertIn("Waiting for a field's sweep", texts(plot))
-        self.assertTrue(any("D: planar Nernst" in text for text in texts(terms)), "the definitions are there before a fit")
+        self.assertTrue(any("C = R_PHE H_DLᶻ / H: unconventional torque" in text for text in texts(terms)), 'the definitions are there before a fit; user, 2026-12-20: "C is a unconventional torque part"')
+        self.assertIn("D: thermal, constant with H", texts(terms))
         panel._rte_auto_next_fit()      # nothing to step through yet
         panel._rte_auto_fit_fields()
         self.assertEqual(len(panel.rte_auto_data["fits"]), 3)

@@ -2228,12 +2228,13 @@ RTE_AUTO_PLOT_TITLES = ("V_2ω (SR830-1 Y) vs α", "V_ω (SR830-1 X) vs α", "Da
 
 # The left column (user, 2026-12-20: "add one more column to show the 2w single curve fitting results pls. on the right";
 # "right button area show the A,B,C,D definition").  The terms, colours and dashes of the decks' figure; what each stands for as in
-# the analysis script's header (shv_field_series.py).
+# the analysis script's header (shv_field_series.py); C since 2026-12-20 (user: "C is a unconventional torque part"): H_DL^z is the
+# damping-like field of spins along z, which tilts m in the plane (Gong et al. 2026, Eq. 2).  A C that does not grow as 1/H is no torque.
 RTE_AUTO_FIT_TITLES = ("Single-field fit: V_2ω vs α", "Fit terms")
 RTE_AUTO_TERMS = (("A", "cos α", "#1f5fa8", (), "A = R_AHE H_DL / 2(H_k + H) + R_ANE: damping-like, ANE"),
                   ("B", "cos 2α cos α", "#2e9a5b", (), "B = R_PHE (H_FL + H_Oe) / H: field-like, Oersted"),
-                  ("C", "cos 2α", "#a8840b", (8, 4), "C: thermal if constant with H, torque if ∝ 1/H"),
-                  ("D", "sin 2α", "#7e4fa8", (2, 3), "D: planar Nernst if constant, torque if ∝ 1/H"))
+                  ("C", "cos 2α", "#a8840b", (8, 4), "C = R_PHE H_DLᶻ / H: unconventional torque (spins along z)"),
+                  ("D", "sin 2α", "#7e4fa8", (2, 3), "D: thermal, constant with H"))
 
 
 def rte_auto_least_squares(basis, values) -> list[float]:

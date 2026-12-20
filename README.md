@@ -126,21 +126,32 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   **Auto-SHHV's four plots and fit** (user, 2026-12-19: "so there're four plotting to show: V2w vs alpha, Vw vs alpha,
   two fitting plots"; "when finish scan, direct fit and plot the R2w_FL & R2w_DL, add a input of parameters, default
   using the B26B parameters."; "for this fitting, no need to know current direction"; "the parameter boxes should only
-  input R_AHE, u_0Hk. no ξ_DL. the ξ_DL is the output by the program."). On that tab the plot area is 2 x 2:
+  input R_AHE, u_0Hk. no ξ_DL. the ξ_DL is the output by the program."). On that tab the plot area has, right of
+  the single-field fit (below), 2 x 2 plots:
   V_2ω (SR830-1 Y) vs α' for each field, V_ω (SR830-1 X) vs α', A / R_AHE against 1/(μ0H_k + μ0H), B / R_PHE against
-  1/μ0H. α' = 180° - (stage angle - stage angle of the pre-scan's 2ω maximum). Each field's sweep is fitted with
-  A cos α' + B (2cos³α' - cos α') + C cos 2α' + D sin 2α' + offset when the next field starts (R = V / I_rms), so the
+  1/μ0H. In the plots α' = 180° - (stage angle - stage angle of the pre-scan's 2ω maximum, the maximum of its A cos α
+  term). Each field's sweep is fitted with A cos α + B cos 2α cos α + C cos 2α + D sin 2α + offset, α = -stage - α0
+  with α0 typed in the "Fit α0" box (the pads' direction, the SHHV decks' fit, since 2026-12-20), when the next field starts (R = V / I_rms), so the
   two line plots get a point after each field. Damping-like: straight line with a free intercept through the fields
-  of 995 Oe and above (the others hollow), H_DL = 2 x slope, ξ_DL = (2e/ħ) μ0M_s t_Py H_DL / J_c with the Py's
+  of 990 Oe and above (the others hollow), H_DL = 2 x slope, ξ_DL = (2e/ħ) μ0M_s t_Py H_DL / J_c with the Py's
   μ0M_s and thickness from two more boxes (user, 2026-12-19: "make the magnetisation and thickness of the Py layer also
   as input pls. also set a default values."; 1 T and 6 nm; user: "Py default u0Ms use 1 T pls, SRO 14nm."). J_c
   is the peak current density in the SRO: √2 I_rms x SRO's share of the sheet conductance / (width x SRO thickness),
   with its inputs in boxes as well (user, 2026-12-19: "yes, add those boxes too with default values pls including SRO, Py
-  thickness and its resistivity."): bar width 10 µm, SRO 14 nm at 250 µΩ·cm, Py at 70 µΩ·cm. The defaults give 0.2424 per Oe at 1.5 mA (the analysis scripts, with 0.99 T and 14.1 nm: 0.2406). Field-like: line through the origin, H_FL + H_Oe = slope;
+  thickness and its resistivity."): bar width 10 µm, SRO 14.1 nm at 250 µΩ·cm, Py at 70 µΩ·cm. The defaults give 0.2430 per Oe at 1.5 mA (the analysis scripts, with 0.99 T and 14.1 nm: 0.2406). Field-like: line through the origin, H_FL + H_Oe = slope;
   R_PHE is the sin 2α' amplitude of R_ω from the 1ω scan, so until that scan has ended the fourth plot shows B in µΩ.
-  Boxes above the plots: R_AHE (1.6 Ω) and μ0H_k (7100 Oe), Py μ0M_s and Py t, each with its unit right of the box; changing one redraws the lines and the result
+  Boxes above the plots: R_AHE (1.105 Ω) and μ0H_k (7371 Oe) of B23B (the Sample box fills in B23B, B26A or B26B), Py μ0M_s and Py t, each with its unit right of the box; changing one redraws the lines and the result
   line (H_DL, ξ_DL, H_FL + H_Oe, R_PHE). At the end the fit is saved as `AutoSHHV_fit_<date>_<time>.json` in the
   workflow's folder. The other tabs' plots are unchanged.
+  The left column shows one field's points with the whole fit and its four terms (a click: the next field), and under it
+  what the terms are, with the field's values:
+  - A = R_AHE H_DL / 2(H_k + H) + R_ANE: damping-like torque, and the anomalous Nernst effect (constant with H).
+  - B = R_PHE (H_FL + H_Oe) / H: field-like torque and the Oersted field.
+  - C = R_PHE H_DL^z / H: unconventional torque (user, 2026-12-20: "C is a unconventional torque part"). H_DL^z is the
+    damping-like effective field of spins polarized along z; it tilts m in the plane, which the planar Hall effect reads
+    as cos 2α, and grows as 1/H like B (Gong et al. 2026, Eq. 2). A non-zero C that does not grow as 1/H is not by
+    itself a torque.
+  - D: thermal, constant with H.
 - **How a run is saved** (one rule since 2026-11-28). The folder and the file
   name are asked under the measurement's name ("AHE: folder to save the run
   in", "AHE: file name"). The run is `<folder>/<name>/` (`<name>_01`, ... when

@@ -13442,8 +13442,8 @@ RTE_AUTO_PLOT_TITLES = ("V_2ω (SR830-1 Y) vs α", "V_ω (SR830-1 X) vs α", "Da
 RTE_AUTO_FIT_TITLES = ("Single-field fit: V_2ω vs α", "Fit terms")
 RTE_AUTO_TERMS = (("A", "cos α", "#1f5fa8", (), "A = R_AHE H_DL / 2(H_k + H) + R_ANE: damping-like, ANE"),
                   ("B", "cos 2α cos α", "#2e9a5b", (), "B = R_PHE (H_FL + H_Oe) / H: field-like, Oersted"),
-                  ("C", "cos 2α", "#a8840b", (8, 4), "C: thermal if constant with H, torque if ∝ 1/H"),
-                  ("D", "sin 2α", "#7e4fa8", (2, 3), "D: planar Nernst if constant, torque if ∝ 1/H"))
+                  ("C", "cos 2α", "#a8840b", (8, 4), "C = R_PHE H_DLᶻ / H: unconventional torque (spins along z)"),
+                  ("D", "sin 2α", "#7e4fa8", (2, 3), "D: thermal, constant with H"))
 def rte_auto_least_squares(basis, values) -> list[float]:
     """Coefficients of the least-squares sum of the basis columns (rows of ``basis``) for ``values``."""
     count = len(basis[0])

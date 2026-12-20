@@ -11502,6 +11502,13 @@ class RTEPanel(PPMSPanel):
         combo = ttk.Combobox(top, textvariable=self.rte_auto_sample, values=tuple(RTE_AUTO_SAMPLES), state='readonly', width=6)
         combo.grid(row=2, column=4, sticky='w')
         combo.bind('<<ComboboxSelected>>', lambda _event: self._rte_auto_pick_sample(self.rte_auto_sample.get()))
+        # The cross and the current's pads set Fit α0 (user, 2026-12-20: "add a pads selection to set Fit α0 automatically").
+        self.rte_auto_cross, self.rte_auto_pads = tk.StringVar(value=RTE_AUTO_CROSS), tk.StringVar(value=RTE_AUTO_PADS)
+        for column, text, variable, values in ((6, 'Cross:', self.rte_auto_cross, RTE_AUTO_CROSS_TURNS), (9, 'I+ → I-:', self.rte_auto_pads, RTE_AUTO_PAD_ALPHA0)):
+            ttk.Label(top, text=text).grid(row=2, column=column, padx=(8, 2), sticky='e')
+            combo = ttk.Combobox(top, textvariable=variable, values=tuple(values), state='readonly', width=6)
+            combo.grid(row=2, column=column + 1, sticky='w')
+            combo.bind('<<ComboboxSelected>>', lambda _event: self._rte_auto_pick_pads())
         if isinstance(self.rte_auto_side, tk.Widget):       # drawn, for the subscripts of H_DL, ξ_DL, ...
             label = self.rte_auto_result_canvas = tk.Canvas(self.rte_auto_side, width=1, height=int(1.4 * tkfont.nametofont('TkDefaultFont', root=self.root).metrics('linespace')) + 2, highlightthickness=0, borderwidth=0,
                                                             background=ttk.Style(self.root).lookup('TFrame', 'background') or self.root.cget('background'))
@@ -11829,6 +11836,12 @@ class RTEPanel(PPMSPanel):
             return
         for key, variable in (('R_AHE_ohm', self.rte_auto_rahe), ('mu0Hk_oe', self.rte_auto_hk), ('Py_mu0Ms_T', self.rte_auto_ms), ('Py_nm', self.rte_auto_py), *((key, self.rte_auto_stack[key]) for key in ('py_rho', 'source_nm', 'source_rho', 'width_um'))):
             variable.set(values[key])
+    def _rte_auto_pads_alpha0(self):
+        return rte_auto_pads_alpha0(*(getattr(self.__dict__.get(name), 'get', str)() for name in ('rte_auto_cross', 'rte_auto_pads')))
+    def _rte_auto_pick_pads(self):
+        alpha0 = self._rte_auto_pads_alpha0()
+        if alpha0 is not None:
+            self.rte_auto_alpha0.set(f'{alpha0:g}')
     def _rte_auto_alpha0(self):
         value = self._rte_auto_number(self.__dict__.get('rte_auto_alpha0'))
         return float(RTE_AUTO_ALPHA0_DEG) if value is None else value
@@ -11836,6 +11849,8 @@ class RTEPanel(PPMSPanel):
         data = self.__dict__.get('rte_auto_data') or {}
         return rte_auto_alpha0_warning(self._rte_auto_alpha0(), data.get('maximum_deg'), data.get('rphe_share'))
     def _rte_auto_refit(self):       # a new α0 typed: the sweeps so far are fitted again (a sweep still being measured is left out)
+        if self._rte_auto_pads_alpha0() not in (None, self._rte_auto_alpha0()):       # typed over: the pads box no longer says where α0 is from
+            self.rte_auto_pads.set('')
         data, auto = self.__dict__.get('rte_auto_data'), self.__dict__.get('rte_auto') or {}
         if data:
             if data.get('v2w'):
@@ -11930,6 +11945,7 @@ class RTEPanel(PPMSPanel):
         pre_scan = (self.__dict__.get('rte_auto_last_fit') or {}).get('angle_deg')
         summary = dict(model="R_2w = A cos a + B cos 2a cos a + C cos 2a + D sin 2a + offset; a = -(stage angle) - alpha0 (the SHHV decks' fit, shv_field_series.py); the plots' a' = 180 deg - (stage angle - stage angle of the 2w maximum)",
                        alpha0_deg=self._rte_auto_alpha0(), alpha0_warning=self._rte_auto_alpha0_warning() or None, sample=getattr(self.__dict__.get('rte_auto_sample'), 'get', lambda: None)(),
+                       cross=getattr(self.__dict__.get('rte_auto_cross'), 'get', lambda: None)(), current_pads=getattr(self.__dict__.get('rte_auto_pads'), 'get', lambda: None)() or None,
                        maximum_stage_deg=None if pre_scan is None else pre_scan - data.get('shift_deg', 0.0), pre_scan_maximum_stage_deg=pre_scan, maximum_shift_deg=data.get('shift_deg', 0.0), R_AHE_ohm=self._rte_auto_number(self.__dict__.get('rte_auto_rahe')), mu0Hk_oe=self._rte_auto_number(self.__dict__.get('rte_auto_hk')),
                        R_PHE_ohm=data.get('rphe_ohm'), fields=data.get('fits') or [], line_min_field_oe=RTE_AUTO_LINE_MIN_FIELD_OE, Py_mu0Ms_T=self._rte_auto_number(self.__dict__.get('rte_auto_ms')), Py_thickness_nm=self._rte_auto_number(self.__dict__.get('rte_auto_py')),
                        Jc_inputs=dict(self._rte_auto_stack_numbers(), units='py_rho and source_rho in uOhm cm, source_nm in nm, width_um in um', current='peak, sqrt(2) x rms'),
@@ -13468,6 +13484,15 @@ RTE_AUTO_SOURCE_RHO_UOHM_CM = 250.0
 RTE_AUTO_PY_RHO_UOHM_CM = 70.0
 RTE_AUTO_LINE_MIN_FIELD_OE = 990.0      # the 1000 G step reads 999 Oe and belongs to the line (the decks' FIT_FLOOR=990)
 RTE_AUTO_ALPHA0_DEG = "0"
+RTE_AUTO_PAD_ALPHA0 = {"11→13": 0.0, "13→11": 180.0, "12→10": 90.0, "10→12": -90.0}
+RTE_AUTO_CROSS_TURNS = {"0A": 0.0, "0B": 0.0, "0C": 0.0, "15A": 15.0, "15B": 15.0, "45C": -45.0, "45D": -45.0}
+RTE_AUTO_CROSS = "0C"
+RTE_AUTO_PADS = "11→13"       # α0 = 0, as the box starts
+def rte_auto_pads_alpha0(cross, pads):
+    """Fit α0 (degrees, above -180 up to 180) of a cross and its I+→I- pads; None when one is not in the tables."""
+    if cross not in RTE_AUTO_CROSS_TURNS or pads not in RTE_AUTO_PAD_ALPHA0:
+        return None
+    return 180.0 - (180.0 - RTE_AUTO_PAD_ALPHA0[pads] + RTE_AUTO_CROSS_TURNS[cross]) % 360.0
 RTE_AUTO_STACK_DEFAULTS = dict(Py_mu0Ms_T="1", Py_nm="6", py_rho="70", source_nm="14.1", source_rho="250", width_um="10")
 RTE_AUTO_SAMPLES = {"B23B": dict(RTE_AUTO_STACK_DEFAULTS, R_AHE_ohm="1.105", mu0Hk_oe="7371"),
                     "B26A": dict(RTE_AUTO_STACK_DEFAULTS, R_AHE_ohm="1.554", mu0Hk_oe="6190"),

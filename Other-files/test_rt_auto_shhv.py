@@ -145,6 +145,34 @@ class TheFit(unittest.TestCase):
         self.assertAlmostEqual(early["fl_points"][0][1], fits[0]["B"])
         self.assertEqual(app.rte_auto_lines(fits, None, hk, rphe, 1.5)["dl_points"], [])
 
+    def test_the_pads_choice_sets_alpha0(self):
+        """User, 2026-12-20: "add a pads selection to set Fit α0 automatically"."""
+        table = {cross: [app.rte_auto_pads_alpha0(cross, pads) for pads in ("11→13", "13→11", "12→10", "10→12")] for cross in app.RTE_AUTO_CROSS_TURNS}
+        for crosses, wanted in ((("0A", "0B", "0C"), [0, 180, 90, -90]), (("45C", "45D"), [45, -135, 135, -45]), (("15A", "15B"), [-15, 165, 75, -105])):
+            for cross in crosses:
+                self.assertEqual(table.pop(cross), wanted, cross)
+        self.assertEqual(table, {})
+        self.assertIsNone(app.rte_auto_pads_alpha0("0C", ""))
+        self.assertEqual(app.rte_auto_pads_alpha0(app.RTE_AUTO_CROSS, app.RTE_AUTO_PADS), float(app.RTE_AUTO_ALPHA0_DEG), "the boxes start in step")
+
+        class Box:
+            def __init__(self, value=""): self.value = value
+            def get(self): return self.value
+            def set(self, value): self.value = value
+        panel = app.RTEPanel.__new__(app.RTEPanel)
+        panel._rte_auto_redraw = lambda: None
+        panel.rte_auto_alpha0, panel.rte_auto_cross, panel.rte_auto_pads = Box("0"), Box("45C"), Box("11→13")
+        panel._rte_auto_pick_pads()
+        self.assertEqual(panel.rte_auto_alpha0.get(), "45")
+        panel._rte_auto_refit()     # what the box's trace does
+        self.assertEqual(panel.rte_auto_pads.get(), "11→13")
+        panel.rte_auto_alpha0.set("40")     # typed over: the pads no longer say where it is from
+        panel._rte_auto_refit()
+        self.assertEqual((panel.rte_auto_pads.get(), panel.rte_auto_alpha0.get()), ("", "40"))
+        panel.rte_auto_cross.set("0C")      # a cross alone, without pads, sets nothing
+        panel._rte_auto_pick_pads()
+        self.assertEqual(panel.rte_auto_alpha0.get(), "40")
+
     def test_a_wrong_alpha0_is_said(self):
         """User, 2026-12-20, by the data session: B23B-45C was fitted with Fit α0 still 0 (right: 45) and nothing showed it."""
         warn = app.rte_auto_alpha0_warning
@@ -661,7 +689,7 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIs(in_stage[1].options["textvariable"], panel.rte_stage_target)
         self.assertEqual([w.options["command"] for w in in_stage[2:5]], [panel._rte_stage_move, panel._rte_stage_stop, panel._rte_stage_go_to_zero])
         self.assertEqual([w.options.get("text") for w in ete.Recorder.made if w.parent is boxes and w.options.get("text")],
-                         ["R_AHE:", "Ω", "μ0H_k:", "Oe", "Py μ0M_s:", "T", "Py t:", "nm", "Py ρ:", "µΩ·cm", "SRO t:", "nm", "SRO ρ:", "µΩ·cm", "Bar width:", "µm", "Fit α0:", "°", "Sample:"],
+                         ["R_AHE:", "Ω", "μ0H_k:", "Oe", "Py μ0M_s:", "T", "Py t:", "nm", "Py ρ:", "µΩ·cm", "SRO t:", "nm", "SRO ρ:", "µΩ·cm", "Bar width:", "µm", "Fit α0:", "°", "Sample:", "Cross:", "I+ → I-:"],
                          'user, 2026-12-19: "put the unit on the right of input pls."')
         in_boxes = [w for w in ete.Recorder.made if w.parent is boxes]
         self.assertEqual([w.grid_options.get("column") for w in in_boxes[:6]], [0, 1, 2, 3, 4, 5], "name, box, unit")

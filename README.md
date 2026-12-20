@@ -153,19 +153,23 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
     itself a torque.
   - D: thermal, constant with H.
 
-  **Fit α0** = 90° - the direction of the current (I+ to I-), so it has to be typed for each cross and pair of pads:
+  **Fit α0** = 90° - the direction of the current (I+ to I-). Choosing the "Cross" and the "I+ → I-" pads sets it; it can
+  also be typed, which empties the pads box:
 
   | Current direction | -135° | -90° | -45° | 0° | 45° | 90° | 135° | 180° |
   |---|---|---|---|---|---|---|---|---|
   | Fit α0 | -135° | 180° | 135° | 90° | 45° | 0° | -45° | -90° |
 
-  | Pads (B23B) | 11→13 | 13→11 | 12→10 | 10→12 |
+  | Cross | 11→13 | 13→11 | 12→10 | 10→12 |
   |---|---|---|---|---|
-  | 0C | 0° | 180° | 90° | -90° |
-  | 45C | 45° | -135° | 135° | -45° |
+  | 0A, 0B, 0C | 0° | 180° | 90° | -90° |
+  | 45C, 45D | 45° | -135° | 135° | -45° |
+  | 15A, 15B | -15° | 165° | 75° | -105° |
+
+  0B and 15A follow the measured 2ω maxima (as 0C and 15B), not the sketches with the mark upright, which are 180° round.
 
   α0 and α0 + 180° fit equally well, but the signs of H_DL and of H_FL + H_Oe are then the other way round. The program does
-  not choose α0. It warns in red under the results ("CHECK Fit α0 ..."), in the two line plots, in the log and in the fit's json
+  not change α0 by itself. It warns in red under the results ("CHECK Fit α0 ..."), in the two line plots, in the log and in the fit's json
   (`alpha0_warning`) when the typed α0 is more than 25° from the pre-scan's (-stage angle of the maximum - 180°), or when
   the 1ω signal at that α0 is mostly not sin 2α. Typing another α0 refits at once.
 - **How a run is saved** (one rule since 2026-11-28). The folder and the file

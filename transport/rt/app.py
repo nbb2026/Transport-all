@@ -13710,11 +13710,11 @@ def rte_auto_draw_terms(canvas, fit) -> None:
     height = canvas.winfo_height()
     if canvas.winfo_width() <= 1 or height <= 1:
         return
-    step = min(24.0, (height - 6) / 10.0)
-    rte_draw_subscript_text(canvas, 10, step * 0.7, "R_2ω = V_2ω / I = A cos α + B cos 2α cos α", anchor="w")
-    canvas.create_text(10, step * 1.7, text="              + C cos 2α + D sin 2α + offset" + ("" if fit is None else f"     at {fit['field_oe']:.0f} Oe:"), anchor="w")
+    step = min(24.0, (height - 6) / 9.0)
+    # One row (user, 2026-12-20: "one-row for this formula"); a narrow column leaves out V_2ω / I.
+    rte_draw_subscript_text(canvas, 10, step * 0.7, "R_2ω = " + ("V_2ω / I = " if canvas.winfo_width() >= 560 else "") + "A cos α + B cos 2α cos α + C cos 2α + D sin 2α + offset", anchor="w")
     for index, (name, shape, shade, dash, means) in enumerate(RTE_AUTO_TERMS):
-        y = step * (2.8 + 1.85 * index)
+        y = step * (1.9 + 1.85 * index)
         canvas.create_line(10, y, 38, y, fill=shade, width=2, **({"dash": dash} if dash else {}))
         value = "" if fit is None else f"   {name} = {fit[name] * 1e6:+.1f} ± {fit[name + '_se'] * 1e6:.1f} µΩ"
         canvas.create_text(46, y, text=f"{name} {shape}{value}", anchor="w", fill=shade)

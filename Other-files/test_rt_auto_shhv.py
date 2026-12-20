@@ -817,9 +817,11 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIs(in_tab.parent.parent, panel.rte_auto_panel)
         self.assertIs(strip, panel.rte_readings_strip)
         self.assertEqual((strip.parent, strip.grid_options["row"]), (panel.rte_page_frame, 1), "under the tab bar, above the Scan and Settings boxes")
-        for labels, columns, first in ((in_tab_labels, 2, 0), (strip_labels, 4, 1)):
+        # In the tab's box the long lines have a row each (user, 2026-12-20, with "ref lock.." cut off); the strip stays two rows of four.
+        places = [(0, 0, 2), (1, 0, 1), (1, 1, 1), (2, 0, 1), (2, 1, 1)] + [(3 + n, 0, 2) for n in range(len(app.PPMS_SR830_KEYS))]
+        for labels, wanted in ((in_tab_labels, places), (strip_labels, [(*divmod(index, 4), 1) for index in range(1, 1 + len(keys))])):
             self.assertEqual(list(labels), keys)
-            self.assertEqual([(labels[key].grid_options["row"], labels[key].grid_options["column"]) for key in keys], [divmod(index, columns) for index in range(first, first + len(keys))])
+            self.assertEqual([tuple(labels[key].grid_options[name] for name in ("row", "column", "columnspan")) for key in keys], wanted)
             self.assertEqual([labels[key].options["textvariable"] for key in keys], [lines[key] for key in keys])
         # The strip on the other tabs only; the box in the Auto-SHHV row with it.
         self.assertTrue(strip.grid_removed)
@@ -836,6 +838,17 @@ class TheWorkflow(ete.OuterScanTests):
         for arguments, said in (((True,), "locked"), ((False,), "NOT locked"), ((True, True), "OVERLOAD")):
             panel._set_connection_indicator("ppms_ref_" + key, arguments[0], fault=len(arguments) > 1)
             self.assertEqual(lines[key].get(), f"{label}: {panel.ppms_sr830_range_vars[key].get()}, ref {said}")
+        # The serial number while connected (user, 2026-12-20: "can you add the serials number of SR830 in its status?").
+        idn = "Stanford_Research_Systems,SR830,s/n41403,ver1.07"
+        self.assertEqual(app.rte_lockin_reading_text("SR830-1", "Autorange 2 uV", "locked", idn), "SR830-1: Autorange 2 uV, ref locked, s/n 41403")
+        self.assertEqual(app.rte_lockin_reading_text("SR830-1", "Autorange ON", None, "Stanford_Research_Systems,SR830"), "SR830-1: Autorange ON, ref --")
+        controller = panel.ppms_instrument_controllers[key]
+        with patch.object(controller, "identity", idn, create=True):
+            panel._set_connection_indicator("ppms_" + key, True)
+            self.assertTrue(lines[key].get().endswith("ref OVERLOAD, s/n 41403"))
+        with patch.object(controller, "identity", "", create=True):
+            panel._set_connection_indicator("ppms_" + key, False)
+            self.assertNotIn("s/n", lines[key].get())
         panel._set_connection_indicator("rte_gauss", True)      # another lamp: no line changes
         self.assertTrue(lines[key].get().endswith("ref OVERLOAD"))
         # No commands console any more, and nothing notes the instruments' commands.

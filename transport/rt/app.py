@@ -11651,12 +11651,14 @@ class RTEPanel(PPMSPanel):
     def _rte_lockin_reading(self, key):
         lockins = self.__dict__.get('rte_lockin_readings')
         if lockins and key in lockins:
-            lockins[key].set(rte_lockin_reading_text(PPMS_SR830_LABELS[key], self.ppms_sr830_range_vars[key].get(), self.rte_lockin_lock.get(key)))
+            lockins[key].set(rte_lockin_reading_text(PPMS_SR830_LABELS[key], self.ppms_sr830_range_vars[key].get(), self.rte_lockin_lock.get(key), getattr(self.ppms_instrument_controllers.get(key), 'identity', '')))
     def _set_connection_indicator(self, key, connected, *, fault=False):
         super()._set_connection_indicator(key, connected, fault=fault)
         if key.startswith('ppms_ref_') and key[9:] in (self.__dict__.get('rte_lockin_lock') or {}):       # the SR830's reference lamp, also said in the readings
             self.rte_lockin_lock[key[9:]] = 'OVERLOAD' if fault else 'locked' if connected else 'NOT locked'
             self._rte_lockin_reading(key[9:])
+        elif key.startswith('ppms_') and key[5:] in (self.__dict__.get('rte_lockin_readings') or {}):        # connected or disconnected: the serial number comes or goes
+            self._rte_lockin_reading(key[5:])
     def _rte_build_readings(self, parent, columns, boxed=True):
         # boxed: a titled box.  Not boxed (the strip of the other tabs): the title is the first cell of its two rows, so that
         # the strip costs the plots two text lines and no more (GitHub's real window, 2026-12-19: a titled box left the Switch
@@ -11667,10 +11669,11 @@ class RTEPanel(PPMSPanel):
             ttk.Label(box, text=RTE_READINGS_TITLE, style='TLabelframe.Label').grid(row=0, column=0, sticky='w', padx=(0, 10))
         labels = {}
         for index, (key, variable) in enumerate(self._rte_readings_variables(), first):
-            box.columnconfigure(index % columns, weight=1, uniform='readings')
+            row, column, span = rte_readings_place(key) if boxed else (index // columns, index % columns, 1)
+            box.columnconfigure(column, weight=1, uniform='readings')
             label = ttk.Label(box, width=1, wraplength=0)
             show_trimmed(label, variable)
-            label.grid(row=index // columns, column=index % columns, sticky='ew', padx=(0, 10))
+            label.grid(row=row, column=column, columnspan=span, sticky='ew', padx=(0, 10))
             labels[key] = label
         self.rte_readings_boxes.append((box, labels))
         return box
@@ -13339,9 +13342,21 @@ RTE_AUTO_FIELD_HELD = "held at the field for the next scan"
 RTE_READINGS_TITLE = "Instrument readings"
 RTE_READINGS_AUTO_COLUMNS = 2       # on the Auto-SHHV tab, right of the Auto-SHHV box
 RTE_READINGS_STRIP_COLUMNS = 4      # on the other tabs, a strip under the tab bar
-def rte_lockin_reading_text(label, range_text, lock) -> str:
-    """ "SR830-1: Autorange ON, ref locked": the lock-in's range line and what its reference lamp says (None: not read yet)."""
-    return f"{label}: {range_text}, ref {lock or '--'}"
+def rte_readings_place(key) -> tuple:
+    """(row, column, columns taken) of a line in the Auto-SHHV tab's box: the magnet's line and the lock-ins' have a row each
+    (user, 2026-12-20, with a picture of them cut off: "ref lock..")."""
+    short = ("temperature", "field", "current", "stage")
+    if key == "magnet":
+        return 0, 0, 2
+    if key in short:
+        return 1 + short.index(key) // 2, short.index(key) % 2, 1
+    return 3 + PPMS_SR830_KEYS.index(key), 0, 2
+def rte_lockin_reading_text(label, range_text, lock, identity="") -> str:
+    """ "SR830-1: Autorange ON, ref locked, s/n 41403": the lock-in's range line, what its reference lamp says (None: not read
+    yet) and, while it is connected, the serial number of the *IDN? answer read at Connect (user, 2026-12-20: "can you add the
+    serials number of SR830 in its status?"); last, so that a narrow line loses it first."""
+    serial = re.search(r"s/n\s*(\w+)", str(identity), re.IGNORECASE)
+    return f"{label}: {range_text}, ref {lock or '--'}" + (f", s/n {serial.group(1)}" if serial else "")
 RTE_AUTO_RUN_NAMES = {3: "PHE"}       # the workflow's 1ω scan (user, 2026-12-19: "the 1w scan should be named as PHE_...")
 RTE_AUTO_TABS = ("Auto-SHHV",)
 RTE_AUTO_SCAN = "Angle+Field"

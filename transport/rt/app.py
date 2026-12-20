@@ -11909,7 +11909,7 @@ class RTEPanel(PPMSPanel):
         data = self.__dict__.get('rte_auto_data') or {}
         lines = self._rte_auto_lines()
         pre_scan = (self.__dict__.get('rte_auto_last_fit') or {}).get('angle_deg')
-        summary = dict(model="R_2w = A cos a + B (2cos^3 a - cos a) + C cos 2a + D sin 2a + offset; a = -(stage angle) - alpha0 (the SHHV decks' fit, shv_field_series.py); the plots' a' = 180 deg - (stage angle - stage angle of the 2w maximum)",
+        summary = dict(model="R_2w = A cos a + B cos 2a cos a + C cos 2a + D sin 2a + offset; a = -(stage angle) - alpha0 (the SHHV decks' fit, shv_field_series.py); the plots' a' = 180 deg - (stage angle - stage angle of the 2w maximum)",
                        alpha0_deg=self._rte_auto_alpha0(), sample=getattr(self.__dict__.get('rte_auto_sample'), 'get', lambda: None)(),
                        maximum_stage_deg=None if pre_scan is None else pre_scan - data.get('shift_deg', 0.0), pre_scan_maximum_stage_deg=pre_scan, maximum_shift_deg=data.get('shift_deg', 0.0), R_AHE_ohm=self._rte_auto_number(self.__dict__.get('rte_auto_rahe')), mu0Hk_oe=self._rte_auto_number(self.__dict__.get('rte_auto_hk')),
                        R_PHE_ohm=data.get('rphe_ohm'), fields=data.get('fits') or [], line_min_field_oe=RTE_AUTO_LINE_MIN_FIELD_OE, Py_mu0Ms_T=self._rte_auto_number(self.__dict__.get('rte_auto_ms')), Py_thickness_nm=self._rte_auto_number(self.__dict__.get('rte_auto_py')),
@@ -12029,7 +12029,7 @@ class RTEPanel(PPMSPanel):
         least_text = self._format_scan_duration(least_s)
         question = ('Auto-SHHV runs four Angle+Field scans one after another, with no further question:\n\n'
                     f'1. 2ω pre-scan at {RTE_AUTO_PRE_FIELD_G} G, stage {RTE_AUTO_PRE_RANGE[0]}° to {RTE_AUTO_PRE_RANGE[1]}° in {step:g}° steps, {current_text} mA RMS. '
-                    'The stage angle of the 2ω maximum is taken from it (SR830-1 Y, fit of A cos α + B (2cos³α - cos α) + C cos 2α + D sin 2α + offset; the maximum of A cos α). The pre-scan is then run once more over 360° with that maximum in the middle, and gives the maximum again, more precisely; the field sweeps give it once more for the fit.\n'
+                    'The stage angle of the 2ω maximum is taken from it (SR830-1 Y, fit of A cos α + B cos 2α cos α + C cos 2α + D sin 2α + offset; the maximum of A cos α). The pre-scan is then run once more over 360° with that maximum in the middle, and gives the maximum again, more precisely; the field sweeps give it once more for the fit.\n'
                     f'2. 2ω at the fields {rte_outer_values_text(fields, 80)}, {current_text} mA RMS, over 360° with that maximum in the middle.\n'
                     f'3. 1ω at {RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA RMS, over the same stage range.\n\n'
                     'Step, Loops, Round trip, Settle s and Acquire s are the start values of this tab (its boxes are not shown). Each scan is saved as a run of its own '
@@ -13368,7 +13368,7 @@ def rte_auto_model_row(alpha_deg) -> tuple:
 def rte_auto_maximum(angles_deg, values) -> dict:
     """The stage angle where the A cos α term of the fitted SHHV equation is largest (user, 2026-12-20: "use the real fit
     equation", then with the deck's figure, A's maximum at 180° and the curve's own top near 135°: "like this left-button
-    plot shift method"; it was a plain cosine's).  V = A cos α + B (2cos³α - cos α) + C cos 2α + D sin 2α + offset with α = -stage - α0, and α0 fitted
+    plot shift method"; it was a plain cosine's).  V = A cos α + B cos 2α cos α + C cos 2α + D sin 2α + offset with α = -stage - α0, and α0 fitted
     too (the decks' way, the smallest residual): the typed Fit α0 may still be another pad pair's when the scan starts."""
     points = [(float(angle), float(value)) for angle, value in zip(angles_deg, values)
               if isinstance(angle, (int, float)) and isinstance(value, (int, float)) and math.isfinite(angle) and math.isfinite(value)]
@@ -13441,7 +13441,7 @@ RTE_AUTO_FIT_MIN_POINTS = 12
 RTE_AUTO_PLOT_TITLES = ("V_2ω (SR830-1 Y) vs α", "V_ω (SR830-1 X) vs α", "Damping-like: R_2ω(DL+ANE) / R_AHE vs 1/(μ0H_k + μ0H)", "Field-like: R_2ω(FL+Oe) / R_PHE vs 1/μ0H")
 RTE_AUTO_FIT_TITLES = ("Single-field fit: V_2ω vs α", "Fit terms")
 RTE_AUTO_TERMS = (("A", "cos α", "#1f5fa8", (), "A = R_AHE H_DL / 2(H_k + H) + R_ANE: damping-like, ANE"),
-                  ("B", "(2cos³α - cos α)", "#2e9a5b", (), "B = R_PHE (H_FL + H_Oe) / H: field-like, Oersted"),
+                  ("B", "cos 2α cos α", "#2e9a5b", (), "B = R_PHE (H_FL + H_Oe) / H: field-like, Oersted"),
                   ("C", "cos 2α", "#a8840b", (8, 4), "C: thermal if constant with H, torque if ∝ 1/H"),
                   ("D", "sin 2α", "#7e4fa8", (2, 3), "D: planar Nernst if constant, torque if ∝ 1/H"))
 def rte_auto_least_squares(basis, values) -> list[float]:
@@ -13711,7 +13711,7 @@ def rte_auto_draw_terms(canvas, fit) -> None:
     if canvas.winfo_width() <= 1 or height <= 1:
         return
     step = min(24.0, (height - 6) / 10.0)
-    rte_draw_subscript_text(canvas, 10, step * 0.7, "R_2ω = V_2ω / I = A cos α + B (2cos³α - cos α)", anchor="w")
+    rte_draw_subscript_text(canvas, 10, step * 0.7, "R_2ω = V_2ω / I = A cos α + B cos 2α cos α", anchor="w")
     canvas.create_text(10, step * 1.7, text="              + C cos 2α + D sin 2α + offset" + ("" if fit is None else f"     at {fit['field_oe']:.0f} Oe:"), anchor="w")
     for index, (name, shape, shade, dash, means) in enumerate(RTE_AUTO_TERMS):
         y = step * (2.8 + 1.85 * index)

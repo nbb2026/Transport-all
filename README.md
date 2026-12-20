@@ -164,16 +164,18 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
 
   | Cross, I+→I- | 11→13 | 13→11 | 12→10 | 10→12 |
   |---|---|---|---|---|
-  | 0 (0A, 0B, 0C) | 0° | 180° | 90° | -90° |
-  | 15 (15A, 15B) | -15° | 165° | 75° | -105° |
+  | 0 | 0° | 180° | 90° | -90° |
+  | 15 | -15° | 165° | 75° | -105° |
   | 30 | -30° | 150° | 60° | -120° |
-  | 45 (45C, 45D) | 45° | -135° | 135° | -45° |
+  | 45 | 45° | -135° | 135° | -45° |
 
-  0B and 15A follow the measured 2ω maxima (as 0C and 15B), not the sketches with the mark upright, which are 180° round.
-  The row for 30 is not measured: it assumes the cross is turned the same way as 15.
+  This holds for any device, by the angle of its cross. A chip mounted the other way round in the holder shows as a pre-scan
+  180° off, and the program warns about it.
 
-  α0 and α0 + 180° fit equally well, but the signs of H_DL and of H_FL + H_Oe are then the other way round. The program does
-  not change α0 by itself. It warns in red under the results ("CHECK Fit α0 ..."), in the two line plots, in the log and in the fit's json
+  α0 and α0 + 180° fit equally well, but the signs of H_DL and of H_FL + H_Oe are then the other way round. The boxes
+  start empty: with Fit α0 empty the fit takes the pre-scan's, at the nearest direction of the chosen cross (or multiple of 45°
+  without one), and says so in red; a 15 or 30 cross therefore has to be chosen. A chosen or typed α0 is never changed, only warned
+  about in red ("CHECK Fit α0 ...") under the results and in the single-field plot, and in the two line plots, in the log and in the fit's json
   (`alpha0_warning`) when the typed α0 is more than 25° from the pre-scan's (-stage angle of the maximum - 180°), or when
   the 1ω signal at that α0 is mostly not sin 2α. Typing another α0 refits at once.
 - **How a run is saved** (one rule since 2026-11-28). The folder and the file

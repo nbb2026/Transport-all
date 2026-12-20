@@ -150,7 +150,10 @@ class TheFit(unittest.TestCase):
         table = {cross: [app.rte_auto_pads_alpha0(cross, *pads) for pads in (("11", "13"), ("13", "11"), ("12", "10"), ("10", "12"))] for cross in app.RTE_AUTO_CROSS_TURNS}
         self.assertEqual(table, {"0": [0, 180, 90, -90], "15": [-15, 165, 75, -105], "30": [-30, 150, 60, -120], "45": [45, -135, 135, -45]})
         self.assertIsNone(app.rte_auto_pads_alpha0("0", "11", "12"))
-        self.assertEqual(app.rte_auto_pads_alpha0(app.RTE_AUTO_CROSS, app.RTE_AUTO_FIRST_PAD, "13"), float(app.RTE_AUTO_ALPHA0_DEG), "the boxes start in step")
+        for empty in ({"I+": "", "I-": "", "V+": "", "V-": ""},):
+            self.assertEqual(app.rte_auto_hall_sign(empty), 1)
+            self.assertIsNone(app.rte_auto_pads_alpha0("45", empty["I+"], empty["I-"]))
+            self.assertEqual(app.rte_auto_pads_after(dict(empty, **{"V+": "10"}), "V+"), {"I+": "11", "I-": "13", "V+": "10", "V-": "12"})
         # The pin sets of the raw folders, from any one pad of them.
         for plus, minus, v_plus, v_minus in (("10", "12", "13", "11"), ("11", "13", "10", "12"), ("12", "10", "11", "13"), ("13", "11", "12", "10")):
             pads = {"I+": plus, "I-": minus, "V+": v_plus, "V-": v_minus}
@@ -192,6 +195,36 @@ class TheFit(unittest.TestCase):
         panel.rte_auto_data["maximum_deg"] = -135.0
         self.assertEqual(panel._rte_auto_alpha0_warning(), "")
         self.assertEqual(fits[0]["B"], 2e-5, "the fits themselves stay as measured")
+
+    def test_an_empty_alpha0_box_takes_the_pre_scans(self):
+        """User, 2026-12-20, with a fit that missed its points: "fix it".  The box had started on 0 and the cross wanted 135."""
+        near = app.rte_auto_nearest_alpha0
+        self.assertEqual([near(m) for m in (45.0, 33.0, 134.6, 174.6, -174.0, 2.0, -2.0, 89.3, -315.0)], [135, 135, 45, 0, 0, 180, 180, 90, 135])
+        self.assertEqual([near(m, "15") for m in (-165.0, 160.0, 15.0, 105.0, -75.0)], [-15, -15, 165, 75, -105])
+        self.assertEqual([near(m, "45") for m in (45.0, 20.0, 70.0)], [135, 135, 135])
+
+        class Box:
+            def __init__(self, value=""): self.value = value
+            def get(self): return self.value
+            def set(self, value): self.value = value
+        panel = app.RTEPanel.__new__(app.RTEPanel)
+        panel._rte_auto_redraw = lambda: None
+        panel.rte_auto_alpha0, panel.rte_auto_cross = Box(""), Box("")
+        panel.rte_auto_pads = {name: Box("") for name in ("I+", "I-", "V+", "V-")}
+        panel.rte_auto_data = {}
+        self.assertEqual((panel._rte_auto_alpha0(), panel._rte_auto_alpha0_note()), (0.0, ""), "before the pre-scan")
+        panel.rte_auto_data = dict(maximum_deg=40.0)
+        self.assertEqual(panel._rte_auto_alpha0(), 135.0)
+        self.assertEqual(panel._rte_auto_alpha0_note(), "Fit α0 = 135° taken from the pre-scan: check it against the pads")
+        panel.rte_auto_alpha0.set("0")      # typed: kept, and warned about
+        self.assertEqual(panel._rte_auto_alpha0(), 0.0)
+        self.assertIn("probably 135°", panel._rte_auto_alpha0_note())
+        panel.rte_auto_cross.set("45")      # the cross alone changes nothing typed
+        panel._rte_auto_pick_pads()
+        self.assertEqual(panel.rte_auto_alpha0.get(), "0")
+        panel.rte_auto_pads["I+"].set("12")
+        panel._rte_auto_pick_pads("I+")
+        self.assertEqual((panel.rte_auto_alpha0.get(), panel._rte_auto_alpha0_note()), ("135", ""))
 
     def test_a_wrong_alpha0_is_said(self):
         """User, 2026-12-20, by the data session: B23B-45C was fitted with Fit α0 still 0 (right: 45) and nothing showed it."""
@@ -478,7 +511,7 @@ class TheWorkflow(ete.OuterScanTests):
         numbers in the result line and in AutoSHHV_fit_<date>_<time>.json beside the runs."""
         h = self.make_auto(maximum=-90.0, model=True)
         panel = h.panel
-        self.assertEqual((panel.rte_auto_rahe.get(), panel.rte_auto_hk.get(), panel.rte_auto_ms.get(), panel.rte_auto_py.get(), panel.rte_auto_alpha0.get()), ("1.105", "7371", "1", "6", "0"))
+        self.assertEqual((panel.rte_auto_rahe.get(), panel.rte_auto_hk.get(), panel.rte_auto_ms.get(), panel.rte_auto_py.get(), panel.rte_auto_alpha0.get()), ("1.105", "7371", "1", "6", ""))
         panel.rte_auto_rahe.set("1.6083")       # the sample of this test
         panel.rte_auto_hk.set("7102")
         panel.rte_auto_alpha0.set("-90")        # the made-up sample's current direction: the fit's α = -stage - α0 is then the α' of its model (2ω maximum at stage -90°)
@@ -516,13 +549,19 @@ class TheWorkflow(ete.OuterScanTests):
             self.assertAlmostEqual(summary["H_DL_oe"], lines["H_DL_oe"])
             self.assertEqual((summary["R_AHE_ohm"], summary["mu0Hk_oe"], summary["Py_mu0Ms_T"], summary["Py_thickness_nm"], len(summary["fields"])), (1.6083, 7102.0, 1.0, 6.0, 2))
             self.assertEqual(summary["alpha0_deg"], -90.0)
-            self.assertEqual((summary["alpha0_warning"], panel.rte_auto_alpha0_said.get()), (None, "Fit α0 = -90° is typed; the pads give 0°"))
-            self.assertEqual((summary["pads"], summary["hall_sign"], summary["cross"]), ({"I+": "11", "I-": "13", "V+": "10", "V-": "12"}, 1, "0"))
+            self.assertEqual((summary["alpha0_warning"], panel.rte_auto_alpha0_said.get()), (None, ""))
+            self.assertEqual((summary["pads"], summary["hall_sign"], summary["cross"]), ({"I+": "", "I-": "", "V+": "", "V-": ""}, 1, ""))
+            self.assertEqual(summary["alpha0_from"], "box")
             panel._rte_auto_fit_fields = real
+            panel.rte_auto_alpha0.set("")       # empty: the pre-scan's
+            panel._rte_auto_refit()
+            self.assertEqual(panel._rte_auto_alpha0(), -90.0)
+            self.assertIn("-90° taken from the pre-scan", panel.rte_auto_alpha0_said.get())
             panel.rte_auto_alpha0.set("0")      # another cross's: said in red, and α0 is left as typed
             panel._rte_auto_refit()
             self.assertEqual(panel.rte_auto_alpha0_said.get(), "CHECK Fit α0 = 0°: the pre-scan gives -90°, so probably -90°")
             self.assertEqual(panel.rte_auto_alpha0.get(), "0")
+            panel.rte_auto_cross.set("0")
             panel.rte_auto_pads["I+"].set("10")
             panel._rte_auto_pick_pads("I+")
             self.assertEqual(panel.rte_auto_alpha0.get(), "-90")

@@ -11479,7 +11479,7 @@ class RTEPanel(PPMSPanel):
     def _rte_auto_build_plots(self):
         self.rte_auto_rahe, self.rte_auto_hk, self.rte_auto_result = tk.StringVar(value=RTE_AUTO_RAHE_OHM), tk.StringVar(value=RTE_AUTO_HK_OE), tk.StringVar(value='')
         self.rte_auto_ms, self.rte_auto_py = tk.StringVar(value=RTE_AUTO_MS_T), tk.StringVar(value=RTE_AUTO_PY_NM)
-        self.rte_auto_alpha0 = tk.StringVar(value=RTE_AUTO_ALPHA0_DEG)
+        self.rte_auto_alpha0 = tk.StringVar(value='')       # empty: from the pre-scan (see _rte_auto_alpha0)
         frame = ttk.Frame(self.ppms_plot_frame)
         top = self._rte_auto_build_controls()
         self.rte_auto_stack = dict(py_rho=tk.StringVar(value=f'{RTE_AUTO_PY_RHO_UOHM_CM:g}'), source_nm=tk.StringVar(value=f'{RTE_AUTO_SOURCE_NM:g}'), source_rho=tk.StringVar(value=f'{RTE_AUTO_SOURCE_RHO_UOHM_CM:g}'),
@@ -11505,8 +11505,9 @@ class RTEPanel(PPMSPanel):
         # The cross and the current's pads set Fit α0 (user, 2026-12-20: "add a pads selection to set Fit α0 automatically").
         # All four pads, since "add a input at right button, I can input that information for you" (the same day): one pad chosen sets
         # the others the usual way round, and V+ and V- can then be chosen the other way round, which turns the signs.
-        self.rte_auto_cross = tk.StringVar(value=RTE_AUTO_CROSS)
-        self.rte_auto_pads = {name: tk.StringVar(value=pad) for name, pad in rte_auto_usual_pads('I+', RTE_AUTO_FIRST_PAD).items()}
+        # All empty at the start: a run on another cross was twice fitted with the α0 of the cross the boxes started on (2026-12-20).
+        self.rte_auto_cross = tk.StringVar(value='')
+        self.rte_auto_pads = {name: tk.StringVar(value='') for name in ('I+', 'I-', 'V+', 'V-')}
         for row, column, text, variable, values, name in ((2, 6, 'Cross:', self.rte_auto_cross, RTE_AUTO_CROSS_TURNS, None),
                                                           *((3, 3 * n, f'{name}:', variable, RTE_AUTO_PAD_RING, name) for n, (name, variable) in enumerate(self.rte_auto_pads.items()))):
             ttk.Label(top, text=text).grid(row=row, column=column, padx=(8 if column else 2, 2), sticky='e')
@@ -11850,7 +11851,7 @@ class RTEPanel(PPMSPanel):
     def _rte_auto_hall_sign(self):
         return rte_auto_hall_sign(self._rte_auto_pad_numbers())
     def _rte_auto_pick_pads(self, name=None):       # name: the pad's box; None: the cross
-        if name is not None:
+        if name is not None and self.rte_auto_pads[name].get():
             for other, pad in rte_auto_pads_after(self._rte_auto_pad_numbers(), name).items():
                 self.rte_auto_pads[other].set(pad)
         alpha0 = self._rte_auto_pads_alpha0()
@@ -11859,13 +11860,27 @@ class RTEPanel(PPMSPanel):
         self._rte_auto_redraw()
     def _rte_auto_alpha0(self):
         value = self._rte_auto_number(self.__dict__.get('rte_auto_alpha0'))
-        return float(RTE_AUTO_ALPHA0_DEG) if value is None else value
+        if value is not None:
+            return value
+        found = self._rte_auto_found_alpha0()       # an empty box: the pre-scan's, at the nearest direction a cross can have
+        return float(RTE_AUTO_ALPHA0_DEG) if found is None else found
+    def _rte_auto_maximum_deg(self):
+        maximum = (self.__dict__.get('rte_auto_data') or {}).get('maximum_deg')
+        # V+ and V- the other way round: the maximum seen is the minimum
+        return maximum if maximum is None or self._rte_auto_hall_sign() > 0 else maximum + 180.0
+    def _rte_auto_found_alpha0(self):
+        maximum, cross = self._rte_auto_maximum_deg(), self.__dict__.get('rte_auto_cross')
+        return None if maximum is None else rte_auto_nearest_alpha0(maximum, cross.get() if cross is not None else '')
     def _rte_auto_alpha0_warning(self) -> str:
         data = self.__dict__.get('rte_auto_data') or {}
-        maximum = data.get('maximum_deg')
-        if maximum is not None and self._rte_auto_hall_sign() < 0:        # V+ and V- the other way round: the maximum seen is the minimum
-            maximum += 180.0
-        return rte_auto_alpha0_warning(self._rte_auto_alpha0(), maximum, data.get('rphe_share'))
+        return rte_auto_alpha0_warning(self._rte_auto_alpha0(), self._rte_auto_maximum_deg(), data.get('rphe_share'), self._rte_auto_found_alpha0())
+    def _rte_auto_alpha0_note(self) -> str:
+        warning, from_pads, found = self._rte_auto_alpha0_warning(), self._rte_auto_pads_alpha0(), self._rte_auto_found_alpha0()
+        if warning:
+            return warning
+        if self._rte_auto_number(self.__dict__.get('rte_auto_alpha0')) is None:
+            return '' if found is None else f'Fit α0 = {found:g}° taken from the pre-scan: check it against the pads'
+        return '' if from_pads in (None, self._rte_auto_alpha0()) else f'Fit α0 = {self._rte_auto_alpha0():g}° is typed; the pads give {from_pads:g}°'
     def _rte_auto_refit(self):       # a new α0 typed: the sweeps so far are fitted again (a sweep still being measured is left out)
         data, auto = self.__dict__.get('rte_auto_data'), self.__dict__.get('rte_auto') or {}
         if data:
@@ -11924,8 +11939,7 @@ class RTEPanel(PPMSPanel):
         self.rte_auto_result.set('; '.join(said))
         warning = self._rte_auto_alpha0_warning()
         if self.__dict__.get('rte_auto_alpha0_said') is not None:
-            from_pads = self._rte_auto_pads_alpha0()
-            self.rte_auto_alpha0_said.set(warning or ('' if from_pads in (None, self._rte_auto_alpha0()) else f'Fit α0 = {self._rte_auto_alpha0():g}° is typed; the pads give {from_pads:g}°'))
+            self.rte_auto_alpha0_said.set(self._rte_auto_alpha0_note())
         check = ' (check Fit α0)' if warning else ''
         shown = self.__dict__.get('rte_auto_result_canvas')
         if shown is not None:
@@ -11956,14 +11970,14 @@ class RTEPanel(PPMSPanel):
         fit, alpha0 = self._rte_auto_shown_fit(), self._rte_auto_alpha0()
         points = [] if fit is None else [(rte_auto_fit_alpha(p[4], alpha0) % 360.0, p[1]) for p in self.rte_auto_data['v2w'].get(fit['field_index'], ())]
         latest = fit is not None and self.__dict__.get('rte_auto_fit_shown') != fit['field_index']
-        rte_auto_draw_fit_plot(canvases[0], points, fit, None if fit is None else field_colors.get(round(fit['field_oe'], -2)), latest, self._draw_plot_grid)
+        rte_auto_draw_fit_plot(canvases[0], points, fit, None if fit is None else field_colors.get(round(fit['field_oe'], -2)), latest, self._draw_plot_grid, self._rte_auto_alpha0_warning())
         rte_auto_draw_terms(canvases[1], fit)
     def _rte_auto_save_fit(self, folder):
         data = self.__dict__.get('rte_auto_data') or {}
         lines = self._rte_auto_lines()
         pre_scan = (self.__dict__.get('rte_auto_last_fit') or {}).get('angle_deg')
         summary = dict(model="R_2w = A cos a + B cos 2a cos a + C cos 2a + D sin 2a + offset; a = -(stage angle) - alpha0 (the SHHV decks' fit, shv_field_series.py); the plots' a' = 180 deg - (stage angle - stage angle of the 2w maximum)",
-                       alpha0_deg=self._rte_auto_alpha0(), alpha0_warning=self._rte_auto_alpha0_warning() or None, sample=getattr(self.__dict__.get('rte_auto_sample'), 'get', lambda: None)(),
+                       alpha0_deg=self._rte_auto_alpha0(), alpha0_warning=self._rte_auto_alpha0_warning() or None, alpha0_from='pre-scan' if self._rte_auto_number(self.__dict__.get('rte_auto_alpha0')) is None else 'box', sample=getattr(self.__dict__.get('rte_auto_sample'), 'get', lambda: None)(),
                        cross=getattr(self.__dict__.get('rte_auto_cross'), 'get', lambda: None)(), pads=self._rte_auto_pad_numbers(), hall_sign=self._rte_auto_hall_sign(),
                        maximum_stage_deg=None if pre_scan is None else pre_scan - data.get('shift_deg', 0.0), pre_scan_maximum_stage_deg=pre_scan, maximum_shift_deg=data.get('shift_deg', 0.0), R_AHE_ohm=self._rte_auto_number(self.__dict__.get('rte_auto_rahe')), mu0Hk_oe=self._rte_auto_number(self.__dict__.get('rte_auto_hk')),
                        R_PHE_ohm=data.get('rphe_ohm'), fields=data.get('fits') or [], line_min_field_oe=RTE_AUTO_LINE_MIN_FIELD_OE, Py_mu0Ms_T=self._rte_auto_number(self.__dict__.get('rte_auto_ms')), Py_thickness_nm=self._rte_auto_number(self.__dict__.get('rte_auto_py')),
@@ -13506,8 +13520,6 @@ RTE_AUTO_ALPHA0_DEG = "0"
 RTE_AUTO_PAD_ALPHA0 = {"11": 0.0, "13": 180.0, "12": 90.0, "10": -90.0}       # by the I+ pad; I- is the pad across
 RTE_AUTO_PAD_RING = ("10", "11", "12", "13")      # round the cross, clockwise; V+ is usually the pad before I+ on it (10I+ 11V- 12I- 13V+)
 RTE_AUTO_CROSS_TURNS = {"0": 0.0, "15": 15.0, "30": 30.0, "45": -45.0}
-RTE_AUTO_CROSS = "0"
-RTE_AUTO_FIRST_PAD = "11"       # I+: α0 = 0, as the box starts
 def rte_auto_usual_pads(name, pad) -> dict:
     """The four pads with this one given, the way round that every run up to 2026-12-20 was wired."""
     first = RTE_AUTO_PAD_RING.index(pad) - {"I+": 0, "V-": 1, "I-": 2, "V+": 3}[name]
@@ -13515,14 +13527,14 @@ def rte_auto_usual_pads(name, pad) -> dict:
 def rte_auto_pads_after(pads, name) -> dict:
     """The four pads after this one's box was changed: an I pad brings the usual others; a V pad chosen across the
     current keeps the current, and the other V pad is the one left; a V pad on the current's line brings the usual others."""
-    if name in ("V+", "V-") and pads[name] not in (pads["I+"], pads["I-"]):
+    if name in ("V+", "V-") and pads["I+"] and pads[name] not in (pads["I+"], pads["I-"]):
         across = RTE_AUTO_PAD_RING[(RTE_AUTO_PAD_RING.index(pads[name]) + 2) % 4]
         return dict(pads, **{"V-" if name == "V+" else "V+": across})
     return rte_auto_usual_pads(name, pads[name])
 def rte_auto_hall_sign(pads) -> int:
     """-1 when V+ and V- are the other way round than usual: A and B then count with the other sign (R_AHE and the size of
     R_PHE are given for the usual way round)."""
-    return 1 if not pads or pads["V+"] == rte_auto_usual_pads("I+", pads["I+"])["V+"] else -1
+    return 1 if not pads or not pads["I+"] or pads["V+"] == rte_auto_usual_pads("I+", pads["I+"])["V+"] else -1
 def rte_auto_pads_alpha0(cross, plus, minus):
     """Fit α0 (degrees, above -180 up to 180) of a cross with its I+ and I- pads; None when they are not in the tables."""
     if cross not in RTE_AUTO_CROSS_TURNS or plus not in RTE_AUTO_PAD_ALPHA0 or minus != rte_auto_usual_pads("I+", plus)["I-"]:
@@ -13595,7 +13607,13 @@ def rte_auto_rphe_share(alphas_deg, resistances) -> float:
     found = rte_auto_least_squares(basis, resistances)
     whole = math.hypot(found[3], found[4])
     return abs(found[4]) / whole if whole > 0.0 else 1.0
-def rte_auto_alpha0_warning(alpha0_deg, maximum_deg, rphe_share=None) -> str:
+def rte_auto_nearest_alpha0(maximum_deg, cross="") -> float:
+    """α0 from the stage angle of the pre-scan's A cos α maximum (there α = 180°), at the nearest of the four directions
+    of this cross, or of the multiples of 45° while no cross is chosen."""
+    turn, step = (RTE_AUTO_CROSS_TURNS[cross], 90.0) if cross in RTE_AUTO_CROSS_TURNS else (0.0, 45.0)
+    near = step * round((-maximum_deg - 180.0 + turn) / step) - turn
+    return 180.0 - (180.0 - near) % 360.0
+def rte_auto_alpha0_warning(alpha0_deg, maximum_deg, rphe_share=None, near=None) -> str:
     """What to say when the typed α0 does not suit the pads, else "".  The A cos α maximum of the pre-scan is at
     α = 180° (A < 0, as on 23 of 24 B23B / B26B runs), so it gives α0 = -stage - 180°; and R_ω must be a sin 2α.  It only
     warns: one B26B-45D run has its maximum at the wrong multiple of 45° (data session, 2026-12-20)."""
@@ -13603,8 +13621,8 @@ def rte_auto_alpha0_warning(alpha0_deg, maximum_deg, rphe_share=None) -> str:
     if maximum_deg is not None:
         found = wrap(-maximum_deg - 180.0)
         if abs(wrap(alpha0_deg - found)) > RTE_AUTO_ALPHA0_OFF_DEG:
-            near = wrap(45.0 * round(found / 45.0))
-            return f"CHECK Fit α0 = {alpha0_deg:g}°: the pre-scan gives {found:.0f}°, so probably {180 if near == -180.0 else near:g}°"
+            near = rte_auto_nearest_alpha0(maximum_deg) if near is None else near
+            return f"CHECK Fit α0 = {alpha0_deg:g}°: the pre-scan gives {found:.0f}°, so probably {near:g}°"
     if rphe_share is not None and rphe_share < math.cos(math.radians(2.0 * RTE_AUTO_ALPHA0_OFF_DEG)):
         return f"CHECK Fit α0 = {alpha0_deg:g}°: only {100.0 * rphe_share:.0f} % of the 1ω 2α signal is sin 2α"
     return ""
@@ -13779,7 +13797,7 @@ def rte_auto_draw_line_plot(canvas, points, line, x_label, y_label, text, grid, 
         canvas.create_oval(to_x(x) - 4, to_y(y) - 4, to_x(x) + 4, to_y(y) + 4, fill=color if keep else "white", outline=color)
     if text:
         rte_draw_subscript_text(canvas, left + 8, top + 10, text, anchor="w", fill="#d32f2f")
-def rte_auto_draw_fit_plot(canvas, points, fit, color, latest, grid) -> None:
+def rte_auto_draw_fit_plot(canvas, points, fit, color, latest, grid, warning="") -> None:
     """One field's V_2ω points (α in 0° ... 360°, V), the whole fit in black and its four terms, without the offset."""
     if not callable(getattr(canvas, "create_line", None)) or not callable(getattr(canvas, "delete", None)):
         return
@@ -13818,6 +13836,8 @@ def rte_auto_draw_fit_plot(canvas, points, fit, color, latest, grid) -> None:
     for alpha, value in shown:
         canvas.create_oval(to_x(alpha) - 3, to_y(value) - 3, to_x(alpha) + 3, to_y(value) + 3, outline=color or "#1976a3")
     canvas.create_line(*(at for alpha, value in zip(alphas, whole) for at in (to_x(alpha), to_y(value))), fill="#000000", width=2)
+    if warning:     # where the bad fit is seen (user, 2026-12-20, with such a plot: "fix it")
+        canvas.create_text(left + plot_width / 2, top + 6, text=warning, fill="#c00000", width=plot_width - 12, anchor="n", justify="center")
 def rte_auto_draw_terms(canvas, fit) -> None:
     """What A, B, C and D are, each with its colour in the plot above and the shown field's value (µΩ)."""
     if not callable(getattr(canvas, "create_line", None)) or not callable(getattr(canvas, "delete", None)):

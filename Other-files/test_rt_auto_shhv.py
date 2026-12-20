@@ -757,6 +757,8 @@ class TheWorkflow(ete.OuterScanTests):
                          'user, 2026-12-19: "put the unit on the right of input pls."')
         in_boxes = [w for w in ete.Recorder.made if w.parent is boxes]
         self.assertEqual([w.grid_options.get("column") for w in in_boxes[:6]], [0, 1, 2, 3, 4, 5], "name, box, unit")
+        third = sorted((w.grid_options["column"], w.options.get("text") or "") for w in in_boxes if w.grid_options.get("row") == 2)
+        self.assertEqual(third, [(0, "Sample:"), (1, ""), (3, "Cross:"), (4, ""), (5, "°"), (6, "Fit α0:"), (7, ""), (8, "°")], 'user, 2026-12-20: "sample, cross, fit alpha0"')
         self.assertIs(result.options["textvariable"], panel.rte_auto_result)
         self.assertFalse(any(w.parent is panel.rte_auto_plot_frame and "textvariable" in w.options for w in ete.Recorder.made), "no boxes left above the plots")
         self.assertTrue(panel.rte_set_measurement("SHHV"))

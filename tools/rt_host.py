@@ -1319,6 +1319,7 @@ SOURCE_REPLACE = (
                  ('Py ρ:', 'µΩ·cm', self.rte_auto_stack['py_rho']), ('SRO t:', 'nm', self.rte_auto_stack['source_nm']), ('SRO ρ:', 'µΩ·cm', self.rte_auto_stack['source_rho']), ('Bar width:', 'µm', self.rte_auto_stack['width_um']),
                  ('Fit α0:', '°', self.rte_auto_alpha0))
         for index, (text, unit, variable) in enumerate(boxes):
+            index += 2 * (variable is self.rte_auto_alpha0)       # right of Sample and Cross (user, 2026-12-20: "sample, cross, fit alpha0")
             column = index % 4
             rte_subscript_label(top, text).grid(row=index // 4, column=3 * column, padx=(8 if column else 2, 2), sticky='e')
             ttk.Entry(top, textvariable=variable, width=7).grid(row=index // 4, column=3 * column + 1)
@@ -1328,9 +1329,9 @@ SOURCE_REPLACE = (
         # The sample's numbers in one choice (user, 2026-12-20: "add a sample selection here, B23B, B26A, B26B. when I select it
         # using corresponding parameters. also can be edited myself."): a choice fills the boxes, which stay editable; α0 is the pads'.
         self.rte_auto_sample = tk.StringVar(value=RTE_AUTO_SAMPLE)
-        ttk.Label(top, text='Sample:').grid(row=2, column=3, padx=(8, 2), sticky='e')
+        ttk.Label(top, text='Sample:').grid(row=2, column=0, padx=(2, 2), sticky='e')
         combo = ttk.Combobox(top, textvariable=self.rte_auto_sample, values=tuple(RTE_AUTO_SAMPLES), state='readonly', width=6)
-        combo.grid(row=2, column=4, sticky='w')
+        combo.grid(row=2, column=1, sticky='w')
         combo.bind('<<ComboboxSelected>>', lambda _event: self._rte_auto_pick_sample(self.rte_auto_sample.get()))
         # The cross and the current's pads set Fit α0 (user, 2026-12-20: "add a pads selection to set Fit α0 automatically").
         # All four pads, since "add a input at right button, I can input that information for you" (the same day): one pad chosen sets
@@ -1338,7 +1339,7 @@ SOURCE_REPLACE = (
         # All empty at the start: a run on another cross was twice fitted with the α0 of the cross the boxes started on (2026-12-20).
         self.rte_auto_cross = tk.StringVar(value='')
         self.rte_auto_pads = {name: tk.StringVar(value='') for name in ('I+', 'I-', 'V+', 'V-')}
-        for row, column, text, variable, values, name in ((2, 6, 'Cross:', self.rte_auto_cross, RTE_AUTO_CROSS_TURNS, None),
+        for row, column, text, variable, values, name in ((2, 3, 'Cross:', self.rte_auto_cross, RTE_AUTO_CROSS_TURNS, None),
                                                           *((3, 3 * n, f'{name}:', variable, RTE_AUTO_PAD_RING, name) for n, (name, variable) in enumerate(self.rte_auto_pads.items()))):
             ttk.Label(top, text=text).grid(row=row, column=column, padx=(8 if column else 2, 2), sticky='e')
             if name is None:

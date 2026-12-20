@@ -1346,11 +1346,11 @@ SOURCE_REPLACE = (
         except Exception as error:      # the window still opens; the lines then show in both places
             self.thread_log(f'Instrument readings: the old status lines were not taken out ({error!r})')
         self.rte_auto_canvases = []
-        for index, title in enumerate((*RTE_AUTO_PLOT_TITLES, *RTE_AUTO_FIT_TITLES)):       # the third column: one field's fit and its terms
+        for index, title in enumerate((*RTE_AUTO_PLOT_TITLES, *RTE_AUTO_FIT_TITLES)):       # the left column: one field's fit and its terms
             box = ttk.LabelFrame(frame, text=title, padding=2)
             if isinstance(box, tk.Widget):
                 box.configure(labelwidget=rte_subscript_label(box, title, 'TLabelframe.Label'))
-            row, column = (index // 2, index % 2) if index < len(RTE_AUTO_PLOT_TITLES) else (index - len(RTE_AUTO_PLOT_TITLES), 2)
+            row, column = (index // 2, 1 + index % 2) if index < len(RTE_AUTO_PLOT_TITLES) else (index - len(RTE_AUTO_PLOT_TITLES), 0)     # user, 2026-12-20: "single field on the leftest"
             box.grid(row=1 + row, column=column, sticky='nsew')
             box.rowconfigure(0, weight=1)
             box.columnconfigure(0, weight=1)
@@ -2226,7 +2226,7 @@ RTE_AUTO_FIT_MIN_POINTS = 12
 RTE_AUTO_PLOT_TITLES = ("V_2ω (SR830-1 Y) vs α", "V_ω (SR830-1 X) vs α", "Damping-like: R_2ω(DL+ANE) / R_AHE vs 1/(μ0H_k + μ0H)", "Field-like: R_2ω(FL+Oe) / R_PHE vs 1/μ0H")
 
 
-# The third column (user, 2026-12-20: "add one more column to show the 2w single curve fitting results pls. on the right";
+# The left column (user, 2026-12-20: "add one more column to show the 2w single curve fitting results pls. on the right";
 # "right button area show the A,B,C,D definition").  The terms, colours and dashes of the decks' figure; what each stands for as in
 # the analysis script's header (shv_field_series.py).
 RTE_AUTO_FIT_TITLES = ("Single-field fit: V_2ω vs α", "Fit terms")

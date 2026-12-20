@@ -11516,11 +11516,11 @@ class RTEPanel(PPMSPanel):
         except Exception as error:      # the window still opens; the lines then show in both places
             self.thread_log(f'Instrument readings: the old status lines were not taken out ({error!r})')
         self.rte_auto_canvases = []
-        for index, title in enumerate((*RTE_AUTO_PLOT_TITLES, *RTE_AUTO_FIT_TITLES)):       # the third column: one field's fit and its terms
+        for index, title in enumerate((*RTE_AUTO_PLOT_TITLES, *RTE_AUTO_FIT_TITLES)):       # the left column: one field's fit and its terms
             box = ttk.LabelFrame(frame, text=title, padding=2)
             if isinstance(box, tk.Widget):
                 box.configure(labelwidget=rte_subscript_label(box, title, 'TLabelframe.Label'))
-            row, column = (index // 2, index % 2) if index < len(RTE_AUTO_PLOT_TITLES) else (index - len(RTE_AUTO_PLOT_TITLES), 2)
+            row, column = (index // 2, 1 + index % 2) if index < len(RTE_AUTO_PLOT_TITLES) else (index - len(RTE_AUTO_PLOT_TITLES), 0)     # user, 2026-12-20: "single field on the leftest"
             box.grid(row=1 + row, column=column, sticky='nsew')
             box.rowconfigure(0, weight=1)
             box.columnconfigure(0, weight=1)

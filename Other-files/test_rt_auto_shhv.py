@@ -939,11 +939,11 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIs(in_tab.parent.parent, panel.rte_auto_panel)
         self.assertIs(strip, panel.rte_readings_strip)
         self.assertEqual((strip.parent, strip.grid_options["row"]), (panel.rte_page_frame, 1), "under the tab bar, above the Scan and Settings boxes")
-        # In the tab's box the long lines have a row each (user, 2026-12-20, with "ref lock.." cut off); the strip stays two rows of four.
-        places = [(0, 0, 2), (1, 0, 1), (1, 1, 1), (2, 0, 1), (2, 1, 1)] + [(3 + n, 0, 2) for n in range(len(app.PPMS_SR830_KEYS))]
-        for labels, wanted in ((in_tab_labels, places), (strip_labels, [(*divmod(index, 4), 1) for index in range(1, 1 + len(keys))])):
+        # In the tab's box every line has its own row (user, 2026-12-20: "make SR830-1 a single row, SR830-2 also", "make LS475 and
+        # stage also individual row pls."); the strip stays two rows of four.
+        for labels, wanted in ((in_tab_labels, [(n, 0) for n in range(len(keys))]), (strip_labels, [divmod(index, 4) for index in range(1, 1 + len(keys))])):
             self.assertEqual(list(labels), keys)
-            self.assertEqual([tuple(labels[key].grid_options[name] for name in ("row", "column", "columnspan")) for key in keys], wanted)
+            self.assertEqual([tuple(labels[key].grid_options[name] for name in ("row", "column")) for key in keys], wanted)
             self.assertEqual([labels[key].options["textvariable"] for key in keys], [lines[key] for key in keys])
         # The strip on the other tabs only; the box in the Auto-SHHV row with it.
         self.assertTrue(strip.grid_removed)
@@ -1001,7 +1001,7 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIn("'A (10⁻³)'", source)
         self.assertIn("'1/μ0H (1/T)', 'B (10⁻³)',", source)
         self.assertNotIn("B (µΩ)", source, 'user, 2026-12-19, with the label "B (µΩ)": "this also to 10^-3"')
-        self.assertIn("labelwidget=rte_subscript_label(box, title, 'TLabelframe.Label')", source)
+        self.assertIn("labelwidget=rte_subscript_label(box, title, 'TLabelframe.Label', level=True)", source)
 
     def test_the_damping_like_plot_has_a_fixed_y_range(self):
         """User, 2026-12-19, with the plot spanning 0.006 and its points scattered over all of it: "y-range fix at 0.05 pls

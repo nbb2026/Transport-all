@@ -1369,7 +1369,7 @@ SOURCE_REPLACE = (
         for index, title in enumerate((*RTE_AUTO_PLOT_TITLES, *RTE_AUTO_FIT_TITLES)):       # the left column: one field's fit and its terms
             box = ttk.LabelFrame(frame, text=title, padding=2)
             if isinstance(box, tk.Widget):
-                box.configure(labelwidget=rte_subscript_label(box, title, 'TLabelframe.Label'))
+                box.configure(labelwidget=rte_subscript_label(box, title, 'TLabelframe.Label', level=True))
             row, column = (index // 2, 1 + index % 2) if index < len(RTE_AUTO_PLOT_TITLES) else (index - len(RTE_AUTO_PLOT_TITLES), 0)     # user, 2026-12-20: "single field on the leftest"
             box.grid(row=1 + row, column=column, sticky='nsew')
             box.rowconfigure(0, weight=1)
@@ -1521,11 +1521,10 @@ SOURCE_REPLACE = (
             ttk.Label(box, text=RTE_READINGS_TITLE, style='TLabelframe.Label').grid(row=0, column=0, sticky='w', padx=(0, 10))
         labels = {}
         for index, (key, variable) in enumerate(self._rte_readings_variables(), first):
-            row, column, span = rte_readings_place(key) if boxed else (index // columns, index % columns, 1)
-            box.columnconfigure(column, weight=1, uniform='readings')
+            box.columnconfigure(index % columns, weight=1, uniform='readings')
             label = ttk.Label(box, width=1, wraplength=0)
             show_trimmed(label, variable)
-            label.grid(row=row, column=column, columnspan=span, sticky='ew', padx=(0, 10))
+            label.grid(row=index // columns, column=index % columns, sticky='ew', padx=(0, 10))
             labels[key] = label
         self.rte_readings_boxes.append((box, labels))
         return box
@@ -2135,19 +2134,8 @@ RTE_MATRIX_TABS = ("Auto-SHHV",)
 RTE_RUN_NAMES = {"Auto-SHHV": "SHHV"}
 RTE_AUTO_FIELD_HELD = "held at the field for the next scan"
 RTE_READINGS_TITLE = "Instrument readings"
-RTE_READINGS_AUTO_COLUMNS = 2       # on the Auto-SHHV tab, right of the Auto-SHHV box
+RTE_READINGS_AUTO_COLUMNS = 1       # on the Auto-SHHV tab, right of the Auto-SHHV box
 RTE_READINGS_STRIP_COLUMNS = 4      # on the other tabs, a strip under the tab bar
-
-
-def rte_readings_place(key) -> tuple:
-    """(row, column, columns taken) of a line in the Auto-SHHV tab's box: the magnet's line and the lock-ins' have a row each
-    (user, 2026-12-20, with a picture of them cut off: "ref lock..")."""
-    short = ("temperature", "field", "current", "stage")
-    if key == "magnet":
-        return 0, 0, 2
-    if key in short:
-        return 1 + short.index(key) // 2, short.index(key) % 2, 1
-    return 3 + PPMS_SR830_KEYS.index(key), 0, 2
 
 
 def rte_lockin_reading_text(label, range_text, lock, identity="") -> str:
@@ -2528,17 +2516,25 @@ def rte_draw_subscript_text(canvas, x, y, text, anchor="center", font="TkDefault
         at += width
 
 
-def rte_subscript_label(parent, text, style="TLabel"):
+def rte_subscript_label(parent, text, style="TLabel", level=False):
     """A label that shows the text with real subscripts (a small canvas in the style's font and colours); an ordinary
-    label when the text has none or the parent is a window-free stand-in."""
-    if not isinstance(parent, tk.Widget) or not any(lowered for _piece, lowered in rte_subscript_parts(text)):
+    label when the text has none or the parent is a window-free stand-in.  level: one height for every text, with or
+    without subscripts, so that the frames of boxes side by side are in line (user, 2026-12-20: "align here pls.")."""
+    if not isinstance(parent, tk.Widget) or not level and not any(lowered for _piece, lowered in rte_subscript_parts(text)):
         return ttk.Label(parent, text=text)
     looks = ttk.Style(parent)
     canvas = tk.Canvas(parent, highlightthickness=0, borderwidth=0, background=str(looks.lookup(style, "background") or looks.lookup("TFrame", "background") or parent.winfo_toplevel().cget("background")))
     rte_draw_subscript_text(canvas, 0, 0, text, anchor="w", font=looks.lookup(style, "font") or "TkDefaultFont", fill=str(looks.lookup(style, "foreground") or "black"))
     box = canvas.bbox("all")
-    canvas.move("all", 1 - box[0], 1 - box[1])
-    canvas.configure(width=box[2] - box[0] + 2, height=box[3] - box[1] + 2)
+    top, bottom = box[1], box[3]
+    if level:
+        canvas.delete("all")
+        rte_draw_subscript_text(canvas, 0, 0, "X_2", anchor="w", font=looks.lookup(style, "font") or "TkDefaultFont")
+        top, bottom = canvas.bbox("all")[1::2]
+        canvas.delete("all")
+        rte_draw_subscript_text(canvas, 0, 0, text, anchor="w", font=looks.lookup(style, "font") or "TkDefaultFont", fill=str(looks.lookup(style, "foreground") or "black"))
+    canvas.move("all", 1 - box[0], 1 - top)
+    canvas.configure(width=box[2] - box[0] + 2, height=bottom - top + 2)
     return canvas
 
 

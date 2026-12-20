@@ -11691,10 +11691,13 @@ class RTEPanel(PPMSPanel):
             ttk.Label(box, text=RTE_READINGS_TITLE, style='TLabelframe.Label').grid(row=0, column=0, sticky='w', padx=(0, 10))
         labels = {}
         for index, (key, variable) in enumerate(self._rte_readings_variables(), first):
-            box.columnconfigure(index % columns, weight=1, uniform='readings')
-            label = ttk.Label(box, width=1, wraplength=0)
+            row, column, span = (index // columns, index % columns, 1) if not boxed else (0, 1, 1) if key == 'temperature' else (max(index - 1, 0), 0, 1 if index == 0 else 2)
+            if not boxed or not column:
+                box.columnconfigure(column, weight=1, uniform='readings')
+            # Boxed: the supply's temperature right of its current, on one row (user, 2026-12-20: "one row pls."), in its full width.
+            label = ttk.Label(box, width=LAKESHORE_TEMPERATURE_LABEL_CHARS if boxed and column else 1, wraplength=0)
             show_trimmed(label, variable)
-            label.grid(row=index // columns, column=index % columns, sticky='ew', padx=(0, 10))
+            label.grid(row=row, column=column, columnspan=span, sticky='ew', padx=(0, 10))
             labels[key] = label
         self.rte_readings_boxes.append((box, labels))
         return box

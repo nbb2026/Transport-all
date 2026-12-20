@@ -940,10 +940,10 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIs(strip, panel.rte_readings_strip)
         self.assertEqual((strip.parent, strip.grid_options["row"]), (panel.rte_page_frame, 1), "under the tab bar, above the Scan and Settings boxes")
         # In the tab's box every line has its own row (user, 2026-12-20: "make SR830-1 a single row, SR830-2 also", "make LS475 and
-        # stage also individual row pls."); the strip stays two rows of four.
-        for labels, wanted in ((in_tab_labels, [(n, 0) for n in range(len(keys))]), (strip_labels, [divmod(index, 4) for index in range(1, 1 + len(keys))])):
+        # stage also individual row pls."), the supply's current and temperature one ("one row pls."); the strip stays two rows of four.
+        for labels, wanted in ((in_tab_labels, [(0, 0, 1), (0, 1, 1)] + [(n, 0, 2) for n in range(1, len(keys) - 1)]), (strip_labels, [(*divmod(index, 4), 1) for index in range(1, 1 + len(keys))])):
             self.assertEqual(list(labels), keys)
-            self.assertEqual([tuple(labels[key].grid_options[name] for name in ("row", "column")) for key in keys], wanted)
+            self.assertEqual([tuple(labels[key].grid_options[name] for name in ("row", "column", "columnspan")) for key in keys], wanted)
             self.assertEqual([labels[key].options["textvariable"] for key in keys], [lines[key] for key in keys])
         # The strip on the other tabs only; the box in the Auto-SHHV row with it.
         self.assertTrue(strip.grid_removed)

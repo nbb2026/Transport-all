@@ -1634,7 +1634,7 @@ SOURCE_REPLACE = (
         stage, value, current, field = row.get('stage_angle_deg'), row.get(prefix + ('y_v' if auto['step'] == 2 else 'x_v')), row.get('6221_current_rms_ma'), row.get('measured_field_g')
         if not all(isinstance(number, (int, float)) and math.isfinite(number) for number in (stage, value, current, field)) or not current:
             return
-        point = (rte_auto_alpha(stage, auto['fit']['angle_deg']), value, current, abs(field), stage)     # α' for the plots; the stage angle for the fit
+        point = (rte_auto_alpha(stage, auto['fit']['angle_deg']), value, current, abs(field), stage)     # α' for the maximum's shift; the stage angle for the plots and the fit
         if auto['step'] == 2:
             sweeps, index = data['v2w'], row.get('outer_field_index')
             fresh = index not in sweeps
@@ -1729,25 +1729,25 @@ SOURCE_REPLACE = (
             fits = [dict(fit, A=-fit['A'], B=-fit['B']) for fit in fits]
         return rte_auto_lines(fits, self._rte_auto_number(self.__dict__.get('rte_auto_rahe')), self._rte_auto_number(self.__dict__.get('rte_auto_hk')), data.get('rphe_ohm'), current,
                               self._rte_auto_number(self.__dict__.get('rte_auto_ms')), self._rte_auto_number(self.__dict__.get('rte_auto_py')), **self._rte_auto_stack_numbers())
+    def _rte_auto_stage_range(self):        # the field sweeps' and the 1ω scan's, from the pre-scans on
+        return (self.__dict__.get('rte_auto_data') or {}).get('stage_range') or tuple(sorted(float(v) for v in RTE_AUTO_PRE_RANGE))
     def _rte_auto_redraw(self):
         canvases, data = self.__dict__.get('rte_auto_canvases'), self.__dict__.get('rte_auto_data') or {}
         frame = self.__dict__.get('rte_auto_plot_frame')
         if not canvases or not self._rte_auto_plots_shown():
             return
-        series, colors, shift = {}, {}, data.get('shift_deg', 0.0)
+        series, colors = {}, {}
         for number, (index, points) in enumerate((data.get('v2w') or {}).items()):
             name = f'#{index} {sum(p[3] for p in points) / len(points):.0f} Oe'
-            # The plots' axis is the sweep's own range, its start at 0° and its end at 360° (user, 2026-12-19, with "stage -90.7°
-            # to 269.3°": "so make -90.7 to 0, 269.3 to 360 is okay"): the re-fitted maximum's shift is used in the fit only.
-            for part, line in enumerate(rte_auto_wrapped([(p[0], p[1]) for p in points])):
-                series[name + part * ' (the other end)'], colors[name + part * ' (the other end)'] = line, round(sum(p[3] for p in points) / len(points), -2)
+            # Against the stage's own angle (user, 2026-12-20: "for the x-axis, all use raw stage angle in the program").
+            series[name], colors[name] = [(p[4], p[1]) for p in points], round(sum(p[3] for p in points) / len(points), -2)
         # The fields in the decks' colours with their colour bar (user, 2026-12-19, with the deck's figure: "you can use the colour series like this plot in the program. also add the colourbar.").
         base = PPMS_METER_COLORS['830_a']
         field_colors = rte_auto_field_colors(colors.values())
         colors = {name: field_colors[field] for name, field in colors.items()}
         rte_auto_draw_colorbar(self.__dict__.get('rte_auto_colorbar'), field_colors)
-        first = {'1ω' + part * ' (the other end)': line for part, line in enumerate(rte_auto_wrapped([(p[0], p[1]) for p in data.get('v1w') or ()]))} or {'1ω': []}
-        centred, pre = ("α' (°), the pre-scan's A cos α maximum at 180°", (0.0, 360.0)), data.get('pre') or ()
+        first = {'1ω': [(p[4], p[1]) for p in data.get('v1w') or ()]}
+        centred, pre = ('Stage angle (°)', self._rte_auto_stage_range()), data.get('pre') or ()
         again = data.get('pre2') or ()
         if again and not series:    # the second pre-scan, over the range the first one gave: it replaces the first one's curve
             series, colors, first_axis = {RTE_AUTO_PRE_NAME: list(again)}, {RTE_AUTO_PRE_NAME: base}, (f'Stage angle (°), second pre-scan at {RTE_AUTO_PRE_FIELD_G} G', (min(p[0] for p in again), max(p[0] for p in again)))
@@ -1798,15 +1798,15 @@ SOURCE_REPLACE = (
         if not canvases:
             return
         fit, alpha0 = self._rte_auto_shown_fit(), self._rte_auto_alpha0()
-        points = [] if fit is None else [(rte_auto_fit_alpha(p[4], alpha0) % 360.0, p[1]) for p in self.rte_auto_data['v2w'].get(fit['field_index'], ())]
+        points = [] if fit is None else [(p[4], p[1]) for p in self.rte_auto_data['v2w'].get(fit['field_index'], ())]
         latest = fit is not None and self.__dict__.get('rte_auto_fit_shown') != fit['field_index']
-        rte_auto_draw_fit_plot(canvases[0], points, fit, None if fit is None else field_colors.get(round(fit['field_oe'], -2)), latest, self._draw_plot_grid, self._rte_auto_alpha0_warning())
+        rte_auto_draw_fit_plot(canvases[0], points, fit, None if fit is None else field_colors.get(round(fit['field_oe'], -2)), latest, self._draw_plot_grid, self._rte_auto_alpha0_warning(), alpha0, self._rte_auto_stage_range())
         rte_auto_draw_terms(canvases[1], fit)
     def _rte_auto_save_fit(self, folder):
         data = self.__dict__.get('rte_auto_data') or {}
         lines = self._rte_auto_lines()
         pre_scan = (self.__dict__.get('rte_auto_last_fit') or {}).get('angle_deg')
-        summary = dict(model="R_2w = A cos a + B cos 2a cos a + C cos 2a + D sin 2a + offset; a = -(stage angle) - alpha0 (the SHHV decks' fit, shv_field_series.py); the plots' a' = 180 deg - (stage angle - stage angle of the 2w maximum)",
+        summary = dict(model="R_2w = A cos a + B cos 2a cos a + C cos 2a + D sin 2a + offset; a = -(stage angle) - alpha0 (the SHHV decks' fit, shv_field_series.py); the plots are against the stage angle",
                        alpha0_deg=self._rte_auto_alpha0(), alpha0_warning=self._rte_auto_alpha0_warning() or None, alpha0_from='pre-scan' if self._rte_auto_number(self.__dict__.get('rte_auto_alpha0')) is None else 'box', sample=getattr(self.__dict__.get('rte_auto_sample'), 'get', lambda: None)(),
                        cross=getattr(self.__dict__.get('rte_auto_cross'), 'get', lambda: None)(), pads=self._rte_auto_pad_numbers(), hall_sign=self._rte_auto_hall_sign(),
                        maximum_stage_deg=None if pre_scan is None else pre_scan - data.get('shift_deg', 0.0), pre_scan_maximum_stage_deg=pre_scan, maximum_shift_deg=data.get('shift_deg', 0.0), R_AHE_ohm=self._rte_auto_number(self.__dict__.get('rte_auto_rahe')), mu0Hk_oe=self._rte_auto_number(self.__dict__.get('rte_auto_hk')),
@@ -2041,7 +2041,7 @@ SOURCE_REPLACE = (
         try:
             if step == 1:
                 self.rte_auto_last_fit = dict(auto['fit'])
-                self.rte_auto_data['maximum_deg'] = auto['fit']['angle_deg']
+                self.rte_auto_data['maximum_deg'], self.rte_auto_data['stage_range'] = auto['fit']['angle_deg'], tuple(auto['range'][:2])
                 if self._rte_auto_alpha0_warning():
                     self.thread_log(f'Auto-SHHV: {self._rte_auto_alpha0_warning()}')
                 self.rte_auto_data['pre2'] = [] if not second else self.rte_auto_data.get('pre2', [])
@@ -2239,18 +2239,6 @@ def rte_auto_range(maximum_deg: float, step_deg: float) -> tuple[float, float, f
 RTE_AUTO_SHIFT_MAX_DEG = 45.0
 
 
-def rte_auto_wrapped(points) -> list:
-    """The points with α' brought into 0° ... 360°, for the plots, as the lines to draw: [inside, moved] (user, 2026-12-19,
-    with an axis from -8° to 360°: "why the x-axis range is not from 0 to 360degrees?").  The re-fitted maximum moves a
-    sweep by a few degrees, and what then lies under 0° (or over 360°) belongs at the other end.  The moved points are a
-    line of their own: joined to the rest they drew a straight line across the whole plot while a sweep had only its
-    first points (user, with that picture: "why it like this? fix it").  Each line is in the order measured; an empty
-    one is left out.  Without a shift the sweep's 0° and 360° stay, in one line."""
-    inside = [(x, y) for x, y in points if 0.0 <= x <= 360.0]
-    moved = [(x % 360.0, y) for x, y in points if not 0.0 <= x <= 360.0]
-    return [line for line in (inside, moved) if line]
-
-
 def rte_auto_shift(sweeps) -> float:
     """How far (° of α') the 2ω maximum of the highest field's sweep is from 180°, where the pre-scan put it (user,
     2026-12-19: "seems also has a little shift, you can fit for the 2w maximum angle"; then, with the 7 kOe curve's
@@ -2347,14 +2335,14 @@ RTE_AUTO_SAMPLES = {"B23B": dict(RTE_AUTO_STACK_DEFAULTS, R_AHE_ohm="1.105", mu0
                     "B26B": dict(RTE_AUTO_STACK_DEFAULTS, R_AHE_ohm="1.608", mu0Hk_oe="7102")}
 RTE_AUTO_SAMPLE = "B23B"
 RTE_AUTO_FIT_MIN_POINTS = 12
-RTE_AUTO_PLOT_TITLES = ("V_2ω (SR830-1 Y) vs α", "V_ω (SR830-1 X) vs α", "Damping-like: R_2ω(DL+ANE) / R_AHE vs 1/(μ0H_k + μ0H)", "Field-like: R_2ω(FL+Oe) / R_PHE vs 1/μ0H")
+RTE_AUTO_PLOT_TITLES = ("V_2ω (SR830-1 Y) vs stage angle", "V_ω (SR830-1 X) vs stage angle", "Damping-like: R_2ω(DL+ANE) / R_AHE vs 1/(μ0H_k + μ0H)", "Field-like: R_2ω(FL+Oe) / R_PHE vs 1/μ0H")
 
 
 # The left column (user, 2026-12-20: "add one more column to show the 2w single curve fitting results pls. on the right";
 # "right button area show the A,B,C,D definition").  The terms, colours and dashes of the decks' figure; what each stands for as in
 # the analysis script's header (shv_field_series.py); C since 2026-12-20 (user: "C is a unconventional torque part"): H_DL^z is the
 # damping-like field of spins along z, which tilts m in the plane (Gong et al. 2026, Eq. 2).  A C that does not grow as 1/H is no torque.
-RTE_AUTO_FIT_TITLES = ("Single-field fit: V_2ω vs α", "Fit terms")
+RTE_AUTO_FIT_TITLES = ("Single-field fit: V_2ω vs stage angle", "Fit terms")
 RTE_AUTO_TERMS = (("A", "cos α", "#1f5fa8", (), "A = R_AHE H_DL / 2(H_k + H) + R_ANE: damping-like, ANE"),
                   ("B", "cos 2α cos α", "#2e9a5b", (), "B = R_PHE (H_FL + H_Oe) / H: field-like, Oersted"),
                   ("C", "cos 2α", "#a8840b", (8, 4), "C = R_PHE H_DLᶻ / H: unconventional torque (spins along z)"),
@@ -2654,8 +2642,8 @@ def rte_auto_draw_line_plot(canvas, points, line, x_label, y_label, text, grid, 
         rte_draw_subscript_text(canvas, left + 8, top + 10, text, anchor="w", fill="#d32f2f")
 
 
-def rte_auto_draw_fit_plot(canvas, points, fit, color, latest, grid, warning="") -> None:
-    """One field's V_2ω points (α in 0° ... 360°, V), the whole fit in black and its four terms, without the offset."""
+def rte_auto_draw_fit_plot(canvas, points, fit, color, latest, grid, warning="", alpha0=0.0, stage_range=(-360.0, 0.0)) -> None:
+    """One field's V_2ω points (stage angle, V), the whole fit in black and its four terms, without the offset."""
     if not callable(getattr(canvas, "create_line", None)) or not callable(getattr(canvas, "delete", None)):
         return
     canvas.delete("all")
@@ -2666,20 +2654,23 @@ def rte_auto_draw_fit_plot(canvas, points, fit, color, latest, grid, warning="")
     plot_width, plot_height = max(1, width - left - right), max(1, height - top - bottom)
     grid(canvas, left, top, plot_width, plot_height)
     canvas.create_rectangle(left, top, left + plot_width, top + plot_height, outline="#444444")
-    canvas.create_text(left + plot_width / 2, height - 12, text="α = -stage - α0 (°)")
-    to_x = lambda alpha: left + alpha / 360.0 * plot_width
-    for value in (0, 90, 180, 270, 360):
+    canvas.create_text(left + plot_width / 2, height - 12, text="Stage angle (°)")
+    stages = [stage for stage, _value in points]
+    x_min, x_max, x_ticks, x_step = angle_axis_ticks(min([*stage_range, *stages]), max([*stage_range, *stages]))
+    to_x = lambda stage: left + (stage - x_min) / (x_max - x_min) * plot_width
+    for value in x_ticks:
         canvas.create_line(to_x(value), top + plot_height, to_x(value), top + plot_height + 4)
-        canvas.create_text(to_x(value), top + plot_height + 15, text=str(value))
+        canvas.create_text(to_x(value), top + plot_height + 15, text=format_nice_tick(value, x_step))
     if fit is None or not points:
         canvas.create_text(left + plot_width / 2, top + plot_height / 2, text="Waiting for a field's sweep", fill="#666666")
         return
     volts = fit["current_ma"] * 1e-3        # V per ohm: the fit is of V / I_rms
-    alphas, rows = range(0, 361, 3), [rte_auto_model_row(alpha) for alpha in range(0, 361, 3)]
+    drawn = [x_min + (x_max - x_min) * n / 120.0 for n in range(121)]
+    rows = [rte_auto_model_row(rte_auto_fit_alpha(stage, alpha0)) for stage in drawn]
     terms = [[fit[name] * volts * row[index] for row in rows] for index, (name, *_rest) in enumerate(RTE_AUTO_TERMS)]
     whole = [sum(values) for values in zip(*terms)]
-    shown = [(alpha, value - fit["offset"] * volts) for alpha, value in points]
-    every = [value for _alpha, value in shown] + whole + [value for term in terms for value in term]
+    shown = [(stage, value - fit["offset"] * volts) for stage, value in points]
+    every = [value for _stage, value in shown] + whole + [value for term in terms for value in term]
     unit, factor = ("µV", 1e6) if max(abs(value) for value in every) >= 1e-6 else ("nV", 1e9)
     y_min, y_max, y_ticks, y_step = nice_linear_ticks(min(every) * factor, max(every) * factor)
     to_y = lambda value: top + (y_max - value * factor) / (y_max - y_min) * plot_height
@@ -2689,10 +2680,10 @@ def rte_auto_draw_fit_plot(canvas, points, fit, color, latest, grid, warning="")
         canvas.create_line(left - 4, to_y(value / factor), left, to_y(value / factor))
         canvas.create_text(left - 7, to_y(value / factor), text=format_nice_tick(value, y_step), anchor="e")
     for (_name, _shape, shade, dash, _means), term in zip(RTE_AUTO_TERMS, terms):
-        canvas.create_line(*(at for alpha, value in zip(alphas, term) for at in (to_x(alpha), to_y(value))), fill=shade, width=2, **({"dash": dash} if dash else {}))
-    for alpha, value in shown:
-        canvas.create_oval(to_x(alpha) - 3, to_y(value) - 3, to_x(alpha) + 3, to_y(value) + 3, outline=color or "#1976a3")
-    canvas.create_line(*(at for alpha, value in zip(alphas, whole) for at in (to_x(alpha), to_y(value))), fill="#000000", width=2)
+        canvas.create_line(*(at for stage, value in zip(drawn, term) for at in (to_x(stage), to_y(value))), fill=shade, width=2, **({"dash": dash} if dash else {}))
+    for stage, value in shown:
+        canvas.create_oval(to_x(stage) - 3, to_y(value) - 3, to_x(stage) + 3, to_y(value) + 3, outline=color or "#1976a3")
+    canvas.create_line(*(at for stage, value in zip(drawn, whole) for at in (to_x(stage), to_y(value))), fill="#000000", width=2)
     if warning:     # where the bad fit is seen (user, 2026-12-20, with such a plot: "fix it")
         canvas.create_text(left + plot_width / 2, top + 6, text=warning, fill="#c00000", width=plot_width - 12, anchor="n", justify="center")
 

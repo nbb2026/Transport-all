@@ -342,7 +342,9 @@ class TheFit(unittest.TestCase):
             nearest = min(zip(black[::2], black[1::2]), key=lambda at: abs(at[0] - x))
             self.assertLess(abs(nearest[1] - y), 5.0)
         blue = curves[app.RTE_AUTO_TERMS[0][2]]
-        self.assertEqual(min(range(len(blue) // 2), key=lambda n: blue[2 * n + 1]), 60, "A < 0: its maximum at 180°")
+        self.assertEqual(min(range(len(blue) // 2), key=lambda n: blue[2 * n + 1]), 60, "A < 0: its maximum at α = 180°, here stage -180°, the middle")
+        for label in ("-360", "-180", "0", "Stage angle (°)"):
+            self.assertIn(label, texts(plot))
         self.assertTrue(any("A = -140.0 ± 0.0 µΩ" in text for text in texts(terms)))
         self.assertTrue(any("B = +30.0 ± 0.0 µΩ" in text for text in texts(terms)))
         for tiny in (canvas(1, 1), canvas(120, 60)):
@@ -897,9 +899,11 @@ class TheWorkflow(ete.OuterScanTests):
         stages, values = zip(*pre[12][4]["pre-scan"])
         self.assertEqual([round(stage) for stage in stages], [-30 * n for n in range(13)], "against the stage's own angle")
         self.assertAlmostEqual(max(values), 2e-7 + 1e-6 * math.cos(math.radians(-90 + 95)), places=9)       # SR830-1's Y, as the fit uses
-        # From the field sequence's first point on: its sweeps, against α', and no pre-scan.
+        # From the field sequence's first point on: its sweeps, against the stage angle, and no pre-scan.
         after = first[max(index for index, entry in enumerate(first) if "pre-scan" in entry[1]) + 1:]
-        self.assertTrue(after and all("pre-scan" not in entry[1] and entry[2].startswith("α' (°)") and entry[3] == (0.0, 360.0) for entry in after))
+        self.assertTrue(after and all("pre-scan" not in entry[1] and entry[2] == "Stage angle (°)" and tuple(round(v) for v in entry[3]) == (-275, 85) for entry in after))
+        stages = [x for points in after[-1][4].values() for x, _y in points]
+        self.assertEqual((round(min(stages)), round(max(stages))), (-275, 85), "the raw angles")
         self.assertEqual(sum(after[0][1].values()), 1)
         self.assertTrue(all(entry[0] != 1 or "pre-scan" not in entry[1] for entry in drawn), "the 1ω plot never shows it")
         self.assertEqual(len(panel.rte_auto_data["pre"]), 13)
@@ -1053,15 +1057,9 @@ class TheWorkflow(ete.OuterScanTests):
         source = inspect.getsource(app.RTEPanel).replace('"', "'")
         self.assertIn("rte_auto_field_fit([rte_auto_fit_alpha(p[4], alpha0) for p in points]", source)       # since 2026-12-20 the decks' angle, α = -stage - α0
         self.assertIn("alphas, resistances = [rte_auto_fit_alpha(p[4], self._rte_auto_alpha0()) for p in data['v1w']]", source)
-        self.assertIn("in enumerate(rte_auto_wrapped([(p[0], p[1]) for p in points])):", source)        # the plots: the sweep's own 0° ... 360° (user: "make -90.7 to 0, 269.3 to 360 is okay")
-        # The plots stay on 0° ... 360° (user, 2026-12-19: "why the x-axis range is not from 0 to 360degrees?").
-        self.assertEqual(app.rte_auto_wrapped([(0.0, 1), (180.0, 2), (360.0, 3)]), [[(0.0, 1), (180.0, 2), (360.0, 3)]], "no shift: as measured, both ends, one line")
-        self.assertEqual(app.rte_auto_wrapped([(352.0, 9), (172.0, 5), (-8.0, 1), (-3.0, 2)]), [[(352.0, 9), (172.0, 5)], [(352.0, 1), (357.0, 2)]])
-        self.assertEqual(app.rte_auto_wrapped([(368.0, 9), (188.0, 5), (8.0, 1)]), [[(188.0, 5), (8.0, 1)], [(8.0, 9)]])
-        self.assertEqual(app.rte_auto_wrapped([]), [])
-        # A sweep that has only begun, its first point moved to the other end: two lines, none across the plot
-        # (user, 2026-12-19, with a straight line from 0° to 360°: "why it like this? fix it").
-        self.assertEqual(app.rte_auto_wrapped([(364.0, 4.6e-7), (359.0, 4.7e-7), (354.0, 4.8e-7)]), [[(359.0, 4.7e-7), (354.0, 4.8e-7)], [(4.0, 4.6e-7)]])
+        # The plots: the stage's own angle (user, 2026-12-20: "for the x-axis, all use raw stage angle in the program").
+        self.assertIn("series[name], colors[name] = [(p[4], p[1]) for p in points]", source)
+        self.assertFalse(hasattr(app, "rte_auto_wrapped"))
 
     def test_the_fields_have_the_decks_colours_and_a_colour_bar(self):
         """User, 2026-12-19, with the deck's figure (1 kOe dark blue ... 7 kOe dark red and its bar): "you can use the colour

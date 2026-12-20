@@ -128,9 +128,8 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   using the B26B parameters."; "for this fitting, no need to know current direction"; "the parameter boxes should only
   input R_AHE, u_0Hk. no ξ_DL. the ξ_DL is the output by the program."). On that tab the plot area has, right of
   the single-field fit (below), 2 x 2 plots:
-  V_2ω (SR830-1 Y) vs α' for each field, V_ω (SR830-1 X) vs α', A / R_AHE against 1/(μ0H_k + μ0H), B / R_PHE against
-  1/μ0H. In the plots α' = 180° - (stage angle - stage angle of the pre-scan's 2ω maximum, the maximum of its A cos α
-  term). Each field's sweep is fitted with A cos α + B cos 2α cos α + C cos 2α + D sin 2α + offset, α = -stage - α0
+  V_2ω (SR830-1 Y) for each field and V_ω (SR830-1 X) against the stage angle, A / R_AHE against 1/(μ0H_k + μ0H), B / R_PHE against
+  1/μ0H. All angle plots have the raw stage angle on their axis (since 2026-12-20). Each field's sweep is fitted with A cos α + B cos 2α cos α + C cos 2α + D sin 2α + offset, α = -stage - α0
   with α0 typed in the "Fit α0" box (the pads' direction, table below; the SHHV decks' fit, since 2026-12-20), when the next field starts (R = V / I_rms), so the
   two line plots get a point after each field. Damping-like: straight line with a free intercept through the fields
   of 990 Oe and above (the others hollow), H_DL = 2 x slope, ξ_DL = (2e/ħ) μ0M_s t_Py H_DL / J_c with the Py's

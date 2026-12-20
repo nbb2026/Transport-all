@@ -65,8 +65,9 @@ class TheFit(unittest.TestCase):
     """User, 2026-12-19: "when finish scan, direct fit and plot the R2w_FL & R2w_DL, add a input of parameters, default
     using the B26B parameters."; "the parameter boxes should only input R_AHE, u_0Hk. no ξ_DL. the ξ_DL is the output"."""
 
-    def test_the_defaults_are_b26bs(self):
-        self.assertEqual((app.RTE_AUTO_RAHE_OHM, app.RTE_AUTO_HK_OE, app.RTE_AUTO_MS_T, app.RTE_AUTO_PY_NM, app.RTE_AUTO_LINE_MIN_FIELD_OE), ("1.6", "7100", "1", "6", 995.0), 'user, 2026-12-19: "1.6, 7100 default"')
+    def test_the_defaults_are_b23bs(self):
+        self.assertEqual((app.RTE_AUTO_RAHE_OHM, app.RTE_AUTO_HK_OE, app.RTE_AUTO_MS_T, app.RTE_AUTO_PY_NM, app.RTE_AUTO_SOURCE_NM, app.RTE_AUTO_ALPHA0_DEG, app.RTE_AUTO_LINE_MIN_FIELD_OE),
+                         ("1.105", "7371", "1", "6", 14.1, "0", 990.0), 'user, 2026-12-20: "default parameters use B23B\'s pls."; the decks\' FIT_FLOOR 990 Oe')
         # User, 2026-12-19: "make the magnetisation and thickness of the Py layer also as input pls. also set a default
         # values."  The defaults give the analysis scripts' 0.2406 per Oe at 1.5 mA; ξ ∝ M_s, and ∝ 1 / current.
         self.assertAlmostEqual(app.rte_auto_xi_per_oe(0.99, 6.0, 1.5, source_nm=14.1), 0.2406, places=4)
@@ -130,6 +131,34 @@ class TheFit(unittest.TestCase):
         self.assertAlmostEqual(app.rte_auto_lines(fits, rahe, hk, rphe, 1.5)["fl_line"][0] * rphe, both["fl_line"][0], msg="the same line, over R_PHE")
         self.assertAlmostEqual(early["fl_points"][0][1], fits[0]["B"])
         self.assertEqual(app.rte_auto_lines(fits, None, hk, rphe, 1.5)["dl_points"], [])
+
+    def test_the_fit_is_the_decks(self):
+        """User, 2026-12-20, by the data session: "make the Auto-SHHV fit in Transport_RT use the same fit as the SHHV decks".
+        α = -stage - α0 with α0 typed; per-field standard errors; the lines' errors as shhv_cross_slide.py.  The deck's
+        numbers for B23B-0C AutoSHHV_20261219_220809 (A 7000 Oe -141.0 µΩ, H_DL -0.03 ± 0.20 Oe, H_FL + H_Oe
+        +0.275 ± 0.016 Oe) were matched on the real files before this test was written; here made-up data."""
+        self.assertEqual(app.rte_auto_fit_alpha(-90.0, 0.0), 90.0)
+        self.assertEqual(app.rte_auto_fit_alpha(-90.0, -90.0), 180.0)
+        inverse = app.rte_auto_inverse([[4.0, 7.0], [2.0, 6.0]])
+        for got, want in zip(sum(inverse, []), (0.6, -0.7, -0.2, 0.4)):
+            self.assertAlmostEqual(got, want)
+        alphas = [5.0 * n for n in range(72)]
+        noise = [1e-6 * math.sin(7.3 * n) for n in range(72)]
+        fit = app.rte_auto_field_fit(alphas, [2e-4 * math.cos(math.radians(a)) + e for a, e in zip(alphas, noise)])
+        squares = sum((e - fit["offset"] - fit["A"] * math.cos(math.radians(a)) - fit["B"] * (2 * math.cos(math.radians(a)) ** 3 - math.cos(math.radians(a))) - fit["C"] * math.cos(math.radians(2 * a)) - fit["D"] * math.sin(math.radians(2 * a)) + 2e-4 * math.cos(math.radians(a))) ** 2 for a, e in zip(alphas, noise))
+        self.assertGreater(fit["A_se"], 0.0)
+        self.assertAlmostEqual(fit["offset_se"], math.sqrt(squares / (72 - 5) / 72), delta=1e-12, msg="even angles: the offset's error is σ/√n")
+        rahe, hk = 1.105, 7371.0
+        fields = (7000.0, 5000.0, 3000.0, 1000.0)
+        fits = [dict(field_oe=h, A=-1.4e-4 + d, A_se=5e-6, B=0.32 * 0.27 / h, B_se=1e-6) for h, d in zip(fields, (1e-6, -1e-6, 1e-6, -1e-6))]
+        lines = app.rte_auto_lines(fits, rahe, hk, 0.32, 1.5, 0.99, 6.0, source_nm=14.1)
+        xs = [1e4 / (hk + h) for h in fields]
+        sxx = sum(x * x for x in xs) - sum(xs) ** 2 / 4
+        self.assertAlmostEqual(lines["H_DL_se_oe"], 2e4 * math.sqrt((5e-6 / rahe) ** 2 / sxx), places=9, msg="the points' errors are above their scatter: they decide")
+        self.assertAlmostEqual(lines["xi_DL_se"], 0.2406 * lines["H_DL_se_oe"], places=4)
+        self.assertAlmostEqual(lines["H_FL_plus_Oe_oe"], 0.27, places=9)
+        self.assertAlmostEqual(lines["H_FL_plus_Oe_se_oe"], 1e4 * math.sqrt((1e-6 / 0.32) ** 2 / sum((1e4 / h) ** 2 for h in fields)), places=9)
+        self.assertIsNone(app.rte_auto_lines(fits, rahe, hk, None, 1.5)["H_FL_plus_Oe_se_oe"])
 
     def test_the_line_plot_draws_points_line_and_result(self):
         from unittest.mock import Mock
@@ -293,9 +322,10 @@ class TheWorkflow(ete.OuterScanTests):
         numbers in the result line and in AutoSHHV_fit_<date>_<time>.json beside the runs."""
         h = self.make_auto(maximum=-90.0, model=True)
         panel = h.panel
-        self.assertEqual((panel.rte_auto_rahe.get(), panel.rte_auto_hk.get(), panel.rte_auto_ms.get(), panel.rte_auto_py.get()), ("1.6", "7100", "1", "6"))
+        self.assertEqual((panel.rte_auto_rahe.get(), panel.rte_auto_hk.get(), panel.rte_auto_ms.get(), panel.rte_auto_py.get(), panel.rte_auto_alpha0.get()), ("1.105", "7371", "1", "6", "0"))
         panel.rte_auto_rahe.set("1.6083")       # the sample of this test
         panel.rte_auto_hk.set("7102")
+        panel.rte_auto_alpha0.set("-90")        # the made-up sample's current direction: the fit's α = -stage - α0 is then the α' of its model (2ω maximum at stage -90°)
         seen = []
         real = panel._rte_auto_fit_fields
 
@@ -319,9 +349,9 @@ class TheWorkflow(ete.OuterScanTests):
             lines = panel._rte_auto_lines()
             self.assertAlmostEqual(lines["H_DL_oe"], t["h_dl"], delta=0.05)
             self.assertAlmostEqual(lines["xi_DL"], app.rte_auto_xi_per_oe(1.0, 6.0, 1.5) * t["h_dl"], delta=0.02)
-            self.assertAlmostEqual(app.rte_auto_xi_per_oe(1.0, 6.0, 1.5), 0.2424, places=3)
+            self.assertAlmostEqual(app.rte_auto_xi_per_oe(1.0, 6.0, 1.5), 0.2430, places=3)      # μ0M_s 1 T, B23B SRO 14.1 nm
             self.assertAlmostEqual(lines["H_FL_plus_Oe_oe"], t["h_fl"], delta=0.002)
-            self.assertRegex(panel.rte_auto_result.get(), r"^H_DL = -4\.0\d\d Oe, ξ_DL = -0\.9[67]\d; H_FL \+ H_Oe = 0\.300 Oe; R_PHE = 50 mΩ$")
+            self.assertRegex(panel.rte_auto_result.get(), r"^H_DL = -4\.0\d ± 0\.\d\d Oe, ξ_DL = -0\.9[67]\d ± 0\.\d{3}; H_FL \+ H_Oe = \+0\.300 ± 0\.\d{3} Oe; R_PHE = 50 mΩ$")
             saved = [path for path in self.auto_folder(h).iterdir() if path.suffix == ".json"]
             self.assertEqual(len([path for path in self.auto_folder(h).iterdir() if path.is_dir()]), 4, "the four runs beside the fit")
             self.assertEqual(len(saved), 1)
@@ -329,15 +359,17 @@ class TheWorkflow(ete.OuterScanTests):
             summary = json.loads(saved[0].read_text(encoding="utf-8"))
             self.assertAlmostEqual(summary["H_DL_oe"], lines["H_DL_oe"])
             self.assertEqual((summary["R_AHE_ohm"], summary["mu0Hk_oe"], summary["Py_mu0Ms_T"], summary["Py_thickness_nm"], len(summary["fields"])), (1.6083, 7102.0, 1.0, 6.0, 2))
+            self.assertEqual(summary["alpha0_deg"], -90.0)
+            self.assertIn("a = -(stage angle) - alpha0", summary["model"])
             # Half the magnetisation in its box: half the efficiency, the same H_DL; an unreadable box: H_DL without ξ_DL.
             panel.rte_auto_ms.set("0.5")
             self.assertAlmostEqual(panel._rte_auto_lines()["xi_DL"], lines["xi_DL"] / 2.0, delta=0.001)
             self.assertAlmostEqual(panel._rte_auto_lines()["H_DL_oe"], lines["H_DL_oe"])
             panel.rte_auto_ms.set("")
             panel._rte_auto_redraw()
-            self.assertRegex(panel.rte_auto_result.get(), r"^H_DL = -4\.0\d\d Oe; H_FL")
+            self.assertRegex(panel.rte_auto_result.get(), r"^H_DL = -4\.0\d ± 0\.\d\d Oe; H_FL")
             panel.rte_auto_ms.set("1")
-            self.assertEqual({name: variable.get() for name, variable in panel.rte_auto_stack.items()}, dict(py_rho="70", source_nm="14", source_rho="250", width_um="10"))
+            self.assertEqual({name: variable.get() for name, variable in panel.rte_auto_stack.items()}, dict(py_rho="70", source_nm="14.1", source_rho="250", width_um="10"))
             self.assertEqual(summary["Jc_inputs"]["width_um"], 10.0)
             panel.rte_auto_stack["width_um"].set("20")
             self.assertAlmostEqual(panel._rte_auto_lines()["xi_DL"], lines["xi_DL"] * 2.0, delta=0.002)
@@ -511,7 +543,7 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIs(in_stage[1].options["textvariable"], panel.rte_stage_target)
         self.assertEqual([w.options["command"] for w in in_stage[2:5]], [panel._rte_stage_move, panel._rte_stage_stop, panel._rte_stage_go_to_zero])
         self.assertEqual([w.options.get("text") for w in ete.Recorder.made if w.parent is boxes and w.options.get("text")],
-                         ["R_AHE:", "Ω", "μ0H_k:", "Oe", "Py μ0M_s:", "T", "Py t:", "nm", "Py ρ:", "µΩ·cm", "SRO t:", "nm", "SRO ρ:", "µΩ·cm", "Bar width:", "µm"],
+                         ["R_AHE:", "Ω", "μ0H_k:", "Oe", "Py μ0M_s:", "T", "Py t:", "nm", "Py ρ:", "µΩ·cm", "SRO t:", "nm", "SRO ρ:", "µΩ·cm", "Bar width:", "µm", "Fit α0:", "°"],
                          'user, 2026-12-19: "put the unit on the right of input pls."')
         in_boxes = [w for w in ete.Recorder.made if w.parent is boxes]
         self.assertEqual([w.grid_options.get("column") for w in in_boxes[:6]], [0, 1, 2, 3, 4, 5], "name, box, unit")
@@ -798,8 +830,8 @@ class TheWorkflow(ete.OuterScanTests):
         for key, value in (("A", -1.0), ("B", 0.3), ("C", 0.1), ("D", 0.0)):
             self.assertAlmostEqual(found[key], value * 2e-7 / 1.5e-3, delta=3e-7, msg=key)
         source = inspect.getsource(app.RTEPanel).replace('"', "'")
-        self.assertIn("rte_auto_field_fit([p[0] - shift for p in points]", source)
-        self.assertIn("rte_auto_rphe([p[0] - data.get('shift_deg', 0.0) for p in data['v1w']]", source)
+        self.assertIn("rte_auto_field_fit([rte_auto_fit_alpha(p[4], alpha0) for p in points]", source)       # since 2026-12-20 the decks' angle, α = -stage - α0
+        self.assertIn("rte_auto_rphe([rte_auto_fit_alpha(p[4], self._rte_auto_alpha0()) for p in data['v1w']]", source)
         self.assertIn("in enumerate(rte_auto_wrapped([(p[0], p[1]) for p in points])):", source)        # the plots: the sweep's own 0° ... 360° (user: "make -90.7 to 0, 269.3 to 360 is okay")
         # The plots stay on 0° ... 360° (user, 2026-12-19: "why the x-axis range is not from 0 to 360degrees?").
         self.assertEqual(app.rte_auto_wrapped([(0.0, 1), (180.0, 2), (360.0, 3)]), [[(0.0, 1), (180.0, 2), (360.0, 3)]], "no shift: as measured, both ends, one line")

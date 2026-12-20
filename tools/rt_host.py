@@ -1309,20 +1309,22 @@ SOURCE_REPLACE = (
     ("    def _rte_apply_pulse(self):\n", r"""    def _rte_auto_build_plots(self):
         self.rte_auto_rahe, self.rte_auto_hk, self.rte_auto_result = tk.StringVar(value=RTE_AUTO_RAHE_OHM), tk.StringVar(value=RTE_AUTO_HK_OE), tk.StringVar(value='')
         self.rte_auto_ms, self.rte_auto_py = tk.StringVar(value=RTE_AUTO_MS_T), tk.StringVar(value=RTE_AUTO_PY_NM)
+        self.rte_auto_alpha0 = tk.StringVar(value=RTE_AUTO_ALPHA0_DEG)
         frame = ttk.Frame(self.ppms_plot_frame)
         top = self._rte_auto_build_controls()
         self.rte_auto_stack = dict(py_rho=tk.StringVar(value=f'{RTE_AUTO_PY_RHO_UOHM_CM:g}'), source_nm=tk.StringVar(value=f'{RTE_AUTO_SOURCE_NM:g}'), source_rho=tk.StringVar(value=f'{RTE_AUTO_SOURCE_RHO_UOHM_CM:g}'),
                                    width_um=tk.StringVar(value=f'{RTE_AUTO_BAR_WIDTH_UM:g}'))
         # The unit right of its box (user, 2026-12-19, with the boxes: "put the unit on the right of input pls.").
         boxes = (('R_AHE:', 'Ω', self.rte_auto_rahe), ('μ0H_k:', 'Oe', self.rte_auto_hk), ('Py μ0M_s:', 'T', self.rte_auto_ms), ('Py t:', 'nm', self.rte_auto_py),
-                 ('Py ρ:', 'µΩ·cm', self.rte_auto_stack['py_rho']), ('SRO t:', 'nm', self.rte_auto_stack['source_nm']), ('SRO ρ:', 'µΩ·cm', self.rte_auto_stack['source_rho']), ('Bar width:', 'µm', self.rte_auto_stack['width_um']))
+                 ('Py ρ:', 'µΩ·cm', self.rte_auto_stack['py_rho']), ('SRO t:', 'nm', self.rte_auto_stack['source_nm']), ('SRO ρ:', 'µΩ·cm', self.rte_auto_stack['source_rho']), ('Bar width:', 'µm', self.rte_auto_stack['width_um']),
+                 ('Fit α0:', '°', self.rte_auto_alpha0))
         for index, (text, unit, variable) in enumerate(boxes):
             column = index % 4
             rte_subscript_label(top, text).grid(row=index // 4, column=3 * column, padx=(8 if column else 2, 2), sticky='e')
             ttk.Entry(top, textvariable=variable, width=7).grid(row=index // 4, column=3 * column + 1)
             ttk.Label(top, text=unit).grid(row=index // 4, column=3 * column + 2, padx=(2, 0), sticky='w')
             if callable(getattr(variable, 'trace_add', None)):      # the window-free tests' stand-ins have none
-                variable.trace_add('write', lambda *_: self._rte_auto_redraw())
+                variable.trace_add('write', lambda *_, refit=variable is self.rte_auto_alpha0: self._rte_auto_refit() if refit else self._rte_auto_redraw())
         if isinstance(self.rte_auto_side, tk.Widget):       # drawn, for the subscripts of H_DL, ξ_DL, ...
             label = self.rte_auto_result_canvas = tk.Canvas(self.rte_auto_side, width=1, height=int(1.4 * tkfont.nametofont('TkDefaultFont', root=self.root).metrics('linespace')) + 2, highlightthickness=0, borderwidth=0,
                                                             background=ttk.Style(self.root).lookup('TFrame', 'background') or self.root.cget('background'))
@@ -1596,7 +1598,7 @@ SOURCE_REPLACE = (
         stage, value, current, field = row.get('stage_angle_deg'), row.get(prefix + ('y_v' if auto['step'] == 2 else 'x_v')), row.get('6221_current_rms_ma'), row.get('measured_field_g')
         if not all(isinstance(number, (int, float)) and math.isfinite(number) for number in (stage, value, current, field)) or not current:
             return
-        point = (rte_auto_alpha(stage, auto['fit']['angle_deg']), value, current, abs(field))
+        point = (rte_auto_alpha(stage, auto['fit']['angle_deg']), value, current, abs(field), stage)     # α' for the plots; the stage angle for the fit
         if auto['step'] == 2:
             sweeps, index = data['v2w'], row.get('outer_field_index')
             fresh = index not in sweeps
@@ -1611,10 +1613,11 @@ SOURCE_REPLACE = (
         if data is None:
             return
         fits, sweeps = [], list(data['v2w'].items())[:-1 if but_last else None]
-        shift = data['shift_deg'] = rte_auto_shift([points for _index, points in sweeps])
+        data['shift_deg'] = rte_auto_shift([points for _index, points in sweeps])      # reported only: the fit's angle is the decks'
+        alpha0 = self._rte_auto_alpha0()
         for index, points in sweeps:
             try:
-                fit = rte_auto_field_fit([p[0] - shift for p in points], [p[1] / (p[2] * 1e-3) for p in points])
+                fit = rte_auto_field_fit([rte_auto_fit_alpha(p[4], alpha0) for p in points], [p[1] / (p[2] * 1e-3) for p in points])
             except ValueError:
                 continue
             fits.append(dict(fit, field_index=index, field_oe=sum(p[3] for p in points) / len(points), current_ma=sum(p[2] for p in points) / len(points)))
@@ -1624,9 +1627,20 @@ SOURCE_REPLACE = (
         if data is None:
             return
         try:
-            data['rphe_ohm'] = rte_auto_rphe([p[0] - data.get('shift_deg', 0.0) for p in data['v1w']], [p[1] / (p[2] * 1e-3) for p in data['v1w']])
+            data['rphe_ohm'] = rte_auto_rphe([rte_auto_fit_alpha(p[4], self._rte_auto_alpha0()) for p in data['v1w']], [p[1] / (p[2] * 1e-3) for p in data['v1w']])
         except ValueError as error:
             self.thread_log(f'Auto-SHHV: R_PHE not found from the 1ω scan ({error})')
+    def _rte_auto_alpha0(self):
+        value = self._rte_auto_number(self.__dict__.get('rte_auto_alpha0'))
+        return float(RTE_AUTO_ALPHA0_DEG) if value is None else value
+    def _rte_auto_refit(self):       # a new α0 typed: the sweeps so far are fitted again (a sweep still being measured is left out)
+        data, auto = self.__dict__.get('rte_auto_data'), self.__dict__.get('rte_auto') or {}
+        if data:
+            if data.get('v2w'):
+                self._rte_auto_fit_fields(but_last=auto.get('step') == 2)
+            if data.get('v1w') and data.get('rphe_ohm') is not None:
+                self._rte_auto_fit_rphe()
+        self._rte_auto_redraw()
     def _rte_auto_stack_numbers(self):
         return {name: self._rte_auto_number(variable) for name, variable in (self.__dict__.get('rte_auto_stack') or {}).items()}
     def _rte_auto_lines(self):
@@ -1667,9 +1681,9 @@ SOURCE_REPLACE = (
         lines = self._rte_auto_lines()
         said = []
         if lines['H_DL_oe'] is not None:
-            said.append(f"H_DL = {lines['H_DL_oe']:.3f} Oe" + (f", ξ_DL = {lines['xi_DL']:.3f}" if lines['xi_DL'] is not None else ''))
+            said.append(f"H_DL = {lines['H_DL_oe']:+.2f} ± {lines['H_DL_se_oe']:.2f} Oe" + (f", ξ_DL = {lines['xi_DL']:+.3f} ± {lines['xi_DL_se']:.3f}" if lines['xi_DL'] is not None else ''))
         if lines['H_FL_plus_Oe_oe'] is not None:
-            said.append(f"H_FL + H_Oe = {lines['H_FL_plus_Oe_oe']:.3f} Oe")
+            said.append(f"H_FL + H_Oe = {lines['H_FL_plus_Oe_oe']:+.3f} ± {lines['H_FL_plus_Oe_se_oe']:.3f} Oe")
         if data.get('rphe_ohm'):
             said.append(f"R_PHE = {data['rphe_ohm'] * 1e3:.4g} mΩ")
         self.rte_auto_result.set('; '.join(said))
@@ -1682,16 +1696,17 @@ SOURCE_REPLACE = (
                                 '1/(μ0H_k + μ0H) (1/T)', 'A (10⁻³)', said[0] if lines['H_DL_oe'] is not None else '', self._draw_plot_grid, y_span=RTE_AUTO_DL_Y_SPAN, y_tick=RTE_AUTO_DL_Y_TICK)
         rte_auto_draw_line_plot(canvases[3], by_field(lines['fl_points']), lines['fl_line'] and tuple(1e3 * value for value in lines['fl_line']),
                                 '1/μ0H (1/T)', 'B (10⁻³)',
-                                f"H_FL + H_Oe = {lines['H_FL_plus_Oe_oe']:.3f} Oe" if lines['H_FL_plus_Oe_oe'] is not None else 'H_FL + H_Oe after the 1ω scan (R_PHE)' if lines['fl_line'] else '', self._draw_plot_grid)
+                                f"H_FL + H_Oe = {lines['H_FL_plus_Oe_oe']:+.3f} ± {lines['H_FL_plus_Oe_se_oe']:.3f} Oe" if lines['H_FL_plus_Oe_oe'] is not None else 'H_FL + H_Oe after the 1ω scan (R_PHE)' if lines['fl_line'] else '', self._draw_plot_grid)
     def _rte_auto_save_fit(self, folder):
         data = self.__dict__.get('rte_auto_data') or {}
         lines = self._rte_auto_lines()
         pre_scan = (self.__dict__.get('rte_auto_last_fit') or {}).get('angle_deg')
-        summary = dict(model="R_2w = A cos a' + B (2cos^3 a' - cos a') + C cos 2a' + D sin 2a' + offset; a' = 180 deg - (stage angle - stage angle of the 2w maximum)",
+        summary = dict(model="R_2w = A cos a + B (2cos^3 a - cos a) + C cos 2a + D sin 2a + offset; a = -(stage angle) - alpha0 (the SHHV decks' fit, shv_field_series.py); the plots' a' = 180 deg - (stage angle - stage angle of the 2w maximum)",
+                       alpha0_deg=self._rte_auto_alpha0(),
                        maximum_stage_deg=None if pre_scan is None else pre_scan - data.get('shift_deg', 0.0), pre_scan_maximum_stage_deg=pre_scan, maximum_shift_deg=data.get('shift_deg', 0.0), R_AHE_ohm=self._rte_auto_number(self.__dict__.get('rte_auto_rahe')), mu0Hk_oe=self._rte_auto_number(self.__dict__.get('rte_auto_hk')),
                        R_PHE_ohm=data.get('rphe_ohm'), fields=data.get('fits') or [], line_min_field_oe=RTE_AUTO_LINE_MIN_FIELD_OE, Py_mu0Ms_T=self._rte_auto_number(self.__dict__.get('rte_auto_ms')), Py_thickness_nm=self._rte_auto_number(self.__dict__.get('rte_auto_py')),
                        Jc_inputs=dict(self._rte_auto_stack_numbers(), units='py_rho and source_rho in uOhm cm, source_nm in nm, width_um in um', current='peak, sqrt(2) x rms'),
-                       **{key: lines[key] for key in ('dl_line', 'fl_line', 'H_DL_oe', 'xi_DL', 'H_FL_plus_Oe_oe')})
+                       **{key: lines[key] for key in ('dl_line', 'fl_line', 'H_DL_oe', 'H_DL_se_oe', 'xi_DL', 'xi_DL_se', 'H_FL_plus_Oe_oe', 'H_FL_plus_Oe_se_oe')})
         path = Path(folder) / time.strftime('AutoSHHV_fit_%Y%m%d_%H%M%S.json')
         try:
             path.write_text(json.dumps(summary, indent=1), encoding='utf-8')
@@ -1922,7 +1937,7 @@ SOURCE_REPLACE = (
                 self.rte_auto_data['pre2'] = [] if not second else self.rte_auto_data.get('pre2', [])
             if step == 2:
                 self._rte_auto_fit_fields()
-                self.thread_log(f"Auto-SHHV: the field sweeps put the 2ω maximum {self.rte_auto_data.get('shift_deg', 0.0):+.2f}° of α' from the pre-scan's; the plots and the fit count α' from the sweeps' maximum")
+                self.thread_log(f"Auto-SHHV: the field sweeps put the 2ω maximum {self.rte_auto_data.get('shift_deg', 0.0):+.2f}° of α' from the pre-scan's; the fit counts α = -stage - α0 with α0 = {self._rte_auto_alpha0():g}° (the decks' fit)")
             if step >= len(RTE_AUTO_STEPS):
                 self._rte_auto_fit_rphe()
                 self._rte_auto_redraw()
@@ -2127,18 +2142,24 @@ def rte_auto_shift(sweeps) -> float:
 #                 H_DL = 2 x slope; ξ_DL = (2e/ħ) μ0M_s t_Py H_DL / J_c (user, 2026-12-19: "make the magnetisation and
 #                 thickness of the Py layer also as input pls. also set a default values."), with J_c the peak current
 #                 density in the SRO: √2 I_rms x SRO's share of the sheet conductance / (bar width x SRO thickness).
-#                 With μ0M_s 0.99 T and SRO 14.1 nm it is the analysis's 0.2406 per Oe at 1.5 mA; with the defaults 0.2424.
+#                 With μ0M_s 0.99 T and SRO 14.1 nm it is the analysis's 0.2406 per Oe at 1.5 mA; with the defaults (1 T, 14.1 nm) 0.2430.
 #   field-like:   B / R_PHE against 1/μ0H, line through the origin, same fields; H_FL + H_Oe = slope;
 #                 R_PHE = the sin 2α' amplitude of R_ω = V_ω,X / I_rms (Fourier series to the 4th order) of the 1ω scan.
-RTE_AUTO_RAHE_OHM = "1.6"               # user, 2026-12-19, with the two boxes: "1.6, 7100 default" (was B26B's 1.6083)
-RTE_AUTO_HK_OE = "7100"                 # same request (was B26B's 7102, its PPMS2 AHE)
+RTE_AUTO_RAHE_OHM = "1.105"             # B23B (user, 2026-12-20: "default parameters use B23B's pls."); was 1.6 (B26B)
+RTE_AUTO_HK_OE = "7371"                 # B23B, same request; was 7100 (B26B)
 RTE_AUTO_MS_T = "1"                     # μ0M_s of the Py (T); user, 2026-12-19: "Py default u0Ms use 1 T pls, SRO 14nm." (the analysis: 0.99 T, 14.1 nm)
 RTE_AUTO_PY_NM = "6"
 RTE_AUTO_BAR_WIDTH_UM = 10.0            # the rest of J_c, boxes too (user, 2026-12-19: "yes, add those boxes too with default values pls including SRO, Py thickness and its resistivity."); the analysis scripts' SRO/BFO/Py bars
-RTE_AUTO_SOURCE_NM = 14.0
+RTE_AUTO_SOURCE_NM = 14.1       # B23B's SRO (2026-12-20; was 14, user 2026-12-19)
 RTE_AUTO_SOURCE_RHO_UOHM_CM = 250.0
 RTE_AUTO_PY_RHO_UOHM_CM = 70.0
-RTE_AUTO_LINE_MIN_FIELD_OE = 995.0      # the 1000 G step reads 999 Oe and belongs to the line
+RTE_AUTO_LINE_MIN_FIELD_OE = 990.0      # the 1000 G step reads 999 Oe and belongs to the line (the decks' FIT_FLOOR=990)
+# Since 2026-12-20 the fit is the SHHV decks' (user, by the data session: "make the Auto-SHHV fit in Transport_RT use the same
+# fit as the SHHV decks"): α = -stage - α0, α0 typed (the pad geometry: 0 for 13→11 and 11→13 on B23B-0C, -90 for 12→10),
+# not the 2ω maximum (on B23B-0C 2026-12-19 that was 9.5° off and gave H_DL +0.115 Oe for the decks' -0.03 ± 0.20);
+# standard errors per field from s² inv(XᵀX); the line's slope error from max(residual variance, mean of the points'
+# errors²) inv(XᵀX), as shhv_cross_slide.py.  The 2ω maximum still places the scan range and the plots' α'.
+RTE_AUTO_ALPHA0_DEG = "0"
 RTE_AUTO_FIT_MIN_POINTS = 12
 RTE_AUTO_PLOT_TITLES = ("V_2ω (SR830-1 Y) vs α", "V_ω (SR830-1 X) vs α", "Damping-like: R_2ω(DL+ANE) / R_AHE vs 1/(μ0H_k + μ0H)", "Field-like: R_2ω(FL+Oe) / R_PHE vs 1/μ0H")
 
@@ -2164,6 +2185,28 @@ def rte_auto_alpha(stage_deg: float, maximum_deg: float) -> float:
     return 180.0 - (float(stage_deg) - float(maximum_deg))
 
 
+def rte_auto_fit_alpha(stage_deg: float, alpha0_deg: float) -> float:
+    return -float(stage_deg) - float(alpha0_deg)
+
+
+def rte_auto_inverse(matrix) -> list:
+    """The inverse of a small square matrix (Gauss-Jordan with pivoting)."""
+    count = len(matrix)
+    rows = [list(map(float, row)) + [float(i == j) for j in range(count)] for i, row in enumerate(matrix)]
+    for column in range(count):
+        pivot = max(range(column, count), key=lambda row: abs(rows[row][column]))
+        if abs(rows[pivot][column]) < 1e-12:
+            raise ValueError("the angles do not determine the fit")
+        rows[column], rows[pivot] = rows[pivot], rows[column]
+        lead = rows[column][column]
+        rows[column] = [value / lead for value in rows[column]]
+        for row in range(count):
+            if row != column:
+                factor = rows[row][column]
+                rows[row] = [a - factor * b for a, b in zip(rows[row], rows[column])]
+    return [row[count:] for row in rows]
+
+
 def rte_auto_field_fit(alphas_deg, resistances) -> dict:
     """A, B, C, D and the offset of R_2ω(α') at one field (ohm)."""
     if len(alphas_deg) < RTE_AUTO_FIT_MIN_POINTS:
@@ -2173,8 +2216,10 @@ def rte_auto_field_fit(alphas_deg, resistances) -> dict:
         a = math.radians(alpha)
         basis.append((math.cos(a), 2.0 * math.cos(a) ** 3 - math.cos(a), math.cos(2.0 * a), math.sin(2.0 * a), 1.0))
     found = rte_auto_least_squares(basis, resistances)
-    residual = math.sqrt(sum((value - sum(c * b for c, b in zip(found, row))) ** 2 for row, value in zip(basis, resistances)) / len(resistances))
-    return dict(zip(("A", "B", "C", "D", "offset"), found), residual=residual, points=len(resistances))
+    squares = sum((value - sum(c * b for c, b in zip(found, row))) ** 2 for row, value in zip(basis, resistances))
+    inverse = rte_auto_inverse([[sum(row[i] * row[j] for row in basis) for j in range(5)] for i in range(5)])
+    errors = [math.sqrt(max(squares / (len(resistances) - 5) * inverse[i][i], 0.0)) for i in range(5)]
+    return dict(zip(("A", "B", "C", "D", "offset"), found), **dict(zip(("A_se", "B_se", "C_se", "D_se", "offset_se"), errors)), residual=math.sqrt(squares / len(resistances)), points=len(resistances))
 
 
 def rte_auto_rphe(alphas_deg, resistances) -> float:
@@ -2198,23 +2243,29 @@ def rte_auto_xi_per_oe(ms_t, py_nm, current_ma, py_rho=RTE_AUTO_PY_RHO_UOHM_CM, 
 def rte_auto_lines(fits, rahe_ohm, hk_oe, rphe_ohm, current_ma, ms_t=None, py_nm=None, **stack) -> dict:
     """The two lines from the fields' fits (dicts with field_oe, A, B): points (x in 1/T, y, used in the line), the
     line (slope, intercept) and H_DL, ξ_DL, H_FL + H_Oe, where they can be had."""
-    found = dict(dl_points=[], fl_points=[], dl_line=None, fl_line=None, H_DL_oe=None, xi_DL=None, H_FL_plus_Oe_oe=None)
+    found = dict(dl_points=[], fl_points=[], dl_line=None, fl_line=None, H_DL_oe=None, H_DL_se_oe=None, xi_DL=None, xi_DL_se=None, H_FL_plus_Oe_oe=None, H_FL_plus_Oe_se_oe=None)
     fits = [fit for fit in fits if fit["field_oe"] > 0.0]
     if rahe_ohm and rahe_ohm > 0.0 and hk_oe is not None and hk_oe >= 0.0:
         found["dl_points"] = [(1.0 / ((hk_oe + fit["field_oe"]) * 1e-4), fit["A"] / rahe_ohm, fit["field_oe"] >= RTE_AUTO_LINE_MIN_FIELD_OE) for fit in fits]
-        used = [(x, y) for x, y, keep in found["dl_points"] if keep]
-        if len(used) >= 2 and max(x for x, _ in used) > min(x for x, _ in used):
-            intercept, slope = rte_auto_least_squares([(1.0, x) for x, _ in used], [y for _, y in used])
-            found.update(dl_line=(slope, intercept), H_DL_oe=2.0 * slope * 1e4)
+        used = [(x, y, fit.get("A_se", 0.0) / rahe_ohm) for (x, y, keep), fit in zip(found["dl_points"], fits) if keep]
+        if len(used) >= 2 and max(x for x, _y, _e in used) > min(x for x, _y, _e in used):
+            intercept, slope = rte_auto_least_squares([(1.0, x) for x, _y, _e in used], [y for _x, y, _e in used])
+            spread = sum((y - slope * x - intercept) ** 2 for x, y, _e in used) / (len(used) - 2) if len(used) > 2 else 0.0
+            sxx = sum(x * x for x, _y, _e in used) - sum(x for x, _y, _e in used) ** 2 / len(used)
+            error = 2.0 * 1e4 * math.sqrt(max(spread, sum(e * e for _x, _y, e in used) / len(used)) / sxx)
+            found.update(dl_line=(slope, intercept), H_DL_oe=2.0 * slope * 1e4, H_DL_se_oe=error)
             per_oe = rte_auto_xi_per_oe(ms_t, py_nm, current_ma, **stack)
             if per_oe is not None:
-                found["xi_DL"] = per_oe * found["H_DL_oe"]
+                found.update(xi_DL=per_oe * found["H_DL_oe"], xi_DL_se=per_oe * error)
     scale = rphe_ohm if rphe_ohm and rphe_ohm > 0.0 else None
     found["fl_points"] = [(1.0 / (fit["field_oe"] * 1e-4), fit["B"] / (scale or 1.0), fit["field_oe"] >= RTE_AUTO_LINE_MIN_FIELD_OE) for fit in fits]
-    used = [(x, y) for x, y, keep in found["fl_points"] if keep]
+    used = [(x, y, fit.get("B_se", 0.0) / (scale or 1.0)) for (x, y, keep), fit in zip(found["fl_points"], fits) if keep]
     if used:        # through zero, from the first field on (user, 2026-12-19: "also fit for field-like, should cross zero point")
-        slope = sum(x * y for x, y in used) / sum(x * x for x, _ in used)
-        found.update(fl_line=(slope, 0.0), H_FL_plus_Oe_oe=slope * 1e4 if scale else None)
+        sxx = sum(x * x for x, _y, _e in used)
+        slope = sum(x * y for x, y, _e in used) / sxx
+        spread = sum((y - slope * x) ** 2 for x, y, _e in used) / (len(used) - 1) if len(used) > 1 else 0.0
+        error = 1e4 * math.sqrt(max(spread, sum(e * e for _x, _y, e in used) / len(used)) / sxx)
+        found.update(fl_line=(slope, 0.0), H_FL_plus_Oe_oe=slope * 1e4 if scale else None, H_FL_plus_Oe_se_oe=error if scale else None)
     return found
 
 

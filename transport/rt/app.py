@@ -11495,6 +11495,13 @@ class RTEPanel(PPMSPanel):
             ttk.Label(top, text=unit).grid(row=index // 4, column=3 * column + 2, padx=(2, 0), sticky='w')
             if callable(getattr(variable, 'trace_add', None)):      # the window-free tests' stand-ins have none
                 variable.trace_add('write', lambda *_, refit=variable is self.rte_auto_alpha0: self._rte_auto_refit() if refit else self._rte_auto_redraw())
+        # The sample's numbers in one choice (user, 2026-12-20: "add a sample selection here, B23B, B26A, B26B. when I select it
+        # using corresponding parameters. also can be edited myself."): a choice fills the boxes, which stay editable; α0 is the pads'.
+        self.rte_auto_sample = tk.StringVar(value=RTE_AUTO_SAMPLE)
+        ttk.Label(top, text='Sample:').grid(row=2, column=3, padx=(8, 2), sticky='e')
+        combo = ttk.Combobox(top, textvariable=self.rte_auto_sample, values=tuple(RTE_AUTO_SAMPLES), state='readonly', width=6)
+        combo.grid(row=2, column=4, sticky='w')
+        combo.bind('<<ComboboxSelected>>', lambda _event: self._rte_auto_pick_sample(self.rte_auto_sample.get()))
         if isinstance(self.rte_auto_side, tk.Widget):       # drawn, for the subscripts of H_DL, ξ_DL, ...
             label = self.rte_auto_result_canvas = tk.Canvas(self.rte_auto_side, width=1, height=int(1.4 * tkfont.nametofont('TkDefaultFont', root=self.root).metrics('linespace')) + 2, highlightthickness=0, borderwidth=0,
                                                             background=ttk.Style(self.root).lookup('TFrame', 'background') or self.root.cget('background'))
@@ -11800,6 +11807,12 @@ class RTEPanel(PPMSPanel):
             data['rphe_ohm'] = rte_auto_rphe([rte_auto_fit_alpha(p[4], self._rte_auto_alpha0()) for p in data['v1w']], [p[1] / (p[2] * 1e-3) for p in data['v1w']])
         except ValueError as error:
             self.thread_log(f'Auto-SHHV: R_PHE not found from the 1ω scan ({error})')
+    def _rte_auto_pick_sample(self, name):
+        values = RTE_AUTO_SAMPLES.get(name)
+        if values is None:
+            return
+        for key, variable in (('R_AHE_ohm', self.rte_auto_rahe), ('mu0Hk_oe', self.rte_auto_hk), ('Py_mu0Ms_T', self.rte_auto_ms), ('Py_nm', self.rte_auto_py), *((key, self.rte_auto_stack[key]) for key in ('py_rho', 'source_nm', 'source_rho', 'width_um'))):
+            variable.set(values[key])
     def _rte_auto_alpha0(self):
         value = self._rte_auto_number(self.__dict__.get('rte_auto_alpha0'))
         return float(RTE_AUTO_ALPHA0_DEG) if value is None else value
@@ -11872,7 +11885,7 @@ class RTEPanel(PPMSPanel):
         lines = self._rte_auto_lines()
         pre_scan = (self.__dict__.get('rte_auto_last_fit') or {}).get('angle_deg')
         summary = dict(model="R_2w = A cos a + B (2cos^3 a - cos a) + C cos 2a + D sin 2a + offset; a = -(stage angle) - alpha0 (the SHHV decks' fit, shv_field_series.py); the plots' a' = 180 deg - (stage angle - stage angle of the 2w maximum)",
-                       alpha0_deg=self._rte_auto_alpha0(),
+                       alpha0_deg=self._rte_auto_alpha0(), sample=getattr(self.__dict__.get('rte_auto_sample'), 'get', lambda: None)(),
                        maximum_stage_deg=None if pre_scan is None else pre_scan - data.get('shift_deg', 0.0), pre_scan_maximum_stage_deg=pre_scan, maximum_shift_deg=data.get('shift_deg', 0.0), R_AHE_ohm=self._rte_auto_number(self.__dict__.get('rte_auto_rahe')), mu0Hk_oe=self._rte_auto_number(self.__dict__.get('rte_auto_hk')),
                        R_PHE_ohm=data.get('rphe_ohm'), fields=data.get('fits') or [], line_min_field_oe=RTE_AUTO_LINE_MIN_FIELD_OE, Py_mu0Ms_T=self._rte_auto_number(self.__dict__.get('rte_auto_ms')), Py_thickness_nm=self._rte_auto_number(self.__dict__.get('rte_auto_py')),
                        Jc_inputs=dict(self._rte_auto_stack_numbers(), units='py_rho and source_rho in uOhm cm, source_nm in nm, width_um in um', current='peak, sqrt(2) x rms'),
@@ -13380,6 +13393,11 @@ RTE_AUTO_SOURCE_RHO_UOHM_CM = 250.0
 RTE_AUTO_PY_RHO_UOHM_CM = 70.0
 RTE_AUTO_LINE_MIN_FIELD_OE = 990.0      # the 1000 G step reads 999 Oe and belongs to the line (the decks' FIT_FLOOR=990)
 RTE_AUTO_ALPHA0_DEG = "0"
+RTE_AUTO_STACK_DEFAULTS = dict(Py_mu0Ms_T="1", Py_nm="6", py_rho="70", source_nm="14.1", source_rho="250", width_um="10")
+RTE_AUTO_SAMPLES = {"B23B": dict(RTE_AUTO_STACK_DEFAULTS, R_AHE_ohm="1.105", mu0Hk_oe="7371"),
+                    "B26A": dict(RTE_AUTO_STACK_DEFAULTS, R_AHE_ohm="1.554", mu0Hk_oe="6190"),
+                    "B26B": dict(RTE_AUTO_STACK_DEFAULTS, R_AHE_ohm="1.608", mu0Hk_oe="7102")}
+RTE_AUTO_SAMPLE = "B23B"
 RTE_AUTO_FIT_MIN_POINTS = 12
 RTE_AUTO_PLOT_TITLES = ("V_2ω (SR830-1 Y) vs α", "V_ω (SR830-1 X) vs α", "Damping-like: R_2ω(DL+ANE) / R_AHE vs 1/(μ0H_k + μ0H)", "Field-like: R_2ω(FL+Oe) / R_PHE vs 1/μ0H")
 def rte_auto_least_squares(basis, values) -> list[float]:

@@ -132,6 +132,31 @@ class TheFit(unittest.TestCase):
         self.assertAlmostEqual(early["fl_points"][0][1], fits[0]["B"])
         self.assertEqual(app.rte_auto_lines(fits, None, hk, rphe, 1.5)["dl_points"], [])
 
+    def test_the_sample_choice_fills_the_boxes(self):
+        """User, 2026-12-20: "add a sample selection here, B23B, B26A, B26B. when I select it using corresponding parameters.
+        also can be edited myself." """
+        self.assertEqual(list(app.RTE_AUTO_SAMPLES), ["B23B", "B26A", "B26B"])
+        self.assertEqual(app.RTE_AUTO_SAMPLE, "B23B")
+        start = app.RTE_AUTO_SAMPLES[app.RTE_AUTO_SAMPLE]
+        self.assertEqual((start["R_AHE_ohm"], start["mu0Hk_oe"], start["Py_mu0Ms_T"], start["Py_nm"], start["source_nm"]),
+                         (app.RTE_AUTO_RAHE_OHM, app.RTE_AUTO_HK_OE, app.RTE_AUTO_MS_T, app.RTE_AUTO_PY_NM, f"{app.RTE_AUTO_SOURCE_NM:g}"), "the boxes start on B23B's")
+        self.assertEqual({k: (v["R_AHE_ohm"], v["mu0Hk_oe"]) for k, v in app.RTE_AUTO_SAMPLES.items()}, {"B23B": ("1.105", "7371"), "B26A": ("1.554", "6190"), "B26B": ("1.608", "7102")})
+
+        class Box:
+            def __init__(self, value=""): self.value = value
+            def get(self): return self.value
+            def set(self, value): self.value = value
+        panel = app.RTEPanel.__new__(app.RTEPanel)
+        panel.rte_auto_rahe, panel.rte_auto_hk, panel.rte_auto_ms, panel.rte_auto_py, panel.rte_auto_alpha0 = Box("9"), Box("9"), Box("9"), Box("9"), Box("-90")
+        panel.rte_auto_stack = {key: Box("9") for key in ("py_rho", "source_nm", "source_rho", "width_um")}
+        panel._rte_auto_pick_sample("B26A")
+        self.assertEqual([b.get() for b in (panel.rte_auto_rahe, panel.rte_auto_hk, panel.rte_auto_ms, panel.rte_auto_py)], ["1.554", "6190", "1", "6"])
+        self.assertEqual({k: b.get() for k, b in panel.rte_auto_stack.items()}, dict(py_rho="70", source_nm="14.1", source_rho="250", width_um="10"))
+        self.assertEqual(panel.rte_auto_alpha0.get(), "-90", "α0 is the pads', not the sample's")
+        panel.rte_auto_rahe.set("1.6")      # typed over: kept until the next choice
+        panel._rte_auto_pick_sample("nothing")
+        self.assertEqual(panel.rte_auto_rahe.get(), "1.6")
+
     def test_the_fit_is_the_decks(self):
         """User, 2026-12-20, by the data session: "make the Auto-SHHV fit in Transport_RT use the same fit as the SHHV decks".
         α = -stage - α0 with α0 typed; per-field standard errors; the lines' errors as shhv_cross_slide.py.  The deck's
@@ -543,7 +568,7 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIs(in_stage[1].options["textvariable"], panel.rte_stage_target)
         self.assertEqual([w.options["command"] for w in in_stage[2:5]], [panel._rte_stage_move, panel._rte_stage_stop, panel._rte_stage_go_to_zero])
         self.assertEqual([w.options.get("text") for w in ete.Recorder.made if w.parent is boxes and w.options.get("text")],
-                         ["R_AHE:", "Ω", "μ0H_k:", "Oe", "Py μ0M_s:", "T", "Py t:", "nm", "Py ρ:", "µΩ·cm", "SRO t:", "nm", "SRO ρ:", "µΩ·cm", "Bar width:", "µm", "Fit α0:", "°"],
+                         ["R_AHE:", "Ω", "μ0H_k:", "Oe", "Py μ0M_s:", "T", "Py t:", "nm", "Py ρ:", "µΩ·cm", "SRO t:", "nm", "SRO ρ:", "µΩ·cm", "Bar width:", "µm", "Fit α0:", "°", "Sample:"],
                          'user, 2026-12-19: "put the unit on the right of input pls."')
         in_boxes = [w for w in ete.Recorder.made if w.parent is boxes]
         self.assertEqual([w.grid_options.get("column") for w in in_boxes[:6]], [0, 1, 2, 3, 4, 5], "name, box, unit")

@@ -130,7 +130,7 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   the single-field fit (below), 2 x 2 plots:
   V_2ω (SR830-1 Y) for each field and V_ω (SR830-1 X) against the stage angle, A / R_AHE against 1/(μ0H_k + μ0H), B / R_PHE against
   1/μ0H. All angle plots have the raw stage angle on their axis (since 2026-12-20). Each field's sweep is fitted with A cos α + B cos 2α cos α + C cos 2α + D sin 2α + offset, α = -stage - α0
-  with α0 typed in the "Fit α0" box (the pads' direction, table below; the SHHV decks' fit, since 2026-12-20), when the next field starts (R = V / I_rms), so the
+  with α0 typed in the "Fit α0" box (empty: chosen by the program, see below; the SHHV decks' fit, since 2026-12-20), when the next field starts (R = V / I_rms), so the
   two line plots get a point after each field. Damping-like: straight line with a free intercept through the fields
   of 990 Oe and above (the others hollow), H_DL = 2 x slope, ξ_DL = (2e/ħ) μ0M_s t_Py H_DL / J_c with the Py's
   μ0M_s and thickness from two more boxes (user, 2026-12-19: "make the magnetisation and thickness of the Py layer also
@@ -152,10 +152,8 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
     itself a torque.
   - D: thermal, constant with H.
 
-  **Fit α0** = 90° - the direction of the current (I+ to I-). Choosing the "Cross" and the pads (I+, I-, V+, V-) sets it, and
-  it can also be typed. One pad chosen sets the other three the usual way round (10I+ 11V- 12I- 13V+ and its turns); V+ and V-
-  can then be swapped, and A and B (so H_DL, ξ_DL and H_FL + H_Oe) count with the other sign (`hall_sign` -1 in the json,
-  where each field's A and B stay as measured):
+  **Fit α0** = 90° - the direction of the current (I+ to I-). The program chooses it from the scans while the box is
+  empty; a typed one is used as it is:
 
   | Current direction | -135° | -90° | -45° | 0° | 45° | 90° | 135° | 180° |
   |---|---|---|---|---|---|---|---|---|
@@ -168,12 +166,14 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   | 30 | -30° | 150° | 60° | -120° |
   | 45 | 45° | -135° | 135° | -45° |
 
-  This holds for any device, by the angle of its cross. A chip mounted the other way round in the holder shows as a pre-scan
-  180° off, and the program warns about it.
+  This holds for any device, by the angle of its cross.
 
-  α0 and α0 + 180° fit equally well, but the signs of H_DL and of H_FL + H_Oe are then the other way round. The boxes
-  start empty: with Fit α0 empty the fit takes the pre-scan's, at the nearest direction of the chosen cross (or multiple of 45°
-  without one), and says so in red; a 15 or 30 cross therefore has to be chosen. A chosen or typed α0 is never changed, only warned
+  α0 and α0 + 180° fit equally well, but the signs of H_DL and of H_FL + H_Oe are then the other way round; the program
+  takes the one that puts the high-field 2ω maximum at α = 180° (A < 0), as measured on these samples with the known pads
+  (V+ and V- swapped do not matter then; a sample with A > 0 needs its α0 typed). With the
+  box empty it chooses the best of the 16 angles of the table and says so under the results. During the field sweeps it is the
+  multiple of 45° nearest to the pre-scan's; after the 1ω scan, whose sin 2α gives the cross's angle to about 6°, it is that
+  cross's, and the sweeps are fitted again if it changed. A typed α0 is never changed, only warned
   about in red ("CHECK Fit α0 ...") under the results and in the single-field plot, and in the two line plots, in the log and in the fit's json
   (`alpha0_warning`) when the typed α0 is more than 25° from the pre-scan's (-stage angle of the maximum - 180°), or when
   the 1ω signal at that α0 is mostly not sin 2α. Typing another α0 refits at once.

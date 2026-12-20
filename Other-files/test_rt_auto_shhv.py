@@ -145,6 +145,24 @@ class TheFit(unittest.TestCase):
         self.assertAlmostEqual(early["fl_points"][0][1], fits[0]["B"])
         self.assertEqual(app.rte_auto_lines(fits, None, hk, rphe, 1.5)["dl_points"], [])
 
+    def test_a_wrong_alpha0_is_said(self):
+        """User, 2026-12-20, by the data session: B23B-45C was fitted with Fit α0 still 0 (right: 45) and nothing showed it."""
+        warn = app.rte_auto_alpha0_warning
+        self.assertEqual(warn(0.0, 134.6), "CHECK Fit α0 = 0°: the pre-scan gives 45°, so probably 45°")
+        self.assertIn("probably 45°", warn(0.0, 141.6))
+        for alpha0, maximum in ((45.0, 134.6), (45.0, 141.6), (0.0, 174.6), (0.0, -174.0), (90.0, 89.3), (180.0, 5.1), (-180.0, -5.8), (-90.0, -90.0), (-135.0, -45.0)):
+            self.assertEqual(warn(alpha0, maximum), "", (alpha0, maximum))
+        self.assertIn("probably 0°", warn(180.0, 174.6), "180° off: the fit is as good, the signs are not")
+        self.assertIn("probably 180°", warn(0.0, 2.0))
+        self.assertIn("probably 180°", warn(0.0, -2.0))
+        self.assertEqual(warn(0.0, None), "", "before the pre-scan")
+        alphas = [5.0 * n for n in range(73)]
+        sine = lambda off: app.rte_auto_rphe_share(alphas, [1.0 + 0.3 * math.sin(math.radians(2 * (a - off))) for a in alphas])
+        self.assertAlmostEqual(sine(0.0), 1.0)
+        self.assertAlmostEqual(sine(45.0), 0.0)
+        self.assertEqual(warn(45.0, 134.6, sine(12.0)), "")
+        self.assertIn("% of the 1ω 2α signal is sin 2α", warn(45.0, 134.6, sine(40.0)))
+
     def test_the_sample_choice_fills_the_boxes(self):
         """User, 2026-12-20: "add a sample selection here, B23B, B26A, B26B. when I select it using corresponding parameters.
         also can be edited myself." """
@@ -450,6 +468,15 @@ class TheWorkflow(ete.OuterScanTests):
             self.assertAlmostEqual(summary["H_DL_oe"], lines["H_DL_oe"])
             self.assertEqual((summary["R_AHE_ohm"], summary["mu0Hk_oe"], summary["Py_mu0Ms_T"], summary["Py_thickness_nm"], len(summary["fields"])), (1.6083, 7102.0, 1.0, 6.0, 2))
             self.assertEqual(summary["alpha0_deg"], -90.0)
+            self.assertEqual((summary["alpha0_warning"], panel.rte_auto_alpha0_said.get()), (None, ""))
+            panel._rte_auto_fit_fields = real
+            panel.rte_auto_alpha0.set("0")      # another cross's: said in red, and α0 is left as typed
+            panel._rte_auto_refit()
+            self.assertEqual(panel.rte_auto_alpha0_said.get(), "CHECK Fit α0 = 0°: the pre-scan gives -90°, so probably -90°")
+            self.assertEqual(panel.rte_auto_alpha0.get(), "0")
+            panel.rte_auto_alpha0.set("-90")
+            panel._rte_auto_refit()
+            self.assertEqual(panel.rte_auto_alpha0_said.get(), "")
             self.assertIn("a = -(stage angle) - alpha0", summary["model"])
             # Half the magnetisation in its box: half the efficiency, the same H_DL; an unreadable box: H_DL without ξ_DL.
             panel.rte_auto_ms.set("0.5")
@@ -627,7 +654,8 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIs(in_scan[0].options["variable"], panel.ppms_control_safety_var)
         self.assertIs(in_scan[1], panel.rte_auto_button)
         # The right box: the stage's angle and its three buttons (its line is in the readings), the eight boxes of the fit, the result.
-        stage, boxes, result = (w for w in ete.Recorder.made if w.parent is side)
+        stage, boxes, result, warning = (w for w in ete.Recorder.made if w.parent is side)
+        self.assertIs(warning.options["textvariable"], panel.rte_auto_alpha0_said)
         in_stage = [w for w in ete.Recorder.made if w.parent is stage]
         self.assertEqual([w.options.get("text") for w in in_stage if w.options.get("text")], ["Stage °", "Move stage", "Stop stage", "Go to 0°"])
         self.assertIs(in_stage[1].options["textvariable"], panel.rte_stage_target)
@@ -934,7 +962,7 @@ class TheWorkflow(ete.OuterScanTests):
             self.assertAlmostEqual(found[key], value * 2e-7 / 1.5e-3, delta=3e-7, msg=key)
         source = inspect.getsource(app.RTEPanel).replace('"', "'")
         self.assertIn("rte_auto_field_fit([rte_auto_fit_alpha(p[4], alpha0) for p in points]", source)       # since 2026-12-20 the decks' angle, α = -stage - α0
-        self.assertIn("rte_auto_rphe([rte_auto_fit_alpha(p[4], self._rte_auto_alpha0()) for p in data['v1w']]", source)
+        self.assertIn("alphas, resistances = [rte_auto_fit_alpha(p[4], self._rte_auto_alpha0()) for p in data['v1w']]", source)
         self.assertIn("in enumerate(rte_auto_wrapped([(p[0], p[1]) for p in points])):", source)        # the plots: the sweep's own 0° ... 360° (user: "make -90.7 to 0, 269.3 to 360 is okay")
         # The plots stay on 0° ... 360° (user, 2026-12-19: "why the x-axis range is not from 0 to 360degrees?").
         self.assertEqual(app.rte_auto_wrapped([(0.0, 1), (180.0, 2), (360.0, 3)]), [[(0.0, 1), (180.0, 2), (360.0, 3)]], "no shift: as measured, both ends, one line")

@@ -131,7 +131,7 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
   V_2ω (SR830-1 Y) vs α' for each field, V_ω (SR830-1 X) vs α', A / R_AHE against 1/(μ0H_k + μ0H), B / R_PHE against
   1/μ0H. In the plots α' = 180° - (stage angle - stage angle of the pre-scan's 2ω maximum, the maximum of its A cos α
   term). Each field's sweep is fitted with A cos α + B cos 2α cos α + C cos 2α + D sin 2α + offset, α = -stage - α0
-  with α0 typed in the "Fit α0" box (the pads' direction, the SHHV decks' fit, since 2026-12-20), when the next field starts (R = V / I_rms), so the
+  with α0 typed in the "Fit α0" box (the pads' direction, table below; the SHHV decks' fit, since 2026-12-20), when the next field starts (R = V / I_rms), so the
   two line plots get a point after each field. Damping-like: straight line with a free intercept through the fields
   of 990 Oe and above (the others hollow), H_DL = 2 x slope, ξ_DL = (2e/ħ) μ0M_s t_Py H_DL / J_c with the Py's
   μ0M_s and thickness from two more boxes (user, 2026-12-19: "make the magnetisation and thickness of the Py layer also
@@ -152,6 +152,22 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
     as cos 2α, and grows as 1/H like B (Gong et al. 2026, Eq. 2). A non-zero C that does not grow as 1/H is not by
     itself a torque.
   - D: thermal, constant with H.
+
+  **Fit α0** = 90° - the direction of the current (I+ to I-), so it has to be typed for each cross and pair of pads:
+
+  | Current direction | -135° | -90° | -45° | 0° | 45° | 90° | 135° | 180° |
+  |---|---|---|---|---|---|---|---|---|
+  | Fit α0 | -135° | 180° | 135° | 90° | 45° | 0° | -45° | -90° |
+
+  | Pads (B23B) | 11→13 | 13→11 | 12→10 | 10→12 |
+  |---|---|---|---|---|
+  | 0C | 0° | 180° | 90° | -90° |
+  | 45C | 45° | -135° | 135° | -45° |
+
+  α0 and α0 + 180° fit equally well, but the signs of H_DL and of H_FL + H_Oe are then the other way round. The program does
+  not choose α0. It warns in red under the results ("CHECK Fit α0 ..."), in the two line plots, in the log and in the fit's json
+  (`alpha0_warning`) when the typed α0 is more than 25° from the pre-scan's (-stage angle of the maximum - 180°), or when
+  the 1ω signal at that α0 is mostly not sin 2α. Typing another α0 refits at once.
 - **How a run is saved** (one rule since 2026-11-28). The folder and the file
   name are asked under the measurement's name ("AHE: folder to save the run
   in", "AHE: file name"). The run is `<folder>/<name>/` (`<name>_01`, ... when

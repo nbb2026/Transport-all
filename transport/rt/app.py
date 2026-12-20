@@ -11509,6 +11509,12 @@ class RTEPanel(PPMSPanel):
             label = ttk.Label(self.rte_auto_side, width=1, wraplength=0)
             show_trimmed(label, self.rte_auto_result)
         label.grid(row=3, column=0, sticky='ew', padx=2, pady=(2, 0))
+        # Under the results: a typed Fit α0 that does not suit the pads, in red (user, 2026-12-20, by the data session: B23B-45C was fitted with
+        # α0 still 0 and gave H_DL +1.78 Oe for +0.16 ± 0.16).  It never changes α0 itself.
+        self.rte_auto_alpha0_said = tk.StringVar(value='')
+        warning = ttk.Label(self.rte_auto_side, foreground='#c00000', width=1, wraplength=0)
+        show_trimmed(warning, self.rte_auto_alpha0_said)
+        warning.grid(row=4, column=0, sticky='ew', padx=2)
         self._rte_auto_show_controls()
         self._rte_auto_show()
         try:
@@ -11813,7 +11819,8 @@ class RTEPanel(PPMSPanel):
         if data is None:
             return
         try:
-            data['rphe_ohm'] = rte_auto_rphe([rte_auto_fit_alpha(p[4], self._rte_auto_alpha0()) for p in data['v1w']], [p[1] / (p[2] * 1e-3) for p in data['v1w']])
+            alphas, resistances = [rte_auto_fit_alpha(p[4], self._rte_auto_alpha0()) for p in data['v1w']], [p[1] / (p[2] * 1e-3) for p in data['v1w']]
+            data['rphe_ohm'], data['rphe_share'] = rte_auto_rphe(alphas, resistances), rte_auto_rphe_share(alphas, resistances)
         except ValueError as error:
             self.thread_log(f'Auto-SHHV: R_PHE not found from the 1ω scan ({error})')
     def _rte_auto_pick_sample(self, name):
@@ -11825,6 +11832,9 @@ class RTEPanel(PPMSPanel):
     def _rte_auto_alpha0(self):
         value = self._rte_auto_number(self.__dict__.get('rte_auto_alpha0'))
         return float(RTE_AUTO_ALPHA0_DEG) if value is None else value
+    def _rte_auto_alpha0_warning(self) -> str:
+        data = self.__dict__.get('rte_auto_data') or {}
+        return rte_auto_alpha0_warning(self._rte_auto_alpha0(), data.get('maximum_deg'), data.get('rphe_share'))
     def _rte_auto_refit(self):       # a new α0 typed: the sweeps so far are fitted again (a sweep still being measured is left out)
         data, auto = self.__dict__.get('rte_auto_data'), self.__dict__.get('rte_auto') or {}
         if data:
@@ -11879,16 +11889,20 @@ class RTEPanel(PPMSPanel):
         if data.get('rphe_ohm'):
             said.append(f"R_PHE = {data['rphe_ohm'] * 1e3:.4g} mΩ")
         self.rte_auto_result.set('; '.join(said))
+        warning = self._rte_auto_alpha0_warning()
+        if self.__dict__.get('rte_auto_alpha0_said') is not None:
+            self.rte_auto_alpha0_said.set(warning)
+        check = ' (check Fit α0)' if warning else ''
         shown = self.__dict__.get('rte_auto_result_canvas')
         if shown is not None:
             shown.delete('all')
             rte_draw_subscript_text(shown, 2, int(shown.cget('height')) * 0.4, '; '.join(said), anchor='w')
         by_field = lambda points: [(x, y * 1e3, keep, field_colors.get(round(fit['field_oe'], -2))) for (x, y, keep), fit in zip(points, [fit for fit in data.get('fits') or () if fit['field_oe'] > 0.0])]
         rte_auto_draw_line_plot(canvases[2], by_field(lines['dl_points']), lines['dl_line'] and tuple(1e3 * value for value in lines['dl_line']),
-                                '1/(μ0H_k + μ0H) (1/T)', 'A (10⁻³)', said[0] if lines['H_DL_oe'] is not None else '', self._draw_plot_grid, y_span=RTE_AUTO_DL_Y_SPAN, y_tick=RTE_AUTO_DL_Y_TICK)
+                                '1/(μ0H_k + μ0H) (1/T)', 'A (10⁻³)', said[0] + check if lines['H_DL_oe'] is not None else '', self._draw_plot_grid, y_span=RTE_AUTO_DL_Y_SPAN, y_tick=RTE_AUTO_DL_Y_TICK)
         rte_auto_draw_line_plot(canvases[3], by_field(lines['fl_points']), lines['fl_line'] and tuple(1e3 * value for value in lines['fl_line']),
                                 '1/μ0H (1/T)', 'B (10⁻³)',
-                                f"H_FL + H_Oe = {lines['H_FL_plus_Oe_oe']:+.3f} ± {lines['H_FL_plus_Oe_se_oe']:.3f} Oe" if lines['H_FL_plus_Oe_oe'] is not None else 'H_FL + H_Oe after the 1ω scan (R_PHE)' if lines['fl_line'] else '', self._draw_plot_grid)
+                                f"H_FL + H_Oe = {lines['H_FL_plus_Oe_oe']:+.3f} ± {lines['H_FL_plus_Oe_se_oe']:.3f} Oe{check}" if lines['H_FL_plus_Oe_oe'] is not None else 'H_FL + H_Oe after the 1ω scan (R_PHE)' if lines['fl_line'] else '', self._draw_plot_grid)
         self._rte_auto_draw_fit(field_colors)
     def _rte_auto_shown_fit(self):
         fits = (self.__dict__.get('rte_auto_data') or {}).get('fits') or []
@@ -11915,7 +11929,7 @@ class RTEPanel(PPMSPanel):
         lines = self._rte_auto_lines()
         pre_scan = (self.__dict__.get('rte_auto_last_fit') or {}).get('angle_deg')
         summary = dict(model="R_2w = A cos a + B cos 2a cos a + C cos 2a + D sin 2a + offset; a = -(stage angle) - alpha0 (the SHHV decks' fit, shv_field_series.py); the plots' a' = 180 deg - (stage angle - stage angle of the 2w maximum)",
-                       alpha0_deg=self._rte_auto_alpha0(), sample=getattr(self.__dict__.get('rte_auto_sample'), 'get', lambda: None)(),
+                       alpha0_deg=self._rte_auto_alpha0(), alpha0_warning=self._rte_auto_alpha0_warning() or None, sample=getattr(self.__dict__.get('rte_auto_sample'), 'get', lambda: None)(),
                        maximum_stage_deg=None if pre_scan is None else pre_scan - data.get('shift_deg', 0.0), pre_scan_maximum_stage_deg=pre_scan, maximum_shift_deg=data.get('shift_deg', 0.0), R_AHE_ohm=self._rte_auto_number(self.__dict__.get('rte_auto_rahe')), mu0Hk_oe=self._rte_auto_number(self.__dict__.get('rte_auto_hk')),
                        R_PHE_ohm=data.get('rphe_ohm'), fields=data.get('fits') or [], line_min_field_oe=RTE_AUTO_LINE_MIN_FIELD_OE, Py_mu0Ms_T=self._rte_auto_number(self.__dict__.get('rte_auto_ms')), Py_thickness_nm=self._rte_auto_number(self.__dict__.get('rte_auto_py')),
                        Jc_inputs=dict(self._rte_auto_stack_numbers(), units='py_rho and source_rho in uOhm cm, source_nm in nm, width_um in um', current='peak, sqrt(2) x rms'),
@@ -12148,6 +12162,9 @@ class RTEPanel(PPMSPanel):
         try:
             if step == 1:
                 self.rte_auto_last_fit = dict(auto['fit'])
+                self.rte_auto_data['maximum_deg'] = auto['fit']['angle_deg']
+                if self._rte_auto_alpha0_warning():
+                    self.thread_log(f'Auto-SHHV: {self._rte_auto_alpha0_warning()}')
                 self.rte_auto_data['pre2'] = [] if not second else self.rte_auto_data.get('pre2', [])
             if step == 2:
                 self._rte_auto_fit_fields()
@@ -12155,6 +12172,8 @@ class RTEPanel(PPMSPanel):
             if step >= len(RTE_AUTO_STEPS):
                 self._rte_auto_fit_rphe()
                 self._rte_auto_redraw()
+                if self._rte_auto_alpha0_warning():
+                    self.thread_log(f'Auto-SHHV: {self._rte_auto_alpha0_warning()}')
                 self._rte_auto_save_fit(auto['folder'])
             else:
                 self._rte_auto_redraw()
@@ -13509,6 +13528,26 @@ def rte_auto_field_fit(alphas_deg, resistances) -> dict:
     inverse = rte_auto_inverse([[sum(row[i] * row[j] for row in basis) for j in range(5)] for i in range(5)])
     errors = [math.sqrt(max(squares / (len(resistances) - 5) * inverse[i][i], 0.0)) for i in range(5)]
     return dict(zip(("A", "B", "C", "D", "offset"), found), **dict(zip(("A_se", "B_se", "C_se", "D_se", "offset_se"), errors)), residual=math.sqrt(squares / len(resistances)), points=len(resistances))
+RTE_AUTO_ALPHA0_OFF_DEG = 25.0       # between the typed α0 and the pre-scan's: the scans scatter by about 12°, the pads are 45° apart
+def rte_auto_rphe_share(alphas_deg, resistances) -> float:
+    """The sin 2α part of R_ω's whole 2α signal, 0 ... 1: 1 for the right α0 (and for one 90° or 180° off)."""
+    basis = [(1.0, *(f(order * math.radians(alpha)) for order in range(1, 5) for f in (math.cos, math.sin))) for alpha in alphas_deg]
+    found = rte_auto_least_squares(basis, resistances)
+    whole = math.hypot(found[3], found[4])
+    return abs(found[4]) / whole if whole > 0.0 else 1.0
+def rte_auto_alpha0_warning(alpha0_deg, maximum_deg, rphe_share=None) -> str:
+    """What to say when the typed α0 does not suit the pads, else "".  The A cos α maximum of the pre-scan is at
+    α = 180° (A < 0, as on 23 of 24 B23B / B26B runs), so it gives α0 = -stage - 180°; and R_ω must be a sin 2α.  It only
+    warns: one B26B-45D run has its maximum at the wrong multiple of 45° (data session, 2026-12-20)."""
+    wrap = lambda angle: (angle + 180.0) % 360.0 - 180.0
+    if maximum_deg is not None:
+        found = wrap(-maximum_deg - 180.0)
+        if abs(wrap(alpha0_deg - found)) > RTE_AUTO_ALPHA0_OFF_DEG:
+            near = wrap(45.0 * round(found / 45.0))
+            return f"CHECK Fit α0 = {alpha0_deg:g}°: the pre-scan gives {found:.0f}°, so probably {180 if near == -180.0 else near:g}°"
+    if rphe_share is not None and rphe_share < math.cos(math.radians(2.0 * RTE_AUTO_ALPHA0_OFF_DEG)):
+        return f"CHECK Fit α0 = {alpha0_deg:g}°: only {100.0 * rphe_share:.0f} % of the 1ω 2α signal is sin 2α"
+    return ""
 def rte_auto_rphe(alphas_deg, resistances) -> float:
     """|sin 2α'| amplitude of R_ω (ohm), from its Fourier series to the 4th order."""
     if len(alphas_deg) < RTE_AUTO_FIT_MIN_POINTS:

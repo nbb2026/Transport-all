@@ -491,6 +491,68 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertTrue(any("2ω maximum at stage -95.00°" in line and "from -275° to 85°, centred on -95°" in line for line in h.logged))
         self.assertEqual({entry[-1] for entry in h.log if entry[0] in ("stage", "kepco")}, {h.worker}, "all on the worker")
 
+    def test_a_bad_point_is_found(self):
+        """User, 2026-12-21, with a 7 kOe sweep with a dip to -0.8 µV: "if appears this bad point, it will rescan at the same field"."""
+        import random
+        noise = random.Random(4)
+        stages = [-5.0 * n for n in range(73)]
+        clean = [1e-6 + 2e-7 * math.cos(math.radians(s + 90.0)) + 5e-8 * math.cos(math.radians(3 * s)) + noise.gauss(0.0, 2.5e-8) for s in stages]
+        self.assertEqual(app.rte_auto_bad_points(stages, clean), [])
+        dip = list(clean)
+        dip[13] -= 1.7e-6
+        dip[14] -= 4e-7
+        found = app.rte_auto_bad_points(stages, dip)
+        self.assertEqual([stage for stage, _off in found], [-65.0])
+        self.assertLess(found[0][1], -1.2e-6)
+        tenfold = list(clean)
+        tenfold[30] += 2.5e-7      # ten times the noise: as the largest points of the saved sweeps without a bad one
+        self.assertEqual(app.rte_auto_bad_points(stages, tenfold), [])
+        quiet = [1e-6 * math.cos(math.radians(s)) for s in stages]
+        quiet[5] += 1.5e-7         # no noise at all: still 200 nV at least
+        self.assertEqual(app.rte_auto_bad_points(stages, quiet), [])
+        quiet[5] += 1e-7
+        self.assertEqual(len(app.rte_auto_bad_points(stages, quiet)), 1)
+        self.assertEqual(app.rte_auto_bad_points(stages[:20], dip[:20]), [], "too short to tell")
+
+    def test_a_field_with_a_bad_point_is_scanned_again(self):
+        """User, 2026-12-21: "if appears this bad point, it will rescan at the same field"."""
+        for always in (False, True):
+            with self.subTest(always=always):
+                h = self.make_auto(maximum=-90.0, model=True, step="10")
+                panel = h.panel
+                panel.rte_auto_alpha0.set("-90")
+                real = panel._acquire_ppms_first_point
+                spoilt = []
+
+                def acquire(frequency, lockins, duration, real_average=panel._average_ppms_transport_sample):
+                    values = real_average(frequency, lockins, duration)
+                    auto = panel.__dict__.get("rte_auto") or {}
+                    if auto.get("step") == 2 and abs(abs(h.gauss.field_g()) - 100.0) < 5.0 and round(h.stage.last_state["angle_deg"]) == -60 and (always or not auto.get("rescan")):
+                        values["sr830_8_y_v"] -= 1.7e-6
+                        spoilt.append(bool(auto.get("rescan")))
+                    return values
+                panel._average_ppms_transport_sample = acquire
+                panel._acquire_ppms_first_point = lambda frequency, lockins, duration: (acquire(frequency, lockins, duration), 2)
+                with patch.object(app, "RTE_AUTO_LINE_MIN_FIELD_OE", 10.0):
+                    self.press(h)
+                h.showerror.assert_not_called()
+                runs = self.runs(h)
+                again = [events[0]["auto_shhv"] for _folder, events, _rows in runs if events[0]["auto_shhv"].get("rescan_of")]
+                self.assertEqual(spoilt, [False, True, True] if always else [False])
+                self.assertEqual(len(runs), 6 if always else 5, "the pre-scans, the field sequence, the scans again, the 1ω scan")
+                self.assertEqual(again, [dict(again[0], rescan_of=[dict(field_index=1, field_g=100.0)])] * (2 if always else 1))
+                self.assertEqual({float(row["outer_target_field_g"]) for folder, events, rows in runs if events[0]["auto_shhv"].get("rescan_of") for row in rows}, {100.0})
+                self.assertEqual(runs[-1][1][0]["auto_shhv"]["step"], 3, "the 1ω scan last")
+                data = panel.rte_auto_data
+                self.assertEqual([len(points) for points in data["v2w"].values()], [37, 37], "the sweep scanned again replaced the bad one")
+                self.assertEqual(bool(app.rte_auto_bad_points([p[4] for p in data["v2w"][1]], [p[1] for p in data["v2w"][1]])), always)
+                self.assertEqual([round(fit["field_oe"]) for fit in data["fits"]], [98, 21])
+                self.assertTrue(any("a bad point in the sweep at 100 G (field 1): stage -60°" in line for line in h.logged))
+                self.assertEqual(any("still a bad point after 2 scans again" in line for line in h.logged), always)
+                self.assertTrue(any("field 1 of 2 again" in line for line in h.lines))
+                summary = json.loads(next(path for path in self.auto_folder(h).iterdir() if path.suffix == ".json").read_text(encoding="utf-8"))
+                self.assertEqual(summary["rescanned_fields_g"], [100.0, 100.0] if always else [100.0])
+
     def test_the_fit_follows_the_scans_and_is_saved_at_the_end(self):
         """A point of the two line plots after each field's sweep; R_PHE and the field-like line after the 1ω scan; the
         numbers in the result line and in AutoSHHV_fit_<date>_<time>.json beside the runs."""

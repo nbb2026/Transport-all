@@ -1626,7 +1626,16 @@ SOURCE_REPLACE = (
         point = (rte_auto_alpha(stage, auto['fit']['angle_deg']), value, current, abs(field), stage)     # α' for the maximum's shift; the stage angle for the plots and the fit
         if auto['step'] == 2:
             sweeps, index = data['v2w'], row.get('outer_field_index')
-            fresh = index not in sweeps
+            again = auto.get('rescan') or ()
+            if again and isinstance(index, int) and 1 <= index <= len(again):
+                index = again[index - 1][0]         # a field scanned again: its first point replaces the bad sweep
+                fresh = index not in auto.setdefault('rescan_seen', set())
+                if fresh:
+                    auto['rescan_seen'].add(index)
+                    sweeps[index] = []
+            else:
+                fresh = index not in sweeps
+            data['measuring'] = index
             sweeps.setdefault(index, []).append(point)
             if fresh and len(sweeps) > 1:
                 self._rte_auto_fit_fields(but_last=True)
@@ -1637,7 +1646,7 @@ SOURCE_REPLACE = (
         data = self.__dict__.get('rte_auto_data')
         if data is None:
             return
-        fits, sweeps = [], list(data['v2w'].items())[:-1 if but_last else None]
+        fits, sweeps = [], [(index, points) for index, points in data['v2w'].items() if not (but_last and index == data.get('measuring'))]
         data['shift_deg'] = rte_auto_shift([points for _index, points in sweeps])      # reported only: the fit's angle is the decks'
         alpha0 = self._rte_auto_alpha0()
         for index, points in sweeps:
@@ -1647,6 +1656,27 @@ SOURCE_REPLACE = (
                 continue
             fits.append(dict(fit, field_index=index, field_oe=sum(p[3] for p in points) / len(points), current_ma=sum(p[2] for p in points) / len(points)))
         data['fits'] = fits
+    def _rte_auto_find_rescan(self, auto):
+        # A sweep with a bad point is scanned again at its field (user, 2026-12-21, with a 7 kOe sweep with a -0.8 µV dip:
+        # "if appears this bad point, it will rescan at the same field"): after the field sequence, one more Angle+Field scan
+        # at those fields, up to RTE_AUTO_RESCANS times; its sweeps replace the bad ones.
+        data = self.rte_auto_data
+        plan = rte_outer_list_plan(auto['fields'])
+        bad = []
+        for index, points in data['v2w'].items():
+            found = rte_auto_bad_points([p[4] for p in points], [p[1] for p in points])
+            if found and isinstance(index, int) and 1 <= index <= len(plan):
+                bad.append((index, plan[index - 1]))
+                stage, off = found[0]
+                self.thread_log(f'Auto-SHHV: a bad point in the sweep at {plan[index - 1]:g} G (field {index}): stage {stage:g}°, {off * 1e6:+.3g} µV off the fit'
+                                + (f' (and {len(found) - 1} more)' if len(found) > 1 else ''))
+        done = auto.get('rescans', 0)
+        if bad and done < RTE_AUTO_RESCANS:
+            auto['rescans'], auto['rescan_next'] = done + 1, tuple(bad)
+            data.setdefault('rescanned', []).extend(value for _index, value in bad)
+            self.thread_log(f"Auto-SHHV: scanned again ({done + 1} of at most {RTE_AUTO_RESCANS}) at {', '.join(f'{value:g}' for _index, value in bad)} G")
+        elif bad:
+            self.thread_log(f'Auto-SHHV: still a bad point after {RTE_AUTO_RESCANS} scans again; the sweep is kept: check it')
     def _rte_auto_fit_rphe(self):
         data = self.__dict__.get('rte_auto_data')
         if data is None:
@@ -1788,7 +1818,7 @@ SOURCE_REPLACE = (
         summary = dict(model="R_2w = A cos a + B cos 2a cos a + C cos 2a + D sin 2a + offset; a = -(stage angle) - alpha0 (the SHHV decks' fit, shv_field_series.py); the plots are against the stage angle",
                        alpha0_deg=self._rte_auto_alpha0(), alpha0_warning=self._rte_auto_alpha0_warning() or None, alpha0_from=self._rte_auto_alpha0_source() if self._rte_auto_number(self.__dict__.get('rte_auto_alpha0')) is None else 'box', sample=getattr(self.__dict__.get('rte_auto_sample'), 'get', lambda: None)(),
                        maximum_stage_deg=None if pre_scan is None else pre_scan - data.get('shift_deg', 0.0), pre_scan_maximum_stage_deg=pre_scan, maximum_shift_deg=data.get('shift_deg', 0.0), R_AHE_ohm=self._rte_auto_number(self.__dict__.get('rte_auto_rahe')), mu0Hk_oe=self._rte_auto_number(self.__dict__.get('rte_auto_hk')),
-                       R_PHE_ohm=data.get('rphe_ohm'), fields=data.get('fits') or [], line_min_field_oe=RTE_AUTO_LINE_MIN_FIELD_OE, Py_mu0Ms_T=self._rte_auto_number(self.__dict__.get('rte_auto_ms')), Py_thickness_nm=self._rte_auto_number(self.__dict__.get('rte_auto_py')),
+                       rescanned_fields_g=data.get('rescanned') or [], R_PHE_ohm=data.get('rphe_ohm'), fields=data.get('fits') or [], line_min_field_oe=RTE_AUTO_LINE_MIN_FIELD_OE, Py_mu0Ms_T=self._rte_auto_number(self.__dict__.get('rte_auto_ms')), Py_thickness_nm=self._rte_auto_number(self.__dict__.get('rte_auto_py')),
                        Jc_inputs=dict(self._rte_auto_stack_numbers(), units='py_rho and source_rho in uOhm cm, source_nm in nm, width_um in um', current='peak, sqrt(2) x rms'),
                        **{key: lines[key] for key in ('dl_line', 'fl_line', 'H_DL_oe', 'H_DL_se_oe', 'xi_DL', 'xi_DL_se', 'H_FL_plus_Oe_oe', 'H_FL_plus_Oe_se_oe')})
         path = Path(folder) / time.strftime('AutoSHHV_fit_%Y%m%d_%H%M%S.json')
@@ -1838,6 +1868,8 @@ SOURCE_REPLACE = (
         if not auto or not self._rte_auto_launching():
             return {}
         details = dict(step=auto['step'], steps=len(RTE_AUTO_STEPS), name=RTE_AUTO_STEPS[auto['step'] - 1])
+        if auto['step'] == 2 and auto.get('rescan'):
+            details['rescan_of'] = [dict(field_index=index, field_g=value) for index, value in auto['rescan']]       # outer_field_index of this run -> the field sequence's
         if auto['step'] == 1:
             details['pre_scan'] = auto.get('pass', 1)       # 1: stage 0° to -360°; 2: again, about the maximum the first gave
         if auto.get('fit'):
@@ -1854,6 +1886,9 @@ SOURCE_REPLACE = (
             done, total, field = 0, self.__dict__.get('ppms_field_scan_total') or 0, None
             if point is not None:
                 done, field = point[0], point[1].get('outer_field_index')
+                again = auto.get('rescan') or ()
+                if auto['step'] == 2 and again and isinstance(field, int) and 1 <= field <= len(again):
+                    field = f'{again[field - 1][0]} again'
             share = auto['share'] = (done / total if total else 0.0) if point is not None else auto.get('share', 0.0)      # between two scans: the last one's share, not 0 %
             pre_pass = 2 if auto.get('pass') == 2 else 1
             self.rte_auto_text = rte_auto_progress_text(auto['step'], auto.get('range'), auto['fields_count'], share, field, pre_pass)
@@ -1915,6 +1950,7 @@ SOURCE_REPLACE = (
                        if abs(float(fields[0]) - float(RTE_AUTO_PRE_FIELD_G)) < 1e-9 and self._rte_supply().lakeshore else '')
                     + (f'Likewise after the field sequence the {self._rte_supply().label} stays at its {RTE_AUTO_1W_FIELD_G} G current, '
                        'as the 1ω scan is at that field (the 6221 is zeroed). ' if abs(float(fields[-1]) - float(RTE_AUTO_1W_FIELD_G)) < 1e-9 and self._rte_supply().lakeshore else '') +
+                    f'A field whose sweep has a bad point (more than {RTE_AUTO_SPIKE_SIGMAS:g} times the noise and {RTE_AUTO_SPIKE_MIN_V * 1e9:g} nV off its fit) is scanned again after the field sequence, at most {RTE_AUTO_RESCANS} times, in a run of its own; the new sweep replaces the bad one. '
                     'A scan that is stopped, fails, or leaves an output not confirmed at zero ends the workflow, and so does a pre-scan without a clear maximum.\n\n'
                     f'The Newmark stage turns the SAMPLE HOLDER with its wires attached, at {NEWMARK_SPEED_DEG_S:g}°/s, to angles anywhere between '
                     f'-{NEWMARK_CABLE_LIMIT_DEG:g}° and +{NEWMARK_CABLE_LIMIT_DEG:g}° of the stage zero (absolute moves). Can the wires follow?\n\nStart the workflow?')
@@ -1957,11 +1993,18 @@ SOURCE_REPLACE = (
         # precisely."; "e.g. for scan from 0 to -360, calculate result to -90 to 270, then scan from -90 to 270 to get a new 2w
         # maximum then start field scan from that new range pls."): step 1 again, over the range its first scan gave.
         again = bool(auto.pop('again', False))
-        auto['step'] += 0 if again else 1
+        rescan = auto.pop('rescan_next', None)
+        auto['rescan'] = rescan
+        auto['rescan_seen'] = set()
+        auto['step'] += 0 if again or rescan else 1
         auto['pass'] = 2 if again else 1
         step = auto['step']
         start, stop = RTE_AUTO_PRE_RANGE if step == 1 and not again else (f'{auto["range"][0]:g}', f'{auto["range"][1]:g}')
         fields, current, harmonic = ((RTE_AUTO_PRE_FIELD_G, auto['current'], '2'), (auto['fields'], auto['current'], '2'), (RTE_AUTO_1W_FIELD_G, RTE_AUTO_1W_CURRENT_MA, '1'))[step - 1]
+        if rescan:
+            fields = ', '.join(f'{value:g}' for _index, value in rescan)
+        if step == 2:       # held for the 1ω scan only after the pass that ends at its field
+            auto['hold_field_1w'] = abs(float(rte_outer_list_plan(fields)[-1]) - float(RTE_AUTO_1W_FIELD_G)) < 1e-9
         for variable, value in zip(self._rte_auto_boxes(), (start, stop, fields, current, harmonic)):
             variable.set(value)
         auto['share'] = 0.0
@@ -2025,6 +2068,7 @@ SOURCE_REPLACE = (
                 self.rte_auto_data['pre2'] = [] if not second else self.rte_auto_data.get('pre2', [])
             if step == 2:
                 self._rte_auto_fit_fields()
+                self._rte_auto_find_rescan(auto)
                 self.thread_log(f"Auto-SHHV: the field sweeps put the 2ω maximum {self.rte_auto_data.get('shift_deg', 0.0):+.2f}° of α' from the pre-scan's; the fit counts α = -stage - α0 with α0 = {self._rte_auto_alpha0():g}° (the decks' fit)")
             if step >= len(RTE_AUTO_STEPS):
                 self._rte_auto_fit_rphe()
@@ -2155,6 +2199,12 @@ RTE_AUTO_STEPS = ("2ω pre-scan", "2ω field sequence", "1ω scan")      # the w
 RTE_AUTO_SHOWN = ("2ω pre-scan ×2", "2ω field sequence", "1ω scan")     # the status box: the two pre-scans in one step (user, 2026-12-19: "merge pre-scan 1 & 2 to one step pls.")
 RTE_AUTO_SCAN_COUNT = 4      # the scans the workflow runs: two pre-scans, the field sequence, the 1ω scan
 RTE_AUTO_PRE_NAME = "pre-scan"
+# A bad point (user, 2026-12-21): off the sweep's fit (Fourier series to 4α) by more than 15 times its noise (1.4826 × median |residual|)
+# and 200 nV.  Of 708 saved 2ω sweeps (B23B, B26B, SRO16, up to 2026-12-21) 5 have one, each a single point 0.3-1.5 µV off;
+# the rest stay below 11 times the noise.
+RTE_AUTO_SPIKE_SIGMAS = 15.0
+RTE_AUTO_SPIKE_MIN_V = 2e-7
+RTE_AUTO_RESCANS = 2         # scans again of the bad fields, at most
 RTE_AUTO_MAX_STEP_DEG = 30.0
 RTE_AUTO_MIN_POINTS = 12
 RTE_AUTO_MIN_SPAN_DEG = 300.0
@@ -2344,6 +2394,21 @@ def rte_auto_field_fit(alphas_deg, resistances) -> dict:
 
 
 RTE_AUTO_ALPHA0_OFF_DEG = 25.0       # between the typed α0 and the pre-scan's: the scans scatter by about 12°, the pads are 45° apart
+
+
+def rte_auto_bad_points(stages_deg, values) -> list:
+    """The bad points of one sweep, (stage angle, V off the fit) the worst first; [] for a sweep too short to tell."""
+    if len(values) < 2 * RTE_AUTO_FIT_MIN_POINTS:
+        return []
+    basis = [(1.0, *(f(order * math.radians(stage)) for order in range(1, 5) for f in (math.cos, math.sin))) for stage in stages_deg]
+    try:
+        found = rte_auto_least_squares(basis, values)
+    except ValueError:
+        return []
+    left = [value - sum(c * b for c, b in zip(found, row)) for row, value in zip(basis, values)]
+    noise = 1.4826 * statistics.median(abs(value) for value in left)
+    limit = max(RTE_AUTO_SPIKE_SIGMAS * noise, RTE_AUTO_SPIKE_MIN_V)
+    return sorted(((stage, off) for stage, off in zip(stages_deg, left) if abs(off) > limit), key=lambda item: -abs(item[1]))
 
 
 def rte_auto_rphe_share(alphas_deg, resistances) -> float:
@@ -2692,7 +2757,7 @@ def rte_auto_status(step: int, stage_range, fields_count: int, fraction: float =
     whole = (sum(sweeps[:step - 1]) + sweeps[step - 1] * fraction) / sum(sweeps) if 1 <= step <= count else float(step > count)
     states = tuple("running" if number == step else "done" if number < step else "waiting" for number in range(1, count + 1))
     turn = f"stage {stage_range[0]:g}° to {stage_range[1]:g}°" if stage_range else "360° about the maximum"
-    at = f"field {field} of {fields_count}" if step == 2 and field not in (None, "") else f"{fields_count} field(s)" if fields_count else "the field list"
+    at = f"field {str(field).removesuffix(' again')} of {fields_count}{' again' if str(field).endswith(' again') else ''}" if step == 2 and field not in (None, "") else f"{fields_count} field(s)" if fields_count else "the field list"
     second = step > 1 or (step == 1 and pre_pass == 2)
     pre = (f"scan 2 of 2: {turn}" if second and stage_range else f"scan 1 of 2: {RTE_AUTO_PRE_FIELD_G} G, {RTE_AUTO_PRE_RANGE[0]}° to {RTE_AUTO_PRE_RANGE[1]}°" if step == 1
            else f"{RTE_AUTO_PRE_FIELD_G} G, {RTE_AUTO_PRE_RANGE[0]}° to {RTE_AUTO_PRE_RANGE[1]}°, then re-centred")
@@ -2718,7 +2783,7 @@ def rte_auto_progress_text(step: int, stage_range, fields_count: int, fraction: 
     def state(number):
         if number != step:
             return "done" if number < step else "waiting"
-        at = f", field {field} of {fields_count}" if number == 2 and field not in (None, "") else f", scan {min(2, max(1, int(pre_pass)))} of 2" if number == 1 else ""
+        at = f", field {str(field).removesuffix(' again')} of {fields_count}{' again' if str(field).endswith(' again') else ''}" if number == 2 and field not in (None, "") else f", scan {min(2, max(1, int(pre_pass)))} of 2" if number == 1 else ""
         return f"running {100 * fraction:.0f} %{at}"
     centred = f", {stage_range[0]:g}° to {stage_range[1]:g}° (2ω maximum at {stage_range[2]:g}°)" if stage_range else ""
     return (f"Auto-SHHV: 1) 2ω pre-scan {RTE_AUTO_PRE_FIELD_G} G, 2 scans: {state(1)}  2) 2ω, {fields_count} field(s){centred}: {state(2)}  "

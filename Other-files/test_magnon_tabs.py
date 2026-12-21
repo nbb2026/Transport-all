@@ -13,7 +13,7 @@ import magnon_test_support as support
 from magnon_test_support import app, DRIVEN, LINEAR, PERSISTENT, ZERO_COMMAND
 
 # No PHE tab since 2026-12-21 (user: "delete the PHE module pls.").
-ORDER = ["SHHV", "SHHV-OOP", "Switch-IP", "NLH", "AHE", "Switch-OOP"]
+ORDER = ["SHHV-angle", "SHHV-field", "Switch-IP", "NLH", "AHE", "Switch-OOP"]
 
 
 def setUpModule():
@@ -48,8 +48,8 @@ class TabsTests(unittest.TestCase):
     def test_the_measurements_and_their_scans(self):
         self.assertEqual(list(app.RTE_MEASUREMENTS), ORDER)
         self.assertEqual(app.RTE_MEASUREMENTS, {
-            "SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
-            "SHHV-OOP": ("Field", "Field+Angle", "Field+Current"), "Switch-IP": ("Switch", "Switch-loop", "Switch2"), "NLH": ("Current",),
+            "SHHV-angle": ("Angle+Field", "Single-Angle", "Angle+Current"),
+            "SHHV-field": ("Field", "Field+Angle", "Field+Current"), "Switch-IP": ("Switch", "Switch-loop", "Switch2"), "NLH": ("Current",),
             "AHE": ("Field", "Field+Angle", "Field+Current"), "Switch-OOP": ("Switch", "Switch-loop", "Switch2")})
 
     def test_the_tabs_stand_between_ppms_and_log(self):
@@ -57,12 +57,12 @@ class TabsTests(unittest.TestCase):
         self.assertIs(self.notebook.tabs[0], self.shell.ppms_panel_tab, "the PPMS tab stays the leftmost")
         self.assertIs(self.notebook.tabs[-1], self.shell.log_tab)
         self.assertEqual(self.tabs.first, 1)
-        self.assertIs(self.notebook.tabs[1], self.tabs.page_tab, "the page is under SHHV, the measurement it starts on")
+        self.assertIs(self.notebook.tabs[1], self.tabs.page_tab, "the page is under SHHV-angle, the measurement it starts on")
         self.assertEqual(len(self.tabs.spare_tabs), 5)
         self.assertIs(type(self.panel), app.MagnonPanel)
         self.assertIs(self.panel.parent_app, self.shell)
         self.assertIs(self.panel.ppms_tab, self.tabs.page_tab)
-        self.assertEqual(self.panel.rte_measurement, "SHHV")
+        self.assertEqual(self.panel.rte_measurement, "SHHV-angle")
         self.assertEqual(self.notebook.bound, [("<<NotebookTabChanged>>", self.tabs.tab_changed, "+")], "added to the shell's own handler")
         self.assertIs(self.notebook.chosen, self.shell.ppms_panel_tab, "the program still opens on the PPMS tab")
 
@@ -81,10 +81,10 @@ class TabsTests(unittest.TestCase):
         self.assertEqual(self.panel.rte_measurement, "AHE")
         self.assertEqual(self.panel.ppms_simple_mode.get(), "Field")
         self.assertEqual(self.shell.logged[-1], "Measurement: AHE (scans: Field, Field+Angle, Field+Current)")
-        self.choose("SHHV")
+        self.choose("SHHV-angle")
         self.assertEqual(self.notebook.names(), ["PPMS", *ORDER, "Log"])
         self.assertIs(self.notebook.tabs[1], self.tabs.page_tab)
-        self.assertEqual(self.panel.rte_measurement, "SHHV")
+        self.assertEqual(self.panel.rte_measurement, "SHHV-angle")
         self.choose("Switch-OOP")
         self.assertIs(self.notebook.tabs[6], self.tabs.page_tab)
         self.assertEqual((self.panel.rte_measurement, self.panel.ppms_simple_mode.get()), ("Switch-OOP", "Switch"))
@@ -98,9 +98,9 @@ class TabsTests(unittest.TestCase):
         self.choose("AHE")
         self.assertEqual(self.panel.ppms_simple_mode.get(), "Field")
         self.assertEqual([v.get() for v in self.panel.ppms_simple_range], ["-30000", "30000", "1500"])
-        self.choose("SHHV-OOP")
+        self.choose("SHHV-field")
         self.assertEqual((self.panel.ppms_simple_mode.get(), [v.get() for v in self.panel.ppms_simple_range]), ("Field", ["-20000", "20000", "500"]),
-                         "SHHV-OOP's own (2026-12-21)")
+                         "SHHV-field's own (2026-12-21)")
         self.panel.ppms_simple_mode.set("Field+Angle")
         self.panel._rte_mode_changed()
         self.assertEqual([v.get() for v in self.panel.ppms_simple_range], ["-200", "200", "5"], "its other field sweeps unchanged")
@@ -109,7 +109,7 @@ class TabsTests(unittest.TestCase):
         # User's figure of the SHHV tab, 2026-12-21: "use this for default value for PPMS-magnon-SHHV" (Outer field G
         # 7000 ... 1000 and SR830-1 on harmonic 2 before; Measure on SR830-1 only).
         p = self.panel
-        self.choose("SHHV")
+        self.choose("SHHV-angle")
         self.assertEqual(p.ppms_simple_mode.get(), "Angle+Field")
         self.assertEqual([v.get() for v in p.ppms_simple_range], ["0", "360", "5"])
         self.assertEqual((str(p.ppms_field_scan_loop_var.get()), p.ppms_field_scan_stable_var.get(), p.ppms_acquisition_time_var.get()), ("1", "1", "3"))
@@ -130,7 +130,7 @@ class TabsTests(unittest.TestCase):
         self.assertEqual(p.ppms_transport_harmonic_a_var.get(), "1")
         self.choose("Switch-IP")
         self.assertEqual(p.ppms_transport_harmonic_a_var.get(), "2", "Switch-IP keeps its own")
-        self.choose("SHHV")
+        self.choose("SHHV-angle")
         self.assertEqual(p.rte_outer_ranges["Angle+Field"][0].get(), "20000")
         self.assertEqual(p.ppms_transport_harmonic_a_var.get(), "1")
 
@@ -144,8 +144,8 @@ class TabsTests(unittest.TestCase):
         # User's figure of the SSE tab, 2026-12-21: "use this as default settings. change the name of SSE to SHHV-OOP."
         p = self.panel
         self.assertNotIn("SSE", app.RTE_MEASUREMENTS)
-        self.assertEqual(app.RTE_GEOMETRY_TABS, ("SHHV-OOP",))
-        self.choose("SHHV-OOP")
+        self.assertEqual(app.RTE_GEOMETRY_TABS, ("SHHV-field",))
+        self.choose("SHHV-field")
         self.assertEqual(p.ppms_simple_mode.get(), "Field")
         self.assertEqual([v.get() for v in p.ppms_simple_range], ["-20000", "20000", "500"])
         self.assertEqual((str(p.ppms_field_scan_loop_var.get()), p.ppms_field_scan_stable_var.get(), p.ppms_acquisition_time_var.get()), ("1", "0.5", "2"))
@@ -162,7 +162,7 @@ class TabsTests(unittest.TestCase):
     def test_h_parallel_i_puts_the_shhv_angle_in_the_stage_box(self):
         # User, 2026-12-21: "When I click H || I, use the value calculate from SHHV module."
         p, logged = self.panel, []
-        self.choose("SHHV-OOP")
+        self.choose("SHHV-field")
         p.thread_log = logged.append
         p.rte_stage_target.set("0")
         p._rte_pick_geometry("H\u2225I")
@@ -204,11 +204,11 @@ class TabsTests(unittest.TestCase):
             self.assertIn(self.panel.ppms_simple_mode.get(), app.RTE_MEASUREMENTS[title])
 
     def test_the_ppms_tab_the_log_tab_and_the_page_itself_change_nothing(self):
-        for title in ("PPMS", "Log", "SHHV"):
+        for title in ("PPMS", "Log", "SHHV-angle"):
             before = list(self.notebook.tabs)
             self.choose(title)
             self.assertEqual(self.notebook.tabs, before)
-            self.assertEqual(self.panel.rte_measurement, "SHHV")
+            self.assertEqual(self.panel.rte_measurement, "SHHV-angle")
             self.assertIs(self.notebook.chosen, before[self.notebook.names().index(title)], "the tab clicked stays shown")
         self.assertEqual(self.shell.logged, ["SHHV magnet supply: Lake Shore 643"][:len(self.shell.logged)])
 
@@ -219,11 +219,11 @@ class TabsTests(unittest.TestCase):
         self.assertIs(self.shell.state.environment_busy, True)
         self.choose("AHE")
         self.assertEqual(self.notebook.tabs, before, "nothing moved")
-        self.assertEqual(self.panel.rte_measurement, "SHHV")
+        self.assertEqual(self.panel.rte_measurement, "SHHV-angle")
         self.assertIs(self.notebook.chosen, self.tabs.page_tab, "the page, with its running scan, is shown")
         for _delay, callback in list(self.shell.root.pending):      # once each: the page's own timers re-arm themselves
             callback()
-        self.assertEqual(self.showinfo.call_args.args, ("Measurement", "The measurement stays SHHV while a scan runs or the page is busy. Stop the scan, or wait, then choose AHE."))
+        self.assertEqual(self.showinfo.call_args.args, ("Measurement", "The measurement stays SHHV-angle while a scan runs or the page is busy. Stop the scan, or wait, then choose AHE."))
         self.panel.ppms_field_scan_running = False
         self.assertIs(self.tabs.busy(), False)
         self.assertIs(self.shell.state.environment_busy, False)
@@ -284,7 +284,7 @@ class CloseDuringAScanTests(support.MagnonEndToEnd):
         self.assertFalse(closer.is_alive(), "safe_close returned")
 
     def test_safe_close_waits_for_the_scans_own_end_and_releases_the_claim(self):
-        h = self.running(measurement="SHHV-OOP", mode="Field", span=("1000", "2000", "1000"))
+        h = self.running(measurement="SHHV-field", mode="Field", span=("1000", "2000", "1000"))
         self.close(h)
         self.assertEqual(self.field_commands(h), [(1000.0, 50.0, LINEAR, DRIVEN), (1000.0, 50.0, LINEAR, PERSISTENT)],
                          "when safe_close returns the scan's end has run: no further field, no 0 Oe (only PPMS to 0 Oe zeroes it); the field sweep's end sets it Persistent where it is")
@@ -303,7 +303,7 @@ class CloseDuringAScanTests(support.MagnonEndToEnd):
         self.assertIs(h.tabs.busy(), False)
 
     def test_safe_close_frees_the_ppms_tab(self):
-        h = self.running(measurement="SHHV-OOP", mode="Field", span=("1000", "2000", "1000"))
+        h = self.running(measurement="SHHV-field", mode="Field", span=("1000", "2000", "1000"))
         self.close(h)
         while h.ui:
             h.ui.pop(0)()

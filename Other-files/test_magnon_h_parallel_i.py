@@ -105,7 +105,7 @@ class AtTheRunsClose(support.MagnonEndToEnd):
         self.assertTrue(any("SHHV: H || I at 100.0 Oe" in line for line in h.logged), h.logged[-5:])
 
     def test_a_field_sweep_logs_none(self):
-        h = self.make(measurement="SHHV-OOP", mode="Field", span=("-100", "100", "100"))
+        h = self.make(measurement="SHHV-field", mode="Field", span=("-100", "100", "100"))
         self.start(h)
         self.assertEqual([e for e in self.events(h) if e["event"] == "h_parallel_i"], [])
 

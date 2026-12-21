@@ -479,7 +479,7 @@ def type_states(panel, states):
 class MagnonEndToEnd(unittest.TestCase):
     """The page ready for a scan, and the test's Tk loop."""
 
-    def make(self, measurement="SHHV", mode="Angle+Field", span=("0", "10", "10"), outer=None, loops="1", round_trip=False,
+    def make(self, measurement="SHHV-angle", mode="Angle+Field", span=("0", "10", "10"), outer=None, loops="1", round_trip=False,
              rate="50", held_field="150", backend=None, tabs=False):
         """The real page on a simulated PPMS: both safety ticks made, SR830-1 alone at one harmonic, the 6221 and the
         lock-in at the page's acquisition methods, ``measurement``'s tab and its scan ``mode`` chosen, the range

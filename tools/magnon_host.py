@@ -1255,7 +1255,10 @@ SOURCE_REPLACE = (
 
 # SSE's geometry buttons (see the SOURCE_REPLACE block "SSE's stage row"): the text on the button and the tag in the file name.
 # SSE is SHHV-OOP since 2026-12-21 (user: "change the name of SSE to SHHV-OOP."): its tab, its run and file names.
-RTE_GEOMETRY_TABS = ("SHHV-OOP",)
+# SHHV is SHHV-angle and SHHV-OOP is SHHV-field since 2026-12-21 (user: "rename the SHHV to SHHV-angle, SHHV-OOP to
+# SHHV-field pls."): the tabs, their run and file names and the CSV's measurement column; the page (the CSV's module
+# column, window titles) stays SHHV, as the processing scripts read it.
+RTE_GEOMETRY_TABS = ("SHHV-field",)
 RTE_GEOMETRY_BUTTONS = (("H ∥ I", "H∥I"), ("H ⊥ I", "H⊥I"))
 
 
@@ -1459,15 +1462,15 @@ APPLICATION_ICON_BASENAME = "Transport_PPMS_Magnon"
 # No PHE tab in this program since 2026-12-21 (user: "delete the PHE module pls."); SHHV is the first tab.
 # They are tabs of one page: the instruments stay connected when the measurement changes.
 RTE_MEASUREMENTS = {
-    "SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
-    "SHHV-OOP": ("Field", "Field+Angle", "Field+Current"),
+    "SHHV-angle": ("Angle+Field", "Single-Angle", "Angle+Current"),
+    "SHHV-field": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
     "NLH": ("Current",),
     "AHE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
 }
 # The program starts on SHHV: the page's start-up settings (2nd harmonic, Angle+Field) are that measurement's.
-RTE_DEFAULT_MEASUREMENT = "SHHV"
+RTE_DEFAULT_MEASUREMENT = "SHHV-angle"
 # The Scan box on the left and the Settings box on the right (user, same request).
 RTE_SCAN_BOX_FIRST = True
 # What the Switch-OOP tab starts with (user's figure, 2026-11-27: "default settings use fig in switch mode in RT"):
@@ -1563,13 +1566,13 @@ RTE_MEASUREMENT_START = {
     # SHHV since 2026-12-21 (user's figure of the SHHV tab: "use this for default value for PPMS-magnon-SHHV"): Outer field G
     # 20000 (was 7000 ... 1000), SR830-1 on harmonic 1 (was 2) and Measure on SR830-1 and SR830-2 only (measure: the tab's Measure ticks; a tab that names
     # none has SR830-1 alone on, as the page starts).  The rest of the figure was the tab's already; the safety tick stays the user's to make.
-    "SHHV": dict(angle_field_g="20000", harmonic_a="1", measure={"830_a": True, "830_b": True, "830_c": False, "zurich": False}, settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),
+    "SHHV-angle": dict(angle_field_g="20000", harmonic_a="1", measure={"830_a": True, "830_b": True, "830_c": False, "zurich": False}, settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),
     # AHE Field scan from -3 T to +3 T in 1500 Oe (user, 2026-12-07: "default use −3 T to +3 T, step 1500Oe").
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-30000", "30000", "1500")}),
     # SHHV-OOP (ex SSE) since 2026-12-21 (user's figure of the tab: "use this as default settings."): the Field scan from
     # -20000 to 20000 Oe in 500 Oe, SR830-1 on harmonic 1 (was 2), Measure on SR830-1 and SR830-2; Loops 1, Settle s 0.5,
     # Acquire s 2, Round trip, 1.5 mA and the Settings box were the tab's already.
-    "SHHV-OOP": dict(scan="Field", current_ma="1.5", harmonic_a="1", ranges={"Field": ("-20000", "20000", "500")},
+    "SHHV-field": dict(scan="Field", current_ma="1.5", harmonic_a="1", ranges={"Field": ("-20000", "20000", "500")},
                      measure={"830_a": True, "830_b": True, "830_c": False, "zurich": False}),
     "Switch-OOP": dict(scan="Switch", current_ma="0.5", harmonic_a="1", ranges={"Switch-loop": ("24", "-24", "2")},
                        settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="500",

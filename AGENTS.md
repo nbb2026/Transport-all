@@ -1,7 +1,7 @@
 # Transport-PPMS-Magnon project rules
 
 ## Scope
-This branch (`Transport-PPMS-Magnon`; named `Transport-PPMS2-Magnon` from 2026-12-07 to 2026-12-20) is the program Transport_PPMS_Magnon: the PPMS program of the branch `Transport-PPMS` (tab "PPMS", leftmost) with the measurement tabs of Transport_RT (SHHV, SHHV-OOP, Switch-IP, NLH, AHE, Switch-OOP; no PHE and SSE renamed SHHV-OOP since 2026-12-21) between "PPMS" and "Log". In those tabs the field is the PPMS magnet (Oe) and the angle is the PPMS rotator, both through the PPMS tab's one connection. Preserve measurement behavior, instrument safety, resource ownership and data formats. Do not edit other Transport branches as part of a task here.
+This branch (`Transport-PPMS-Magnon`; named `Transport-PPMS2-Magnon` from 2026-12-07 to 2026-12-20) is the program Transport_PPMS_Magnon: the PPMS program of the branch `Transport-PPMS` (tab "PPMS", leftmost) with the measurement tabs of Transport_RT (SHHV-angle, SHHV-field, Switch-IP, NLH, AHE, Switch-OOP; since 2026-12-21 no PHE, and SHHV / SSE renamed SHHV-angle / SHHV-field) between "PPMS" and "Log". In those tabs the field is the PPMS magnet (Oe) and the angle is the PPMS rotator, both through the PPMS tab's one connection. Preserve measurement behavior, instrument safety, resource ownership and data formats. Do not edit other Transport branches as part of a task here.
 
 - `transport/magnon/app.py` is generated: change `tools/magnon_host.py` (or main's `Transport_all.py`) and run `tools/extract_app.py tools/magnon_host.py ../Transport_all.py`. Never edit it by hand.
 - `transport/ppms/` is the PPMS program as on `Transport-PPMS`; only `app_shell.py` knows about the measurement tabs (`attach`, and the close sequence).

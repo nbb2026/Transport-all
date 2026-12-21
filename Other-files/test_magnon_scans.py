@@ -139,7 +139,7 @@ class AngleScans(Scans):
                           ("20.0", "2", "10.0", "10.01", "20.5"), ("20.0", "2", "0.0", "0.01", "20.5"),
                           ("100.0", "3", "0.0", "0.01", "100.5"), ("100.0", "3", "10.0", "10.01", "100.5")],
                          "the field the PPMS read back (0.5 Oe above the target here) and the angle the rotator read back")
-        self.assertEqual({(r["module"], r["measurement"], r["scan_mode"], r["loop"]) for r in rows}, {("SHHV", "SHHV", "Angle+Field", "1")})
+        self.assertEqual({(r["module"], r["measurement"], r["scan_mode"], r["loop"]) for r in rows}, {("SHHV", "SHHV-angle", "Angle+Field", "1")})
         self.assertEqual([r["point"] for r in rows], ["1", "2", "1", "2", "1", "2"])
         self.assertEqual([r["field_before_g"] for r in rows], [r["measured_field_g"] for r in rows])
         self.assertEqual({r["magnet_supply"] for r in rows}, {"PPMS"})
@@ -194,7 +194,7 @@ class AngleScans(Scans):
 
 class FieldScans(Scans):
     def test_field_sweep(self):
-        h = self.make(measurement="SHHV-OOP", mode="Field", span=("-100", "100", "100"), round_trip=True, rate="50")
+        h = self.make(measurement="SHHV-field", mode="Field", span=("-100", "100", "100"), round_trip=True, rate="50")
         h.rotator.angle = 37.5
         self.start(h)
         h.showerror.assert_not_called()
@@ -206,7 +206,7 @@ class FieldScans(Scans):
                                        ahe_field(0), ("lockins", "read"), ahe_field(-100), ("lockins", "read"), *OFF, ("field", *persistent_at_end(-100))])
         rows = self.rows(h)
         self.assertEqual([(r["measurement"], r["scan_mode"], r["point"], r["measured_field_g"], r["kepco_programmed_current_a"]) for r in rows],
-                         [("SHHV-OOP", "Field", str(point), f"{target + 0.5}", f"{target}") for point, target in enumerate((-100.0, 0.0, 100.0, 0.0, -100.0), 1)])
+                         [("SHHV-field", "Field", str(point), f"{target + 0.5}", f"{target}") for point, target in enumerate((-100.0, 0.0, 100.0, 0.0, -100.0), 1)])
         self.assertEqual({(r["stage_angle_deg"], r["stage_position_steps"], r["stage_steps_per_degree"]) for r in rows}, {("37.5", "37", "1.0")},
                          "the rotator's angle as it stood, read once")
         for name in ("stage_target_deg", "outer_target_field_g", "outer_field_index", "outer_angle_index", "outer_current_index"):
@@ -449,7 +449,7 @@ class StopTests(Scans):
         self.assert_stopped_field_left(h, "Stopped; 6221 zeroed; PPMS field left as it was; stage at +10.010°")
 
     def test_stop_during_a_field_ramp_of_a_field_sweep(self):
-        h = self.make(measurement="SHHV-OOP", mode="Field", span=("-1000", "1000", "1000"))
+        h = self.make(measurement="SHHV-field", mode="Field", span=("-1000", "1000", "1000"))
         panel = h.panel
         h.remote.set_hooks[0.0] = lambda: setattr(h.remote, "pending", 40)
         h.remote.read_hooks.append(lambda sim: panel.stop_ppms_field_scan() if sim.target == 0.0 and sim.mode == DRIVEN and sim.pending == 30 else None)
@@ -499,7 +499,7 @@ class StopTests(Scans):
         self.assertEqual(self.field_commands(h), driven(-100, 100) + [persistent_at_end(100)])
         h.remote.commands.clear()
         h.log.clear()
-        self.choose_tab(h, "SHHV") if hasattr(self, "choose_tab") else None
+        self.choose_tab(h, "SHHV-angle") if hasattr(self, "choose_tab") else None
         h.panel.ppms_simple_mode.set("Angle+Field")
         h.panel._rte_mode_changed()
         h.panel.rte_outer_ranges["Angle+Field"][0].set("200")
@@ -531,7 +531,7 @@ class StopTests(Scans):
 
     def test_a_completed_scan_leaves_the_field_persistent_in_every_tab(self):
         # User, 2026-12-07: "only the "PPMS to 0 Oe" button will takes field to 0 Oe pls!".
-        for measurement in ("SHHV",):
+        for measurement in ("SHHV-angle",):
             with self.subTest(measurement=measurement):
                 h = self.make(measurement=measurement, mode="Angle+Field", outer="100", span=("0", "10", "10"))
                 self.start(h)
@@ -641,7 +641,7 @@ class FailureTests(Scans):
         self.assertIs(h.state.environment_busy, False)
 
     def test_a_ppms_that_disconnects_during_a_scan(self):
-        h = self.make(measurement="SHHV-OOP", mode="Field", span=("-100", "100", "100"))
+        h = self.make(measurement="SHHV-field", mode="Field", span=("-100", "100", "100"))
         h.remote.set_hooks[0.0] = lambda: setattr(h.remote, "connected", False)
         self.start(h)
         self.assertEqual(self.field_commands(h), driven(-100, 0), "nothing is sent to a PPMS that is gone (no Persistent at the end either)")
@@ -717,7 +717,7 @@ class LeftoverStateTests(Scans):
 
     def test_a_fault_just_before_a_field_command_sends_nothing(self):
         # Review, 2026-12-21: each field step reads the PPMS first and sends no field command at a fault.
-        h = self.make(measurement="SHHV", mode="Angle+Field", outer="100", span=("0", "10", "10"))
+        h = self.make(measurement="SHHV-angle", mode="Angle+Field", outer="100", span=("0", "10", "10"))
         magnet = h.panel.rte_controllers["lakeshore"]
         h.remote.status_override = "Quench"
         h.remote.commands.clear()
@@ -729,10 +729,10 @@ class LeftoverStateTests(Scans):
     def test_every_tab_starts_at_any_field(self):
         # User, 2026-12-21: "make it can scan at any field for other modules in PPMS-Magnon program pls.": every scan of
         # every tab starts while the PPMS still ramps, after a stopped scan left the magnet's record Driven.
-        cases = [("SHHV", "Angle+Field", dict(outer="100", span=("0", "10", "10"))),
-                 ("SHHV", "Single-Angle", dict(outer="100", span=("0", "2", "2"))),
-                 ("SHHV", "Angle+Current", dict(outer=("0.5", "1", "0.5"), span=("0", "10", "10"), held_field="150", rate="75")),
-                 ("SHHV-OOP", "Field", dict(span=("-100", "100", "100"))),
+        cases = [("SHHV-angle", "Angle+Field", dict(outer="100", span=("0", "10", "10"))),
+                 ("SHHV-angle", "Single-Angle", dict(outer="100", span=("0", "2", "2"))),
+                 ("SHHV-angle", "Angle+Current", dict(outer=("0.5", "1", "0.5"), span=("0", "10", "10"), held_field="150", rate="75")),
+                 ("SHHV-field", "Field", dict(span=("-100", "100", "100"))),
                  ("AHE", "Field+Angle", dict(span=("-100", "100", "100"), outer="0, 10")),
                  ("AHE", "Field+Current", dict(span=("-100", "100", "100"), outer="0.5, 2", rate="120")),
                  ("NLH", "Current", dict(span=("0.5", "1.5", "0.5"))),
@@ -740,7 +740,7 @@ class LeftoverStateTests(Scans):
                  ("Switch-IP", "Switch", dict(switch=True, rate="50")),
                  ("Switch-OOP", "Switch-loop", dict(switch=True, span=("2", "-2", "2"), outer="300, -300", rate="50")),
                  ("Switch-OOP", "Switch", dict(switch=True, rate="50"))]
-        self.assertEqual({(m, mode) for m, mode, _ in cases} | {(m, "Switch2") for m in ("Switch-IP", "Switch-OOP")} | {("SHHV-OOP", "Field+Angle"), ("SHHV-OOP", "Field+Current"), ("AHE", "Field")},
+        self.assertEqual({(m, mode) for m, mode, _ in cases} | {(m, "Switch2") for m in ("Switch-IP", "Switch-OOP")} | {("SHHV-field", "Field+Angle"), ("SHHV-field", "Field+Current"), ("AHE", "Field")},
                          {(m, mode) for m, scans in app.RTE_MEASUREMENTS.items() for mode in scans}, "every tab and scan (Switch2 needs the Avtech)")
         for measurement, mode, kwargs in cases:
             with self.subTest(measurement=measurement, mode=mode):
@@ -788,7 +788,7 @@ class LeftoverStateTests(Scans):
 
     def test_the_speed_typed_beside_the_stage_buttons_is_sent_in_shhv(self):
         """User, 2026-12-07: "add the speed setting of rotator here, apply the value when do PHE, SHHV angle scan"."""
-        for measurement in ("SHHV",):
+        for measurement in ("SHHV-angle",):
             with self.subTest(measurement=measurement):
                 h = self.make(measurement=measurement, mode="Angle+Field", outer="100", span=("0", "2", "2"))
                 h.tab.ppms_motor_speed_var.set("6")      # the box beside the stage buttons is this variable (test_magnon_tabs)
@@ -798,7 +798,7 @@ class LeftoverStateTests(Scans):
 
     def test_the_rotator_speed_is_in_the_run_log(self):
         """User, 2026-12-07: "log the rotator speed setting in the PPMS-Magnon program"."""
-        h = self.make(measurement="SHHV", mode="Angle+Field", outer="100", span=("0", "2", "2"))
+        h = self.make(measurement="SHHV-angle", mode="Angle+Field", outer="100", span=("0", "2", "2"))
         h.tab.ppms_motor_speed_var.set("6")
         self.start(h)
         h.showerror.assert_not_called()
@@ -807,13 +807,13 @@ class LeftoverStateTests(Scans):
         self.assertIn('"rotator": {"slowdown_code": 6', text, "the first event (the run's settings) has the speed")
 
     def test_a_scan_that_does_not_turn_the_rotator_logs_no_speed(self):
-        h = self.make(measurement="SHHV-OOP", mode="Field", span=("-100", "100", "100"))
+        h = self.make(measurement="SHHV-field", mode="Field", span=("-100", "100", "100"))
         self.start(h)
         self.assertNotIn('"rotator"', json.dumps(self.events(h)[0]))
 
     def test_the_ppms_tabs_live_readings_follow_the_scan(self):
         """User, 2026-12-07: "the live readings seem not get the right value when do PHE & SHHV scan"."""
-        for measurement in ("SHHV",):
+        for measurement in ("SHHV-angle",):
             with self.subTest(measurement=measurement):
                 h = self.make(measurement=measurement, mode="Angle+Field", outer="100", span=("0", "10", "10"))
                 tab, shown, real_set = h.tab, [], h.tab.ppms_field_var.set
@@ -827,7 +827,7 @@ class LeftoverStateTests(Scans):
                 self.assertEqual(tab.ppms_current_live_var.get(), "In use by the measurement tab (see its 6221 line)")
 
     def test_a_second_scan_after_a_stopped_one(self):
-        h = self.make(measurement="SHHV-OOP", mode="Field", span=("-100", "100", "100"))
+        h = self.make(measurement="SHHV-field", mode="Field", span=("-100", "100", "100"))
         panel = h.panel
         h.remote.set_hooks[0.0] = panel.stop_ppms_field_scan
         self.start(h)
@@ -841,7 +841,7 @@ class LeftoverStateTests(Scans):
         self.assert_held_busy(h)
 
     def test_two_harmonic_passes_of_a_field_sweep(self):
-        h = self.make(measurement="SHHV-OOP", mode="Field", span=("-100", "100", "200"))
+        h = self.make(measurement="SHHV-field", mode="Field", span=("-100", "100", "200"))
         h.panel.ppms_transport_harmonic_a_var.set("1+2")
         self.start(h)
         h.showerror.assert_not_called()
@@ -885,7 +885,7 @@ class RefusalTests(Scans):
                     self.assertIs(h.state.environment_busy, busy_before, "the PPMS tab's own busy state is not touched")
 
     def test_start_with_the_ppms_not_connected(self):
-        for kwargs in (dict(mode="Angle+Field", outer="100"), dict(measurement="SHHV-OOP", mode="Field", span=("-100", "100", "100")),
+        for kwargs in (dict(mode="Angle+Field", outer="100"), dict(measurement="SHHV-field", mode="Field", span=("-100", "100", "100")),
                        dict(measurement="NLH", mode="Current", span=("0.5", "1.5", "0.5"))):
             with self.subTest(mode=kwargs["mode"]):
                 h = self.make(**kwargs)
@@ -902,7 +902,7 @@ class RefusalTests(Scans):
                              (dict(mode="Single-Angle", outer="100"), "this scan sets the PPMS field and turns its rotator."),
                              (dict(mode="Angle+Current", outer=("0.5", "1", "0.5")), "this scan sets the PPMS field and turns its rotator."),
                              (dict(measurement="AHE", mode="Field+Angle", span=("-100", "100", "100"), outer="0, 10"), "this scan sets the PPMS field and turns its rotator."),
-                             (dict(measurement="SHHV-OOP", mode="Field", span=("-100", "100", "100")), "this scan sets the PPMS field."),
+                             (dict(measurement="SHHV-field", mode="Field", span=("-100", "100", "100")), "this scan sets the PPMS field."),
                              (dict(measurement="AHE", mode="Field+Current", span=("-100", "100", "100"), outer="0.5, 2"), "this scan sets the PPMS field."),
                              (dict(measurement="Switch-IP", mode="Switch-loop", span=("2", "-2", "2"), outer="300"), "this scan sets the PPMS field.")):
             with self.subTest(mode=kwargs["mode"]):
@@ -949,7 +949,7 @@ class RefusalTests(Scans):
 
     def test_a_field_scan_runs_without_the_qdinstrument_backend(self):
         # The field goes through either backend; only the rotator needs QDInstrument.
-        h = self.make(measurement="SHHV-OOP", mode="Field", span=("-100", "100", "100"), backend=MULTIPYVU)
+        h = self.make(measurement="SHHV-field", mode="Field", span=("-100", "100", "100"), backend=MULTIPYVU)
         self.start(h)
         h.showerror.assert_not_called()
         self.assertEqual(self.field_commands(h), driven(-100, 0, 100) + [persistent_at_end(100)])
@@ -962,7 +962,7 @@ class RefusalTests(Scans):
                                (dict(mode="Angle+Field", outer="-90000"), None),
                                (dict(mode="Single-Angle", outer="89900.5"), None),
                                (dict(mode="Angle+Current", outer=("0.5", "1", "0.5"), held_field="89901"), None),
-                               (dict(measurement="SHHV-OOP", mode="Field", span=("-100", "89901", "100")), None),
+                               (dict(measurement="SHHV-field", mode="Field", span=("-100", "89901", "100")), None),
                                (dict(measurement="AHE", mode="Field+Angle", span=("-90000", "100", "100"), outer="0, 10"), None),
                                (dict(measurement="AHE", mode="Field+Current", span=("-100", "90000", "100"), outer="0.5, 2"), None),
                                (dict(measurement="Switch-IP", mode="Switch-loop", span=("2", "-2", "2"), outer="89901"), None),
@@ -985,7 +985,7 @@ class RefusalTests(Scans):
 
     def test_a_rate_at_or_above_the_ppms_limit(self):
         for rate in ("150", "200", "0", "-10", "fast", ""):
-            for kwargs in (dict(mode="Angle+Field", outer="100"), dict(measurement="SHHV-OOP", mode="Field", span=("-100", "100", "100"))):
+            for kwargs in (dict(mode="Angle+Field", outer="100"), dict(measurement="SHHV-field", mode="Field", span=("-100", "100", "100"))):
                 with self.subTest(rate=rate, mode=kwargs["mode"]):
                     h = self.make(rate=rate, **kwargs)
                     self.start(h)

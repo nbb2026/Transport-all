@@ -729,8 +729,8 @@ SWITCH_LIST_MODES = (SWITCH_SCAN_MODE, SWITCH2_SCAN_MODE)
 SWITCH_6221_MODES = (SWITCH_SCAN_MODE, SWITCH_LOOP_SCAN_MODE)
 SWITCH_LOOP_DEFAULT_RANGE = ("22", "-22", "2")
 RTE_MEASUREMENTS = {
-    "SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
-    "SHHV-OOP": ("Field", "Field+Angle", "Field+Current"),
+    "SHHV-angle": ("Angle+Field", "Single-Angle", "Angle+Current"),
+    "SHHV-field": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
     "NLH": ("Current",),
     "AHE": ("Field", "Field+Angle", "Field+Current"),
@@ -740,13 +740,13 @@ RTE_MEASUREMENT_START = {
     # SHHV since 2026-12-21 (user's figure of the SHHV tab: "use this for default value for PPMS-magnon-SHHV"): Outer field G
     # 20000 (was 7000 ... 1000), SR830-1 on harmonic 1 (was 2) and Measure on SR830-1 and SR830-2 only (measure: the tab's Measure ticks; a tab that names
     # none has SR830-1 alone on, as the page starts).  The rest of the figure was the tab's already; the safety tick stays the user's to make.
-    "SHHV": dict(angle_field_g="20000", harmonic_a="1", measure={"830_a": True, "830_b": True, "830_c": False, "zurich": False}, settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),
+    "SHHV-angle": dict(angle_field_g="20000", harmonic_a="1", measure={"830_a": True, "830_b": True, "830_c": False, "zurich": False}, settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),
     # AHE Field scan from -3 T to +3 T in 1500 Oe (user, 2026-12-07: "default use −3 T to +3 T, step 1500Oe").
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-30000", "30000", "1500")}),
     # SHHV-OOP (ex SSE) since 2026-12-21 (user's figure of the tab: "use this as default settings."): the Field scan from
     # -20000 to 20000 Oe in 500 Oe, SR830-1 on harmonic 1 (was 2), Measure on SR830-1 and SR830-2; Loops 1, Settle s 0.5,
     # Acquire s 2, Round trip, 1.5 mA and the Settings box were the tab's already.
-    "SHHV-OOP": dict(scan="Field", current_ma="1.5", harmonic_a="1", ranges={"Field": ("-20000", "20000", "500")},
+    "SHHV-field": dict(scan="Field", current_ma="1.5", harmonic_a="1", ranges={"Field": ("-20000", "20000", "500")},
                      measure={"830_a": True, "830_b": True, "830_c": False, "zurich": False}),
     "Switch-OOP": dict(scan="Switch", current_ma="0.5", harmonic_a="1", ranges={"Switch-loop": ("24", "-24", "2")},
                        settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="500",
@@ -755,7 +755,7 @@ RTE_MEASUREMENT_START = {
                       loops={"Switch-loop": "3"}, settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="0"),
 }
 RTE_GEOMETRY_BUTTONS = (("H ∥ I", "H∥I"), ("H ⊥ I", "H⊥I"))
-RTE_GEOMETRY_TABS = ("SHHV-OOP",)
+RTE_GEOMETRY_TABS = ("SHHV-field",)
 RTE_TAB_BOXES = ("ppms_field_scan_loop_var", "ppms_field_scan_stable_var", "ppms_acquisition_time_var", "rte_round_trip", "rte_switch_pulses_var",
                  "rte_switch2_pulses_var", "rte_avtech_width_ns", "rte_avtech_count", "rte_states_count", "rte_states_read_field_g", "ppms_transport_current_var",
                  "ppms_transport_frequency_var", "rte_pulse_current_ma", "rte_pulse_width_us", "rte_pulse_count",
@@ -778,7 +778,7 @@ class RteStageLine:
     def set(self, text):
         self.text = str(text)
         self.variable.set(re.sub(r" \([0-9.]+ steps/°\)", "", self.text) if self.plain() else self.text)
-RTE_DEFAULT_MEASUREMENT = "SHHV"
+RTE_DEFAULT_MEASUREMENT = "SHHV-angle"
 RTE_SCAN_BOX_FIRST = True
 RTE_PLOT_TITLE_TAIL = 'X, Y, phase vs measured field / excitation current / sample angle / pulse current'
 RTE_LIVE_BESIDE_PAD_PX = 10

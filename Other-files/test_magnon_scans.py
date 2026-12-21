@@ -715,6 +715,17 @@ class LeftoverStateTests(Scans):
         app.MAGNON_LINK.read()
         self.assertEqual(h.state.last_readback["field_status"], "Quench")
 
+    def test_a_fault_just_before_a_field_command_sends_nothing(self):
+        # Review, 2026-12-21: each field step reads the PPMS first and sends no field command at a fault.
+        h = self.make(measurement="SHHV", mode="Angle+Field", outer="100", span=("0", "10", "10"))
+        magnet = h.panel.rte_controllers["lakeshore"]
+        h.remote.status_override = "Quench"
+        h.remote.commands.clear()
+        with self.assertRaises(app.LakeShoreRampError) as caught:
+            magnet.ramp_to(100, 50, threading.Event())
+        self.assertIn("100 Oe was not sent", str(caught.exception))
+        self.assertEqual(self.field_commands(h), [])
+
     def test_a_field_fault_is_refused_at_start(self):
         for status in ("Quench", "CurrentError"):
             with self.subTest(status=status):

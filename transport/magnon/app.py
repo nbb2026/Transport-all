@@ -9731,7 +9731,10 @@ class MagnonPPMSMagnet:
         link, started = self._require(), time.monotonic()
         if self._stopped(stop_event):
             raise LakeShoreRampStopped(f"Stop was pressed before the PPMS field was set to {target:+g} Oe; nothing was sent", self.current_a)
-        here = float(self.read_state()["current_a"])
+        before = self.read_state()
+        if before["fault"]:
+            raise LakeShoreRampError(f"The PPMS reports the field status {before['field_status']!r}: {target:+g} Oe was not sent; check MultiVu")
+        here = float(before["current_a"])
         self.held_persistent = False
         link.remote.set_field(target, rate, PPMS_FIELD_APPROACH_LINEAR, PPMS_FIELD_END_MODE_DRIVEN)
         self.driven, self.setpoint_a, self.last_rate_oe_s = True, target, rate

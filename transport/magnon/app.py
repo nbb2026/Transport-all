@@ -730,7 +730,7 @@ SWITCH_6221_MODES = (SWITCH_SCAN_MODE, SWITCH_LOOP_SCAN_MODE)
 SWITCH_LOOP_DEFAULT_RANGE = ("22", "-22", "2")
 RTE_MEASUREMENTS = {
     "SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
-    "SSE": ("Field", "Field+Angle", "Field+Current"),
+    "SHHV-OOP": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
     "NLH": ("Current",),
     "AHE": ("Field", "Field+Angle", "Field+Current"),
@@ -743,7 +743,11 @@ RTE_MEASUREMENT_START = {
     "SHHV": dict(angle_field_g="20000", harmonic_a="1", measure={"830_a": True, "830_b": True, "830_c": False, "zurich": False}, settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),
     # AHE Field scan from -3 T to +3 T in 1500 Oe (user, 2026-12-07: "default use −3 T to +3 T, step 1500Oe").
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-30000", "30000", "1500")}),
-    "SSE": dict(scan="Field", current_ma="1.5", harmonic_a="2"),
+    # SHHV-OOP (ex SSE) since 2026-12-21 (user's figure of the tab: "use this as default settings."): the Field scan from
+    # -20000 to 20000 Oe in 500 Oe, SR830-1 on harmonic 1 (was 2), Measure on SR830-1 and SR830-2; Loops 1, Settle s 0.5,
+    # Acquire s 2, Round trip, 1.5 mA and the Settings box were the tab's already.
+    "SHHV-OOP": dict(scan="Field", current_ma="1.5", harmonic_a="1", ranges={"Field": ("-20000", "20000", "500")},
+                     measure={"830_a": True, "830_b": True, "830_c": False, "zurich": False}),
     "Switch-OOP": dict(scan="Switch", current_ma="0.5", harmonic_a="1", ranges={"Switch-loop": ("24", "-24", "2")},
                        settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="500",
                        states=(("0", "600", "0", "1000"), ("90", "100", "-17", "1000"), ("90", "100", "17", "1000"), ("0", "-600", "0", "1000"))),
@@ -751,7 +755,7 @@ RTE_MEASUREMENT_START = {
                       loops={"Switch-loop": "3"}, settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="0"),
 }
 RTE_GEOMETRY_BUTTONS = (("H ∥ I", "H∥I"), ("H ⊥ I", "H⊥I"))
-RTE_GEOMETRY_TABS = ("SSE",)
+RTE_GEOMETRY_TABS = ("SHHV-OOP",)
 RTE_TAB_BOXES = ("ppms_field_scan_loop_var", "ppms_field_scan_stable_var", "ppms_acquisition_time_var", "rte_round_trip", "rte_switch_pulses_var",
                  "rte_switch2_pulses_var", "rte_avtech_width_ns", "rte_avtech_count", "rte_states_count", "rte_states_read_field_g", "ppms_transport_current_var",
                  "ppms_transport_frequency_var", "rte_pulse_current_ma", "rte_pulse_width_us", "rte_pulse_count",
@@ -10080,6 +10084,21 @@ def shhv_h_parallel_i_report(csv_path):
         if result is not None:
             report.append((shhv_h_parallel_i_text(outer, result), dict(outer=outer, **result)))
     return report
+def magnon_h_parallel_i_kept(events, run):
+    decided = [event for event in events if event.get("decided")]
+    if not decided:
+        return None
+    def field(event):
+        try:
+            return abs(float(str(event.get("outer", "")).split(" ", 1)[1])) if str(event.get("outer", "")).startswith("Oe ") else 0.0
+        except (IndexError, ValueError):
+            return 0.0
+    best = max(decided, key=field)
+    return dict(axis_deg=float(best["h_parallel_i_deg"]) % 180.0, outer=best.get("outer", ""), run=run, warnings=list(best.get("warnings", ())))
+def magnon_axis_near(axis_deg, here_deg):
+    choices = [axis_deg % 180.0 + turn for turn in (0.0, 180.0, 360.0)]
+    choices = [angle for angle in choices if MAGNON_ROTATOR_MIN_DEG <= angle <= MAGNON_ROTATOR_MAX_DEG]
+    return min(choices, key=lambda angle: abs(angle - here_deg))
 class MagnonPanel(RTEPanel):
     ppms_page_name = 'SHHV'
 
@@ -10294,12 +10313,40 @@ class MagnonPanel(RTEPanel):
         recorder = self.__dict__.get('rte_recorder')
         if recorder is not None and not recorder.closed and recorder.rows_written:
             try:
+                found = []
                 for text, event in shhv_h_parallel_i_report(recorder.csv_path):
                     self.thread_log(f'{self.ppms_page_name}: {text}')
                     recorder.event('h_parallel_i', **event)
+                    found.append(event)
+                kept = magnon_h_parallel_i_kept(found, recorder.directory.name)
+                if kept is not None:
+                    self.magnon_h_parallel_i = kept
             except Exception as error:
                 self.thread_log(f'{self.ppms_page_name}: H || I not found ({error})')
         super()._rte_close_recorder(outcome, **details)
+
+    # SHHV-OOP's H || I / H perp I buttons (user, 2026-12-21: "When I click H || I, use the value calculate from SHHV module."):
+    # besides the file-name tag, a click puts the rotator angle of the last decided H || I (the SHHV angle scan's, at its
+    # highest field) in the Stage box, the one of the two (X, X + 180) nearest the rotator; H perp I is X + 90.  The rotator
+    # turns only when Move stage is pressed.  Without a decided H || I in this session the box is left and the Log says so.
+    def _rte_pick_geometry(self, tag):
+        super()._rte_pick_geometry(tag)
+        if self.rte_sse_geometry.get() != tag:
+            return
+        kept = self.__dict__.get('magnon_h_parallel_i')
+        if not kept:
+            self.thread_log(f'{self._rte_run_name()}: no H || I found yet in this session (run an SHHV angle scan with SR830s at 1\u03c9 and 2\u03c9); the Stage box is left as it is')
+            return
+        last = getattr(getattr(MAGNON_LINK, 'state', None), 'last_readback', None) or {}
+        try:
+            here = float(last['angle_deg'] if last.get('angle_deg') is not None else str(self.rte_stage_target.get()).strip())
+        except (TypeError, ValueError):
+            here = 0.0
+        perpendicular = tag == 'H\u22a5I'
+        target = magnon_axis_near(kept['axis_deg'] + (90.0 if perpendicular else 0.0), here)
+        self.rte_stage_target.set(f'{target:.1f}')
+        name = 'H \u22a5 I' if perpendicular else 'H || I'
+        self.thread_log(f"{self._rte_run_name()}: Stage box {target:.1f}\u00b0 ({name}; H || I at {kept['axis_deg']:.1f}\u00b0 from {kept['run']}, {kept['outer']}); press Move stage to turn the rotator")
 
     def start_ppms_field_scan(self):
         if self.rte_closed or self.closing or self.ppms_environment_busy or self.ppms_field_scan_running:

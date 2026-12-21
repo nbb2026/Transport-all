@@ -95,11 +95,17 @@ class AtTheRunsClose(support.MagnonEndToEnd):
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["outer"], "Oe 100.0")
         self.assertIn("candidates_deg", events[0])
+        kept = h.panel.__dict__.get("magnon_h_parallel_i")
+        if events[0]["decided"]:
+            self.assertAlmostEqual(kept["axis_deg"], events[0]["h_parallel_i_deg"] % 180)
+            self.assertEqual(kept["run"], h.panel.rte_run_folder.name)
+        else:
+            self.assertIsNone(kept)
         self.assertEqual(self.events(h)[-1]["event"], "run_finished", "before the run closes")
         self.assertTrue(any("SHHV: H || I at 100.0 Oe" in line for line in h.logged), h.logged[-5:])
 
     def test_a_field_sweep_logs_none(self):
-        h = self.make(measurement="SSE", mode="Field", span=("-100", "100", "100"))
+        h = self.make(measurement="SHHV-OOP", mode="Field", span=("-100", "100", "100"))
         self.start(h)
         self.assertEqual([e for e in self.events(h) if e["event"] == "h_parallel_i"], [])
 

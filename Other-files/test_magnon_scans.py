@@ -726,6 +726,34 @@ class LeftoverStateTests(Scans):
         self.assertIn("100 Oe was not sent", str(caught.exception))
         self.assertEqual(self.field_commands(h), [])
 
+    def test_every_tab_starts_at_any_field(self):
+        # User, 2026-12-21: "make it can scan at any field for other modules in PPMS-Magnon program pls.": every scan of
+        # every tab starts while the PPMS still ramps, after a stopped scan left the magnet's record Driven.
+        cases = [("SHHV", "Angle+Field", dict(outer="100", span=("0", "10", "10"))),
+                 ("SHHV", "Single-Angle", dict(outer="100", span=("0", "2", "2"))),
+                 ("SHHV", "Angle+Current", dict(outer=("0.5", "1", "0.5"), span=("0", "10", "10"), held_field="150", rate="75")),
+                 ("SSE", "Field", dict(span=("-100", "100", "100"))),
+                 ("AHE", "Field+Angle", dict(span=("-100", "100", "100"), outer="0, 10")),
+                 ("AHE", "Field+Current", dict(span=("-100", "100", "100"), outer="0.5, 2", rate="120")),
+                 ("NLH", "Current", dict(span=("0.5", "1.5", "0.5"))),
+                 ("Switch-IP", "Switch-loop", dict(switch=True, span=("2", "-2", "2"), outer="300, -300", rate="50")),
+                 ("Switch-IP", "Switch", dict(switch=True, rate="50")),
+                 ("Switch-OOP", "Switch-loop", dict(switch=True, span=("2", "-2", "2"), outer="300, -300", rate="50")),
+                 ("Switch-OOP", "Switch", dict(switch=True, rate="50"))]
+        self.assertEqual({(m, mode) for m, mode, _ in cases} | {(m, "Switch2") for m in ("Switch-IP", "Switch-OOP")} | {("SSE", "Field+Angle"), ("SSE", "Field+Current"), ("AHE", "Field")},
+                         {(m, mode) for m, scans in app.RTE_MEASUREMENTS.items() for mode in scans}, "every tab and scan (Switch2 needs the Avtech)")
+        for measurement, mode, kwargs in cases:
+            with self.subTest(measurement=measurement, mode=mode):
+                switch = kwargs.pop("switch", False)
+                h = SwitchScans.make_switch(self, mode, measurement=measurement, **kwargs) if switch else self.make(measurement=measurement, mode=mode, **kwargs)
+                magnet = h.panel.rte_controllers["lakeshore"]
+                magnet.driven, magnet.held_persistent, magnet.setpoint_a = True, False, 12000.0
+                magnet.reading = dict(magnet.reading, at_setpoint=False, ramping=True, field_status="Charging")
+                h.state.last_readback = {"field_oe": 8000.0, "field_status": "Charging"}
+                self.start(h)
+                h.showerror.assert_not_called()
+                self.assertTrue(self.events(h), "the run started")
+
     def test_a_field_fault_is_refused_at_start(self):
         for status in ("Quench", "CurrentError"):
             with self.subTest(status=status):

@@ -34,7 +34,7 @@ SCREENS = (  # (screen width, height, window width or 0 for the program's own)
     (1920, 1080, 0),
     (1600, 1586, 0),
 )
-PAGES = ("PPMS", "SHHV-angle", "SHHV-field", "Switch-IP", "NLH", "AHE", "Switch-OOP", "Log")
+PAGES = ("PPMS", "SHHV-angle", "SHHV-field", "Switch-IP", "NLH", "IV", "AHE", "Switch-OOP", "Log")
 
 
 def build(module, screen_w, screen_h, window_w):

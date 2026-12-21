@@ -207,7 +207,7 @@ jobs:
           fi
           tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)
           cat > notes.md <<EOF
-          \`Transport_PPMS_Magnon.exe\`: the PPMS page of Transport-all with the SHHV-angle, SHHV-field, Switch-IP, NLH, AHE and Switch-OOP tabs (field and rotator of the PPMS), for Windows 10/11
+          \`Transport_PPMS_Magnon.exe\`: the PPMS page of Transport-all with the SHHV-angle, SHHV-field, Switch-IP, NLH, IV, AHE and Switch-OOP tabs (field and rotator of the PPMS), for Windows 10/11
           (64-bit), no Python needed and no Transport_all needed. Version $version: it is rebuilt from the
           \`Transport-PPMS-Magnon\` branch and replaced here after every push that passes its checks, until
           the version number is raised, which starts a new release.

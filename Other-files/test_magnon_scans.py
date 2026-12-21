@@ -736,6 +736,7 @@ class LeftoverStateTests(Scans):
                  ("AHE", "Field+Angle", dict(span=("-100", "100", "100"), outer="0, 10")),
                  ("AHE", "Field+Current", dict(span=("-100", "100", "100"), outer="0.5, 2", rate="120")),
                  ("NLH", "Current", dict(span=("0.5", "1.5", "0.5"))),
+                 ("IV", "Current", dict(span=("0.01", "0.03", "0.01"))),
                  ("Switch-IP", "Switch-loop", dict(switch=True, span=("2", "-2", "2"), outer="300, -300", rate="50")),
                  ("Switch-IP", "Switch", dict(switch=True, rate="50")),
                  ("Switch-OOP", "Switch-loop", dict(switch=True, span=("2", "-2", "2"), outer="300, -300", rate="50")),

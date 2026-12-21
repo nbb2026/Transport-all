@@ -1460,12 +1460,15 @@ APPLICATION_ICON_BASENAME = "Transport_PPMS_Magnon"
 # The order since 2026-12-02 (user: "rearrange the module in this order pls: PHE, SHHV, SSE, Switch-IP, NLH, AHE,
 # Switch-OOP."); the program still starts on SHHV.
 # No PHE tab in this program since 2026-12-21 (user: "delete the PHE module pls."); SHHV is the first tab.
+# IV since 2026-12-21 (user's figure of the NLH-like Current scan: "add this settings to a new module named IV", "between NLH and AHE"):
+# the Current scan, as NLH has it.
 # They are tabs of one page: the instruments stay connected when the measurement changes.
 RTE_MEASUREMENTS = {
     "SHHV-angle": ("Angle+Field", "Single-Angle", "Angle+Current"),
     "SHHV-field": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
     "NLH": ("Current",),
+    "IV": ("Current",),
     "AHE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
 }
@@ -1567,6 +1570,10 @@ RTE_MEASUREMENT_START = {
     # 20000 (was 7000 ... 1000), SR830-1 on harmonic 1 (was 2) and Measure on SR830-1 and SR830-2 only (measure: the tab's Measure ticks; a tab that names
     # none has SR830-1 alone on, as the page starts).  The rest of the figure was the tab's already; the safety tick stays the user's to make.
     "SHHV-angle": dict(angle_field_g="20000", harmonic_a="1", measure={"830_a": True, "830_b": True, "830_c": False, "zurich": False}, settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),
+    # IV (user's figure, 2026-12-21): Current 0.01 to 1 mA RMS in 0.01, Loops 1, Settle s 0.5, Acquire s 2, no Round trip, SR830-1/-2/-3 on
+    # harmonics 1/2/3 with Measure on SR830-1 and SR830-2, Zurich 1+2 off.  Field, Rate, Compliance and Stage are the program's boxes, not a tab's.
+    "IV": dict(scan="Current", current_ma="1.5", harmonic_a="1", ranges={"Current": ("0.01", "1", "0.01")}, loops={"Current": "1"},
+               settle_s={"Current": "0.5"}, acquire_s={"Current": "2"}, measure={"830_a": True, "830_b": True, "830_c": False, "zurich": False}),
     # AHE Field scan from -3 T to +3 T in 1500 Oe (user, 2026-12-07: "default use −3 T to +3 T, step 1500Oe").
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-30000", "30000", "1500")}),
     # SHHV-OOP (ex SSE) since 2026-12-21 (user's figure of the tab: "use this as default settings."): the Field scan from

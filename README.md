@@ -76,7 +76,7 @@ beside the exe. Tests: `test_update_bat.py`.
 
 ## What is in the window
 
-Eight tabs: **PPMS**, then **SHHV-angle, SHHV-field, Switch-IP, NLH, AHE, Switch-OOP**,
+Nine tabs: **PPMS**, then **SHHV-angle, SHHV-field, Switch-IP, NLH, IV, AHE, Switch-OOP**,
 then **Log** (the PHE tab was removed on 2026-12-21).
 
 - **PPMS**: the page as in Transport-all, with the same scans (field, angle,

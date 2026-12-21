@@ -121,6 +121,13 @@ REPLACE = {
 # (RTE_MEASUREMENTS, RTE_DEFAULT_MEASUREMENT, RTE_SCAN_BOX_FIRST; the values further down replace them),
 # rte_set_measurement, the Scan box before the Settings box, and the measurement in the saved rows and settings.
 SOURCE_REPLACE = (
+    # The start check of a field-list scan: a scan may start at any field, ramping or not (user's figure, 2026-12-21: "fix
+    # this pls." at +20000.18 Oe StablePersistent after a stopped scan, then "make it can scan at any field"); it sets its
+    # own fields first.  Only a field fault the PPMS reports (quench ...) still refuses the start.
+    ("                    last = supply.lakeshore_controller.reading or {}\n",
+     "                    last = getattr(supply.lakeshore_controller, 'start_reading', lambda: supply.lakeshore_controller.reading)() or {}\n"),
+    ("is not at its setpoint (still ramping, or a ramp was stopped): wait for it, or Apply its current or ramp it to 0 A, then start",
+     "reports the field status {last.get(\"field_status\")!r}, a fault: check MultiVu, then start"),
     # The measurement tabs' scans set each SR830's X and Y expand to x1 (user, 2026-12-07: "the lock-in 830, pls set the
     # expand to 1* not 10* and 100* in X and Y pls!"), as the PPMS tab's (transport/ppms/engine/runner.py).
     ("            self._ppms_read_sr830_time_constant_for_scan(key, address)\n",
@@ -299,6 +306,8 @@ SOURCE_REPLACE = (
          '                continue\n'
          '            variable.set(new)\n'
          '            shown[key] = new\n'
+         "        for key, variable in (state.get('ppms_lockin_selection') or {}).items():\n"
+         "            variable.set(bool((start.get('measure') or {}).get(key, key == '830_a')))\n"
          "        own, cells = start.get('states') or (), [('states_count', state.get('rte_states_count'), str(len(SWITCH_DEFAULT_STATES)), str(len(start.get('states') or SWITCH_DEFAULT_STATES)))]\n"
          "        for index, variables in enumerate(state.get('rte_state_vars') or ()):\n"
          "            base = SWITCH_DEFAULT_STATES[index] if index < len(SWITCH_DEFAULT_STATES) else ('',) * len(variables)\n"
@@ -1446,9 +1455,9 @@ APPLICATION_ICON_BASENAME = "Transport_PPMS_Magnon"
 # "put the module between Switch-OOP and Switch-IP pls.", so that is its place in the row of tabs.
 # The order since 2026-12-02 (user: "rearrange the module in this order pls: PHE, SHHV, SSE, Switch-IP, NLH, AHE,
 # Switch-OOP."); the program still starts on SHHV.
+# No PHE tab in this program since 2026-12-21 (user: "delete the PHE module pls."); SHHV is the first tab.
 # They are tabs of one page: the instruments stay connected when the measurement changes.
 RTE_MEASUREMENTS = {
-    "PHE": ("Angle+Field", "Angle+Current"),
     "SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
     "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
@@ -1550,9 +1559,10 @@ RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_
 # SHHV's scans since 2026-12-04 (user's figure of the Scan box: "use settle 1s acquire 3s for all SHHV scan's default
 # settings pls."): Settle s 1 and Acquire s 3 in Angle+Field, Angle+W-Field and Angle+Current (were 0.5 and 2, 2, 5).
 RTE_MEASUREMENT_START = {
-    "SHHV": dict(angle_field_g="7000, 5900, 4900, 4000, 3300, 2600, 2000, 1500, 1000", settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),
-    # PHE's Angle+Field field: 10000 Oe since 2026-12-07 (user: "PHE default use 10000 Oe in the PPMS-magnon"; 1000 before).
-    "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="10000", acquire_s={"Angle+Field": "2"}),
+    # SHHV since 2026-12-21 (user's figure of the SHHV tab: "use this for default value for PPMS-magnon-SHHV"): Outer field G
+    # 20000 (was 7000 ... 1000), SR830-1 on harmonic 1 (was 2) and Measure on SR830-1 and SR830-2 only (measure: the tab's Measure ticks; a tab that names
+    # none has SR830-1 alone on, as the page starts).  The rest of the figure was the tab's already; the safety tick stays the user's to make.
+    "SHHV": dict(angle_field_g="20000", harmonic_a="1", measure={"830_a": True, "830_b": True, "830_c": False, "zurich": False}, settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),
     # AHE Field scan from -3 T to +3 T in 1500 Oe (user, 2026-12-07: "default use −3 T to +3 T, step 1500Oe").
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-30000", "30000", "1500")}),
     "SSE": dict(scan="Field", current_ma="1.5", harmonic_a="2"),
@@ -1820,6 +1830,9 @@ class MagnonPPMSLink:
 
     def read(self) -> dict:
         data = self.remote.read_environment()
+        # The PPMS tab's latest reading follows these tabs' reads too (its own poll waits while they hold the PPMS), so
+        # the start check of the next scan never judges an old one (review, 2026-12-21).
+        self.state.last_readback = {**(self.state.last_readback or {}), **dict(data)}
         self.show_live(data)
         return data
 
@@ -1969,6 +1982,13 @@ class MagnonPPMSMagnet:
         reading["ramping"] = not reading["at_setpoint"]
         self.current_a, self.reading = field, reading
         return reading
+
+    def start_reading(self) -> dict:
+        # A scan starts at any field, ramping or not (the PPMS takes a new field command at any time): only a field fault
+        # in the PPMS tab's latest reading (or, before it has read, this record's) refuses it.
+        data = getattr(getattr(MAGNON_LINK, "state", None), "last_readback", None) if MAGNON_LINK is not None else None
+        status = str((data or self.reading or {}).get("field_status", "") or "")
+        return dict(self.reading, field_status=status, at_setpoint=not is_ppms_field_fault(status))
 
     def read_current(self) -> float:
         return float(self.read_state()["current_a"])

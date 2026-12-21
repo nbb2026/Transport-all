@@ -12,7 +12,8 @@ from unittest.mock import Mock, patch
 import magnon_test_support as support
 from magnon_test_support import app, DRIVEN, LINEAR, PERSISTENT, ZERO_COMMAND
 
-ORDER = ["PHE", "SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP"]
+# No PHE tab since 2026-12-21 (user: "delete the PHE module pls.").
+ORDER = ["SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP"]
 
 
 def setUpModule():
@@ -47,7 +48,7 @@ class TabsTests(unittest.TestCase):
     def test_the_measurements_and_their_scans(self):
         self.assertEqual(list(app.RTE_MEASUREMENTS), ORDER)
         self.assertEqual(app.RTE_MEASUREMENTS, {
-            "PHE": ("Angle+Field", "Angle+Current"), "SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
+            "SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
             "SSE": ("Field", "Field+Angle", "Field+Current"), "Switch-IP": ("Switch", "Switch-loop", "Switch2"), "NLH": ("Current",),
             "AHE": ("Field", "Field+Angle", "Field+Current"), "Switch-OOP": ("Switch", "Switch-loop", "Switch2")})
 
@@ -56,8 +57,8 @@ class TabsTests(unittest.TestCase):
         self.assertIs(self.notebook.tabs[0], self.shell.ppms_panel_tab, "the PPMS tab stays the leftmost")
         self.assertIs(self.notebook.tabs[-1], self.shell.log_tab)
         self.assertEqual(self.tabs.first, 1)
-        self.assertIs(self.notebook.tabs[2], self.tabs.page_tab, "the page is under SHHV, the measurement it starts on")
-        self.assertEqual(len(self.tabs.spare_tabs), 6)
+        self.assertIs(self.notebook.tabs[1], self.tabs.page_tab, "the page is under SHHV, the measurement it starts on")
+        self.assertEqual(len(self.tabs.spare_tabs), 5)
         self.assertIs(type(self.panel), app.MagnonPanel)
         self.assertIs(self.panel.parent_app, self.shell)
         self.assertIs(self.panel.ppms_tab, self.tabs.page_tab)
@@ -74,23 +75,23 @@ class TabsTests(unittest.TestCase):
         spare = {title: child for title, child in zip(self.notebook.names(), self.notebook.tabs)}
         self.choose("AHE")
         self.assertEqual(self.notebook.names(), ["PPMS", *ORDER, "Log"])
-        self.assertIs(self.notebook.tabs[6], self.tabs.page_tab, "the page is under AHE")
-        self.assertIs(self.notebook.tabs[2], spare["AHE"], "the empty frame took the page's old place")
+        self.assertIs(self.notebook.tabs[5], self.tabs.page_tab, "the page is under AHE")
+        self.assertIs(self.notebook.tabs[1], spare["AHE"], "the empty frame took the page's old place")
         self.assertIs(self.notebook.chosen, self.tabs.page_tab, "and the page is shown")
         self.assertEqual(self.panel.rte_measurement, "AHE")
         self.assertEqual(self.panel.ppms_simple_mode.get(), "Field")
         self.assertEqual(self.shell.logged[-1], "Measurement: AHE (scans: Field, Field+Angle, Field+Current)")
-        self.choose("PHE")
+        self.choose("SHHV")
         self.assertEqual(self.notebook.names(), ["PPMS", *ORDER, "Log"])
         self.assertIs(self.notebook.tabs[1], self.tabs.page_tab)
-        self.assertEqual(self.panel.rte_measurement, "PHE")
+        self.assertEqual(self.panel.rte_measurement, "SHHV")
         self.choose("Switch-OOP")
-        self.assertIs(self.notebook.tabs[7], self.tabs.page_tab)
+        self.assertIs(self.notebook.tabs[6], self.tabs.page_tab)
         self.assertEqual((self.panel.rte_measurement, self.panel.ppms_simple_mode.get()), ("Switch-OOP", "Switch"))
         self.assertEqual(self.notebook.names(), ["PPMS", *ORDER, "Log"])
-        self.assertEqual(len(set(map(id, self.notebook.tabs))), 9, "no tab lost or doubled")
+        self.assertEqual(len(set(map(id, self.notebook.tabs))), 8, "no tab lost or doubled")
         self.assertIs(self.notebook.tabs[0], self.shell.ppms_panel_tab)
-        self.assertIs(self.notebook.tabs[8], self.shell.log_tab)
+        self.assertIs(self.notebook.tabs[7], self.shell.log_tab)
 
     def test_ahe_field_scan_starts_at_minus_3_t_to_3_t_in_1500_oe(self):
         # User, 2026-12-07: "the AHE scan in the program, default use −3 T to +3 T, step 1500Oe".
@@ -101,22 +102,34 @@ class TabsTests(unittest.TestCase):
         self.assertEqual((self.panel.ppms_simple_mode.get(), [v.get() for v in self.panel.ppms_simple_range]), ("Field", ["-200", "200", "5"]),
                          "the other tabs' field sweeps unchanged")
 
-    def test_shhv_angle_field_starts_as_rt_7000_to_1000_oe(self):
-        # User, 2026-12-07: "70000 → 47000 → 35000 → 27000 → 21000 → 17000 → 14000 → 12000 → 10000 Oe use this for
-        # PPMS-SHHV scan field default sequence. delete the Wfield scan mode. only use this for Angle+Field scan pls."
-        # 6500 → 1000 that night (user: "change PPMS2-magnon SHHV field series same like RT pls."); RT's new list since
-        # 2026-12-09 (user, after "7000, 5900, 4900, 4000, 3300, 2600, 2000, 1500, 1000 for RT-SHHV": "also use it for PPMS2-magnon").
-        fields = "7000, 5900, 4900, 4000, 3300, 2600, 2000, 1500, 1000"
+    def test_shhv_starts_as_the_users_figure(self):
+        # User's figure of the SHHV tab, 2026-12-21: "use this for default value for PPMS-magnon-SHHV" (Outer field G
+        # 7000 ... 1000 and SR830-1 on harmonic 2 before; Measure on SR830-1 only).
+        p = self.panel
         self.choose("SHHV")
-        self.panel.ppms_simple_mode.set("Angle+Field")
-        self.panel._rte_mode_changed()
-        self.assertEqual(self.panel.rte_outer_ranges["Angle+Field"][0].get(), fields)
-        self.assertLess(7000, app.PPMS_FIELD_LIMIT_OE)
-        self.assertLessEqual(70000, app.RTE_OUTER_FIELD_MAX_G)
-        self.choose("PHE")
-        self.assertEqual(self.panel.rte_outer_ranges["Angle+Field"][0].get(), "10000", "PHE keeps its own")
+        self.assertEqual(p.ppms_simple_mode.get(), "Angle+Field")
+        self.assertEqual([v.get() for v in p.ppms_simple_range], ["0", "360", "5"])
+        self.assertEqual((str(p.ppms_field_scan_loop_var.get()), p.ppms_field_scan_stable_var.get(), p.ppms_acquisition_time_var.get()), ("1", "1", "3"))
+        self.assertIs(bool(p.rte_round_trip.get()), False)
+        self.assertEqual(p.rte_outer_ranges["Angle+Field"][0].get(), "20000")
+        self.assertLessEqual(20000, app.PPMS_FIELD_LIMIT_OE)
+        self.assertEqual((p.rte_drive_target.get(), p.rte_magnet_rate.get()), ("200", "100"))
+        self.assertEqual((p.ppms_transport_current_var.get(), p.ppms_transport_frequency_var.get(), p.ppms_transport_compliance_var.get()), ("1.5", "317.3", "100"))
+        self.assertEqual((p.rte_pulse_current_ma.get(), p.rte_pulse_width_us.get(), p.rte_pulse_count.get()), ("10", "1000", "1"))
+        self.assertEqual((p.ppms_transport_harmonic_a_var.get(), p.ppms_transport_harmonic_b_var.get(), p.ppms_transport_harmonic_c_var.get(), p.zurich_harmonic.get()),
+                         ("1", "2", "3", "1+2"))
+        self.assertEqual({key: bool(v.get()) for key, v in p.ppms_lockin_selection.items() if key in ("830_a", "830_b", "830_c", "zurich")},
+                         {"830_a": True, "830_b": True, "830_c": False, "zurich": False})
+        self.assertIs(bool(p.ppms_control_safety_var.get()), False, "the safety tick stays the user's")
+        self.choose("AHE")
+        self.assertEqual({key: bool(v.get()) for key, v in p.ppms_lockin_selection.items() if key in ("830_a", "830_b", "830_c", "zurich")},
+                         {"830_a": True, "830_b": False, "830_c": False, "zurich": False}, "the other tabs keep SR830-1 alone")
+        self.assertEqual(p.ppms_transport_harmonic_a_var.get(), "1")
+        self.choose("SSE")
+        self.assertEqual(p.ppms_transport_harmonic_a_var.get(), "2", "SSE keeps its own")
         self.choose("SHHV")
-        self.assertEqual(self.panel.rte_outer_ranges["Angle+Field"][0].get(), fields)
+        self.assertEqual(p.rte_outer_ranges["Angle+Field"][0].get(), "20000")
+        self.assertEqual(p.ppms_transport_harmonic_a_var.get(), "1")
 
     def test_shhv_angle_w_field_is_gone_again(self):
         # User, 2026-12-07 night: "delete the Wfield scan again pls." (it was back for a few hours, 30000 → 1000 Oe).
@@ -124,10 +137,10 @@ class TabsTests(unittest.TestCase):
                       app.RTE_FIELD_LIST_MODES, app.RTE_SCAN_MODES, app.RTE_OUTER_ROWS, app.RTE_SCAN_NOTES, *app.RTE_MEASUREMENTS.values()):
             self.assertNotIn("Angle+W-Field", table)
 
-    def test_phe_angle_field_starts_at_10000_oe_alone(self):
-        # User, 2026-12-07: "PHE default use 10000 Oe in the PPMS-magnon" (1000 Oe before).
-        self.choose("PHE")
-        self.assertEqual((self.panel.ppms_simple_mode.get(), self.panel.rte_outer_ranges["Angle+Field"][0].get()), ("Angle+Field", "10000"))
+    def test_there_is_no_phe_tab(self):
+        self.assertNotIn("PHE", app.RTE_MEASUREMENTS)
+        self.assertNotIn("PHE", app.RTE_MEASUREMENT_START)
+        self.assertNotIn("PHE", self.notebook.names())
 
     def test_every_measurement_can_be_chosen_in_turn(self):
         for title in ORDER + ORDER[::-1]:

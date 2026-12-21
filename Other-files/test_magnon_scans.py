@@ -191,19 +191,6 @@ class AngleScans(Scans):
         self.assertEqual(len([e for e in self.events(h) if e["event"] == "angle_sweep_order"]), 1)
         self.assert_field_left_persistent(h, "Completed; 6221 zeroed; PPMS field left as it was; stage at +0.010°")
 
-    def test_an_angle_scan_in_the_phe_tab(self):
-        h = self.make(measurement="PHE", mode="Angle+Field", outer="-250", span=("10", "0", "10"))
-        h.rotator.angle = 10.0      # nearer the start angle
-        self.start(h)
-        h.showerror.assert_not_called()
-        self.assertEqual(h.askyesno.call_args.args[0], "SHHV Angle+Field scan")
-        self.assertEqual(self.field_commands(h), points(-250))
-        self.assertEqual(self.moves(h), [10.0, 0.0])
-        rows = self.rows(h)
-        self.assertEqual([(r["measurement"], r["scan_mode"], r["outer_target_field_g"], r["stage_angle_deg"], r["measured_field_g"]) for r in rows],
-                         [("PHE", "Angle+Field", "-250.0", "10.0", "-249.5"), ("PHE", "Angle+Field", "-250.0", "0.01", "-249.5")])
-        self.assert_field_zeroed_at_the_end(h, "Completed; 6221 zeroed; PPMS field left as it was; stage at +0.010°")
-
 
 class FieldScans(Scans):
     def test_field_sweep(self):
@@ -544,7 +531,7 @@ class StopTests(Scans):
 
     def test_a_completed_scan_leaves_the_field_persistent_in_every_tab(self):
         # User, 2026-12-07: "only the "PPMS to 0 Oe" button will takes field to 0 Oe pls!".
-        for measurement in ("SHHV", "PHE"):
+        for measurement in ("SHHV",):
             with self.subTest(measurement=measurement):
                 h = self.make(measurement=measurement, mode="Angle+Field", outer="100", span=("0", "10", "10"))
                 self.start(h)
@@ -686,6 +673,63 @@ class LeftoverStateTests(Scans):
         self.assertEqual(self.field_commands(h), [], "a Current scan sends no field command, at its end either")
         self.assertEqual(panel.ppms_field_scan_status_var.get(), "Completed; 6221 zeroed; PPMS field left as it was")
 
+    def test_a_stop_during_the_persistent_wait_does_not_block_the_next_start(self):
+        # User's figure, 2026-12-21 ("fix this pls."): after a stopped scan the PPMS read +20000.18 Oe StablePersistent and
+        # Start was refused as "not at its setpoint": the magnet's own record still said Driven.
+        h = self.make(mode="Angle+Field", outer="100", span=("0", "10", "10"))
+        magnet = h.panel.rte_controllers["lakeshore"]
+        h.remote.set_field(20000.0, 100.0, LINEAR, PERSISTENT)
+        h.remote.pending = 0
+        magnet.driven, magnet.held_persistent, magnet.setpoint_a = True, False, 20000.0
+        self.assertIs(magnet._as_reading(h.remote.read_environment())["at_setpoint"], False, "the old check's view")
+        h.state.last_readback = {"field_oe": 20000.18, "field_status": "StablePersistent"}
+        h.remote.commands.clear()
+        h.log.clear()
+        self.start(h)
+        h.showerror.assert_not_called()
+        self.assertEqual(self.field_commands(h), points(100))
+
+    def test_a_scan_starts_at_any_field_even_ramping(self):
+        # User, 2026-12-21: "make it can scan at any field": the scan sets its own fields first.
+        for status in ("Charging", "SwitchWarming", "Holding (driven)", "StablePersistent"):
+            with self.subTest(status=status):
+                h = self.make(mode="Angle+Field", outer="100", span=("0", "10", "10"))
+                magnet = h.panel.rte_controllers["lakeshore"]
+                magnet.driven, magnet.held_persistent, magnet.setpoint_a = True, False, 12000.0
+                magnet.reading = dict(magnet.reading, at_setpoint=False, field_status=status)
+                h.state.last_readback = {"field_oe": 8000.0, "field_status": status}
+                self.start(h)
+                h.showerror.assert_not_called()
+                self.assertEqual(self.field_commands(h), points(100))
+
+    def test_a_scans_reads_keep_the_ppms_tabs_latest_reading(self):
+        # Review, 2026-12-21: the PPMS tab's poll waits while these tabs hold the PPMS; the next start must not judge a
+        # reading from before the last scan.
+        h = self.make(mode="Angle+Field", outer="100", span=("0", "10", "10"))
+        h.state.last_readback = {"field_oe": 20000.0, "field_status": "StablePersistent", "kept": 1}
+        self.start(h)
+        h.showerror.assert_not_called()
+        self.assertEqual(h.state.last_readback["field_oe"], h.remote.field_oe)
+        self.assertEqual(h.state.last_readback["kept"], 1, "keys only the PPMS tab writes stay")
+        h.remote.status_override = "Quench"
+        app.MAGNON_LINK.read()
+        self.assertEqual(h.state.last_readback["field_status"], "Quench")
+
+    def test_a_field_fault_is_refused_at_start(self):
+        for status in ("Quench", "CurrentError"):
+            with self.subTest(status=status):
+                h = self.make(mode="Angle+Field", outer="100", span=("0", "10", "10"))
+                magnet = h.panel.rte_controllers["lakeshore"]
+                magnet.reading = dict(magnet.reading, at_setpoint=True)
+                h.state.last_readback = {"field_oe": 12000.0, "field_status": status}
+                h.remote.commands.clear()
+                h.log.clear()
+                self.start(h)
+                h.showerror.assert_called_once()
+                self.assertIn(f"reports the field status {status!r}, a fault", h.showerror.call_args.args[1])
+                self.assertEqual(self.field_commands(h), [])
+                self.assertEqual(h.rotator.moves, [])
+
     def test_a_bad_decel_code_is_refused_at_start(self):
         for typed in ("", "3.7", "20", "-1"):
             with self.subTest(decel=typed):
@@ -703,9 +747,9 @@ class LeftoverStateTests(Scans):
         h.showerror.assert_not_called()
         self.assertEqual(h.rotator.moves, [(0.9, 14, 2.0), (1.8, 14, 2.0), (2.0, 14, 2.0)])
 
-    def test_the_speed_typed_beside_the_stage_buttons_is_sent_in_phe_and_shhv(self):
+    def test_the_speed_typed_beside_the_stage_buttons_is_sent_in_shhv(self):
         """User, 2026-12-07: "add the speed setting of rotator here, apply the value when do PHE, SHHV angle scan"."""
-        for measurement in ("PHE", "SHHV"):
+        for measurement in ("SHHV",):
             with self.subTest(measurement=measurement):
                 h = self.make(measurement=measurement, mode="Angle+Field", outer="100", span=("0", "2", "2"))
                 h.tab.ppms_motor_speed_var.set("6")      # the box beside the stage buttons is this variable (test_magnon_tabs)
@@ -730,7 +774,7 @@ class LeftoverStateTests(Scans):
 
     def test_the_ppms_tabs_live_readings_follow_the_scan(self):
         """User, 2026-12-07: "the live readings seem not get the right value when do PHE & SHHV scan"."""
-        for measurement in ("PHE", "SHHV"):
+        for measurement in ("SHHV",):
             with self.subTest(measurement=measurement):
                 h = self.make(measurement=measurement, mode="Angle+Field", outer="100", span=("0", "10", "10"))
                 tab, shown, real_set = h.tab, [], h.tab.ppms_field_var.set

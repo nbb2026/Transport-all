@@ -76,15 +76,15 @@ beside the exe. Tests: `test_update_bat.py`.
 
 ## What is in the window
 
-Nine tabs: **PPMS**, then **PHE, SHHV, SSE, Switch-IP, NLH, AHE, Switch-OOP**,
-then **Log**.
+Eight tabs: **PPMS**, then **SHHV, SSE, Switch-IP, NLH, AHE, Switch-OOP**,
+then **Log** (the PHE tab was removed on 2026-12-21).
 
 - **PPMS**: the page as in Transport-all, with the same scans (field, angle,
   temperature, current, frequency and their combinations), the PPMS macro,
   the motor controls, the helium history and warning, the SR830 time-constant
   control, and the Zurich with one or several harmonics. Files, columns, run
   logs and start questions are the main program's.
-- **PHE … Switch-OOP**: the measurement tabs of Transport-RT (one page; each
+- **SHHV … Switch-OOP**: the measurement tabs of Transport-RT (one page; each
   tab keeps its own scans and boxes). Here the field is the PPMS magnet, typed
   and saved in Oe, and the angle is the PPMS rotator; both go through the PPMS
   tab's connection, so connect the PPMS there first. There is no magnet supply,

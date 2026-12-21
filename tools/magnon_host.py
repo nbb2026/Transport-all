@@ -2275,6 +2275,149 @@ def rte_unconfirmed_outputs(results, supply='KEPCO') -> list[str]:
     return failed
 
 
+# The rotator angle where H is parallel to I (user, 2026-12-21, relayed: "add a function to return the H || I direction in
+# the program."), from an angle scan with SR830s at 1w (X) and 2w (Y): the 1w planar Hall fit c0 + c1 cos + s1 sin + c2
+# cos 2t + s2 sin 2t + drift gives two zero pairs (H || I and H perp I, mod 180); the 2w fit A cos p + B (2 cos^3 p -
+# cos p) + C cos 2p + D sin 2p + R0 at p = t - candidate is better at H || I.  Without 2w only the two candidates.
+# Pure Python (the program runs without numpy).  At a run's close: a Log line and an "h_parallel_i" event in the run
+# log per outer field; no CSV column or log field is renamed, and nothing is sent to an instrument.
+def _hpi_lstsq(columns, values):
+    n = len(columns)
+    normal = [[sum(a * b for a, b in zip(columns[i], columns[j])) for j in range(n)] + [sum(a * v for a, v in zip(columns[i], values))] for i in range(n)]
+    for k in range(n):
+        pivot = max(range(k, n), key=lambda r: abs(normal[r][k]))
+        if abs(normal[pivot][k]) < 1e-300:
+            return None
+        normal[k], normal[pivot] = normal[pivot], normal[k]
+        for r in range(n):
+            if r != k:
+                f = normal[r][k] / normal[k][k]
+                normal[r] = [a - f * b for a, b in zip(normal[r], normal[k])]
+    coefficients = [normal[k][n] / normal[k][k] for k in range(n)]
+    residuals = [v - sum(c * col[i] for c, col in zip(coefficients, columns)) for i, v in enumerate(values)]
+    return coefficients, residuals
+
+
+def _hpi_inverse_diagonal(columns):
+    n = len(columns)
+    m = [[sum(a * b for a, b in zip(columns[i], columns[j])) for j in range(n)] + [1.0 if i == j else 0.0 for j in range(n)] for i in range(n)]
+    for k in range(n):
+        pivot = max(range(k, n), key=lambda r: abs(m[r][k]))
+        m[k], m[pivot] = m[pivot], m[k]
+        p = m[k][k]
+        m[k] = [a / p for a in m[k]]
+        for r in range(n):
+            if r != k:
+                f = m[r][k]
+                m[r] = [a - f * b for a, b in zip(m[r], m[k])]
+    return [m[i][n + i] for i in range(n)]
+
+
+def _hpi_fit_2w(theta, values, axis):
+    phi = [math.radians(t - axis) for t in theta]
+    columns = [[math.cos(p) for p in phi], [2 * math.cos(p) ** 3 - math.cos(p) for p in phi], [math.cos(2 * p) for p in phi], [math.sin(2 * p) for p in phi], [1.0] * len(phi)]
+    fit = _hpi_lstsq(columns, values)
+    if fit is None:
+        return None
+    coefficients, residuals = fit
+    rss = sum(r * r for r in residuals)
+    dof = max(len(values) - len(columns), 1)
+    sigma_a = math.sqrt(max(_hpi_inverse_diagonal(columns)[0], 0.0) * rss / dof)
+    return dict(axis=axis % 360.0, a=coefficients[0], a_error=sigma_a, b=coefficients[1], rms=math.sqrt(rss / len(values)))
+
+
+def shhv_h_parallel_i(points):
+    one = [(t, r1, s) for t, r1, _r2, s in points if r1 is not None and math.isfinite(r1)]
+    if len({round(t % 360.0, 3) for t, _r, _s in one}) < 9 or max(t for t, _r, _s in one) - min(t for t, _r, _s in one) < 175.0:
+        return None
+    theta = [t for t, _r, _s in one]
+    start, span = min(s for _t, _r, s in one), (max(s for _t, _r, s in one) - min(s for _t, _r, s in one)) or 1.0
+    rad = [math.radians(t) for t in theta]
+    columns = [[1.0] * len(rad), [math.cos(x) for x in rad], [math.sin(x) for x in rad], [math.cos(2 * x) for x in rad], [math.sin(2 * x) for x in rad], [(s - start) / span for _t, _r, s in one]]
+    fit = _hpi_lstsq(columns, [r for _t, r, _s in one])
+    if fit is None:
+        return None
+    c2, s2 = fit[0][3], fit[0][4]
+    centre = math.degrees(math.atan2(s2, c2)) / 2.0
+    first = (centre + 45.0) % 180.0
+    candidates = sorted((first, (first + 90.0) % 180.0))
+    result = dict(points_1w=len(one), amplitude_2theta_ohm=math.hypot(c2, s2), candidates_deg=candidates)
+    two = [(t, r2) for t, _r1, r2, _s in points if r2 is not None and math.isfinite(r2)]
+    if len({round(t % 360.0, 3) for t, _r in two}) < 9:
+        result.update(decided=False)
+        return result
+    theta2, values2 = [t for t, _r in two], [r for _t, r in two]
+    fits = [_hpi_fit_2w(theta2, values2, axis) for axis in candidates]
+    if any(f is None for f in fits):
+        result.update(decided=False)
+        return result
+    best, other = sorted(fits, key=lambda f: f["rms"])
+    grid = [(f["rms"], axis) for axis in [i * 0.5 for i in range(360)] for f in [_hpi_fit_2w(theta2, values2, axis)] if f]
+    _rms, coarse = min(grid)
+    free = min((f["rms"], f["axis"]) for f in (_hpi_fit_2w(theta2, values2, coarse + d * 0.01) for d in range(-50, 51)) if f)[1] % 180.0
+    off = abs((free - best["axis"] + 90.0) % 180.0 - 90.0)
+    warnings = []
+    if other["rms"] < 1.2 * best["rms"]:
+        warnings.append("the two residuals are close")
+    if off > 30.0:
+        warnings.append(f"the free 2w axis is {off:.0f} deg from it")
+    result.update(decided=True, h_parallel_i_deg=best["axis"], h_perpendicular_i_deg=other["axis"], a_ohm=best["a"], a_error_ohm=best["a_error"],
+                  rms_parallel_ohm=best["rms"], rms_perpendicular_ohm=other["rms"], free_axis_deg=free, free_axis_off_deg=off, warnings=warnings, points_2w=len(two))
+    return result
+
+
+def shhv_h_parallel_i_points(rows):
+    groups = {}
+    for row in rows:
+        if row.get("scan_mode") not in RTE_ANGLE_MODES:
+            continue
+        try:
+            angle, current = float(row["stage_angle_deg"]), float(row["6221_current_rms_ma"]) * 1e-3
+            elapsed = float(row.get("elapsed_s") or 0.0)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not (math.isfinite(angle) and math.isfinite(current) and current > 0):
+            continue
+        r1 = r2 = None
+        for key, value in row.items():
+            if key.startswith("sr830_") and key.endswith("_harmonic") and str(value).strip() in ("1", "2"):
+                part = "x" if str(value).strip() == "1" else "y"
+                try:
+                    reading = float(row.get(f"{key[:-len('_harmonic')]}_{part}_v"))
+                except (TypeError, ValueError):
+                    continue
+                if part == "x" and r1 is None:
+                    r1 = reading / current
+                elif part == "y" and r2 is None:
+                    r2 = reading / current
+        outer = next((f"{name} {row[key]}" for key, name in (("outer_target_field_g", "Oe"), ("outer_current_index", "current #")) if str(row.get(key) or "").strip()), "")
+        groups.setdefault(outer, []).append((angle, r1, r2, elapsed))
+    return groups
+
+
+def shhv_h_parallel_i_text(outer, result):
+    where = f" at {outer.split(' ', 1)[1]} {outer.split(' ', 1)[0]}" if outer.startswith("Oe ") else f" ({outer})" if outer else ""
+    if not result.get("decided"):
+        first, second = result["candidates_deg"]
+        return f"H || I{where}: rotator {first:.1f}\u00b0 or {second:.1f}\u00b0 (each also +180\u00b0); no 2\u03c9 in the run, the 1\u03c9 data cannot decide"
+    axis, perpendicular = result["h_parallel_i_deg"], result["h_perpendicular_i_deg"]
+    text = (f"H || I{where}: rotator {axis:.1f}\u00b0 / {axis + 180:.1f}\u00b0; A = {result['a_ohm'] * 1e6:+.1f} \u00b1 {result['a_error_ohm'] * 1e6:.1f} \u00b5\u03a9 at {axis:.1f}\u00b0; "
+            f"2\u03c9 residual {result['rms_parallel_ohm'] * 1e6:.1f} \u00b5\u03a9 vs {result['rms_perpendicular_ohm'] * 1e6:.1f} \u00b5\u03a9 at {perpendicular:.1f}\u00b0; "
+            f"free 2\u03c9 axis {result['free_axis_deg']:.1f}\u00b0 ({result['free_axis_off_deg']:.0f}\u00b0 off)")
+    return text + ("; WARNING: " + ", ".join(result["warnings"]) if result["warnings"] else "")
+
+
+def shhv_h_parallel_i_report(csv_path):
+    with open(csv_path, newline="", encoding="utf-8-sig") as handle:
+        rows = list(csv.DictReader(handle))
+    report = []
+    for outer, points in shhv_h_parallel_i_points(rows).items():
+        result = shhv_h_parallel_i(points)
+        if result is not None:
+            report.append((shhv_h_parallel_i_text(outer, result), dict(outer=outer, **result)))
+    return report
+
+
 class MagnonPanel(RTEPanel):
     ppms_page_name = 'SHHV'
 
@@ -2484,6 +2627,17 @@ class MagnonPanel(RTEPanel):
         if self._magnon_refused(self.ppms_page_name):
             return
         super()._rte_submit(operation, done, then=then, stage_fix=stage_fix, failed=failed)
+
+    def _rte_close_recorder(self, outcome, **details):
+        recorder = self.__dict__.get('rte_recorder')
+        if recorder is not None and not recorder.closed and recorder.rows_written:
+            try:
+                for text, event in shhv_h_parallel_i_report(recorder.csv_path):
+                    self.thread_log(f'{self.ppms_page_name}: {text}')
+                    recorder.event('h_parallel_i', **event)
+            except Exception as error:
+                self.thread_log(f'{self.ppms_page_name}: H || I not found ({error})')
+        super()._rte_close_recorder(outcome, **details)
 
     def start_ppms_field_scan(self):
         if self.rte_closed or self.closing or self.ppms_environment_busy or self.ppms_field_scan_running:

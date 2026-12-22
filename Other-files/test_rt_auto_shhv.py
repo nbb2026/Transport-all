@@ -839,6 +839,25 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertTrue(panel.rte_controls.grid_removed)
         self.assertFalse(panel.rte_auto_panel.grid_removed)
 
+    def test_a_tab_change_changes_the_plots_with_the_same_lock_in_settings_too(self):
+        """User, 2026-12-22, with SHHV under Auto-SHHV's plots: "seems to have some UI bug in SHHV, fix it pls." """
+        h = self.make_auto()
+        panel = h.panel
+        self.assertTrue(panel.rte_set_measurement("SHHV"))
+        self.pump(h)
+        harmonics = [name for name in app.PPMS_SR830_HARMONIC_ATTRS.values()]
+        for tab, auto in (("Auto-SHHV", True), ("SHHV", False), ("Auto-SHHV", True), ("SHHV", False)):
+            before = [str(getattr(panel, name).get()) for name in harmonics]
+            self.assertTrue(panel.rte_set_measurement(tab))
+            self.pump(h)
+            if tab == "Auto-SHHV":      # as the user's: both tabs with the same harmonics
+                for name, value in zip(harmonics, before):
+                    getattr(panel, name).set(value)
+                panel.rte_auto_plot_frame.grid()
+            self.assertEqual(panel.rte_auto_plot_frame.grid_removed, not auto, tab)
+            shown = [frame for frame in panel.ppms_harmonic_plot_frames.values() if not frame.grid_removed]
+            self.assertEqual(bool(shown), not auto, tab)
+
     def test_the_status_box_before_during_and_after(self):
         h = self.make_auto(maximum=-95.0)
         panel = h.panel

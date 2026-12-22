@@ -238,6 +238,8 @@ SOURCE_REPLACE = (
          "        zurich = now.get('zurich_harmonic') != before.get('zurich_harmonic')\n"
          "        if altered or zurich or any(now[key] != before.get(key) for key in now if key.startswith('ppms_lockin_selection/')):\n"
          '            self._rte_apply_tab_harmonics(altered, zurich)\n'
+         '        elif (was in RTE_AUTO_TABS) != (name in RTE_AUTO_TABS):       # the same lock-ins, but other plots\n'
+         '            self._refresh_ppms2_plot_layout()\n'
          '        return True\n'
          '    def _rte_apply_tab_harmonics(self, keys, zurich):\n'
          '        self._refresh_ppms2_plot_layout()\n'

@@ -1310,16 +1310,19 @@ SOURCE_REPLACE = (
         self.rte_auto_rahe, self.rte_auto_hk, self.rte_auto_result = tk.StringVar(value=RTE_AUTO_RAHE_OHM), tk.StringVar(value=RTE_AUTO_HK_OE), tk.StringVar(value='')
         self.rte_auto_ms, self.rte_auto_py = tk.StringVar(value=RTE_AUTO_MS_T), tk.StringVar(value=RTE_AUTO_PY_NM)
         self.rte_auto_alpha0 = tk.StringVar(value='')       # empty: from the pre-scan (see _rte_auto_alpha0)
+        # The 6221's current of the 2ω and the 1ω scans, under the stage (user, 2026-12-22: "add 6221 current setting for 1w and 2w
+        # scan below the stage settings. default is 0.5mA for 1w and 1.5mA for 2w pls.").
+        self.rte_auto_i2w, self.rte_auto_i1w = tk.StringVar(value=RTE_AUTO_2W_CURRENT_MA), tk.StringVar(value=RTE_AUTO_1W_CURRENT_MA)
         frame = ttk.Frame(self.ppms_plot_frame)
         top = self._rte_auto_build_controls()
         self.rte_auto_stack = dict(py_rho=tk.StringVar(value=f'{RTE_AUTO_PY_RHO_UOHM_CM:g}'), source_nm=tk.StringVar(value=f'{RTE_AUTO_SOURCE_NM:g}'), source_rho=tk.StringVar(value=f'{RTE_AUTO_SOURCE_RHO_UOHM_CM:g}'),
                                    width_um=tk.StringVar(value=f'{RTE_AUTO_BAR_WIDTH_UM:g}'))
         # The unit right of its box (user, 2026-12-19, with the boxes: "put the unit on the right of input pls.").
-        boxes = (('R_AHE:', 'Ω', self.rte_auto_rahe), ('μ0H_k:', 'Oe', self.rte_auto_hk), ('Py μ0M_s:', 'T', self.rte_auto_ms), ('Py t:', 'nm', self.rte_auto_py),
+        boxes = (('I_2ω:', 'mA', self.rte_auto_i2w), ('I_1ω:', 'mA', self.rte_auto_i1w), ('R_AHE:', 'Ω', self.rte_auto_rahe), ('μ0H_k:', 'Oe', self.rte_auto_hk), ('Py μ0M_s:', 'T', self.rte_auto_ms), ('Py t:', 'nm', self.rte_auto_py),
                  ('Py ρ:', 'µΩ·cm', self.rte_auto_stack['py_rho']), ('SRO t:', 'nm', self.rte_auto_stack['source_nm']), ('SRO ρ:', 'µΩ·cm', self.rte_auto_stack['source_rho']), ('Bar width:', 'µm', self.rte_auto_stack['width_um']),
                  ('Fit α0:', '°', self.rte_auto_alpha0))
         for index, (text, unit, variable) in enumerate(boxes):
-            index += variable is self.rte_auto_alpha0       # right of Sample
+            index += 2 * (index >= 2) + (variable is self.rte_auto_alpha0)       # the currents on a row of their own; Fit α0 right of Sample
             column = index % 4
             rte_subscript_label(top, text).grid(row=index // 4, column=3 * column, padx=(8 if column else 2, 2), sticky='e')
             ttk.Entry(top, textvariable=variable, width=7).grid(row=index // 4, column=3 * column + 1)
@@ -1329,9 +1332,9 @@ SOURCE_REPLACE = (
         # The sample's numbers in one choice (user, 2026-12-20: "add a sample selection here, B23B, B26A, B26B. when I select it
         # using corresponding parameters. also can be edited myself."): a choice fills the boxes, which stay editable.
         self.rte_auto_sample = tk.StringVar(value=RTE_AUTO_SAMPLE)
-        ttk.Label(top, text='Sample:').grid(row=2, column=0, padx=(2, 2), sticky='e')
+        ttk.Label(top, text='Sample:').grid(row=3, column=0, padx=(2, 2), sticky='e')
         combo = ttk.Combobox(top, textvariable=self.rte_auto_sample, values=tuple(RTE_AUTO_SAMPLES), state='readonly', width=6)
-        combo.grid(row=2, column=1, sticky='w')
+        combo.grid(row=3, column=1, sticky='w')
         combo.bind('<<ComboboxSelected>>', lambda _event: self._rte_auto_pick_sample(self.rte_auto_sample.get()))
         if isinstance(self.rte_auto_side, tk.Widget):       # drawn, for the subscripts of H_DL, ξ_DL, ...
             label = self.rte_auto_result_canvas = tk.Canvas(self.rte_auto_side, width=1, height=int(1.4 * tkfont.nametofont('TkDefaultFont', root=self.root).metrics('linespace')) + 2, highlightthickness=0, borderwidth=0,
@@ -1880,8 +1883,8 @@ SOURCE_REPLACE = (
         if line is None or (point is not None and not auto):
             return
         if auto and ended == 'completed':
-            self.rte_auto_text = rte_auto_progress_text(len(RTE_AUTO_SHOWN) + 1, auto.get('range'), auto['fields_count'])
-            self.rte_auto_parts = rte_auto_status(len(RTE_AUTO_SHOWN) + 1, auto.get('range'), auto['fields_count'])
+            self.rte_auto_text = rte_auto_progress_text(len(RTE_AUTO_SHOWN) + 1, auto.get('range'), auto['fields_count'], one_w_ma=auto['current_1w'])
+            self.rte_auto_parts = rte_auto_status(len(RTE_AUTO_SHOWN) + 1, auto.get('range'), auto['fields_count'], one_w_ma=auto['current_1w'])
         elif auto and not ended:
             done, total, field = 0, self.__dict__.get('ppms_field_scan_total') or 0, None
             if point is not None:
@@ -1891,8 +1894,8 @@ SOURCE_REPLACE = (
                     field = f'{again[field - 1][0]} again'
             share = auto['share'] = (done / total if total else 0.0) if point is not None else auto.get('share', 0.0)      # between two scans: the last one's share, not 0 %
             pre_pass = 2 if auto.get('pass') == 2 else 1
-            self.rte_auto_text = rte_auto_progress_text(auto['step'], auto.get('range'), auto['fields_count'], share, field, pre_pass)
-            self.rte_auto_parts = rte_auto_status(auto['step'], auto.get('range'), auto['fields_count'], share, field, pre_pass)
+            self.rte_auto_text = rte_auto_progress_text(auto['step'], auto.get('range'), auto['fields_count'], share, field, pre_pass, auto['current_1w'])
+            self.rte_auto_parts = rte_auto_status(auto['step'], auto.get('range'), auto['fields_count'], share, field, pre_pass, auto['current_1w'])
         line.set(self.__dict__.get('rte_auto_text', RTE_AUTO_IDLE_TEXT) + (f' || {ended}' if ended else ''))
         if self.__dict__.get('rte_auto_value_vars') is None:
             return
@@ -1927,7 +1930,16 @@ SOURCE_REPLACE = (
                 raise ValueError(f'Auto-SHHV: the step must be above 0° and at most {RTE_AUTO_MAX_STEP_DEG:g}° (the 2ω maximum is found from the pre-scan)')
             fields_text = self.rte_outer_ranges[RTE_AUTO_SCAN][0].get()
             fields = rte_outer_list_plan(fields_text)
-            current_text = self.ppms_transport_current_var.get()
+            current_text, current_1w = (str(variable.get()).strip() for variable in (self.rte_auto_i2w, self.rte_auto_i1w))
+            for name, text in (('I_2ω', current_text), ('I_1ω', current_1w)):
+                try:
+                    value = float(text)
+                except ValueError:
+                    value = float('nan')
+                if not (math.isfinite(value) and value > 0.0):
+                    raise ValueError(f'Auto-SHHV: {name} must be a current above 0 mA ("{text}" typed)')
+                if math.sqrt(2.0) * value * 1e-3 > K6221_MAX_ABS_CURRENT_A:      # review, 2026-12-22: refused here, not hours later when its scan starts
+                    raise ValueError(f'Auto-SHHV: {name} = {value:g} mA RMS is above the 6221 limit ({K6221_MAX_ABS_CURRENT_A * 1000 / math.sqrt(2.0):.1f} mA RMS, ±{K6221_MAX_ABS_CURRENT_A * 1000:g} mA peak)')
             if '830_a' not in self._ppms_selected_lockins()[0]:
                 raise ValueError('Auto-SHHV finds the 2ω maximum from the Y of SR830-1: connect it and tick its Measure box')
             loops, trips = max(1, int(float(self.ppms_field_scan_loop_var.get()))), 2 if self.rte_round_trip.get() else 1
@@ -1942,7 +1954,7 @@ SOURCE_REPLACE = (
                     f'1. 2ω pre-scan at {RTE_AUTO_PRE_FIELD_G} G, stage {RTE_AUTO_PRE_RANGE[0]}° to {RTE_AUTO_PRE_RANGE[1]}° in {step:g}° steps, {current_text} mA RMS. '
                     'The stage angle of the 2ω maximum is taken from it (SR830-1 Y, fit of A cos α + B cos 2α cos α + C cos 2α + D sin 2α + offset; the maximum of A cos α). The pre-scan is then run once more over 360° with that maximum in the middle, and gives the maximum again, more precisely; the field sweeps give it once more for the fit.\n'
                     f'2. 2ω at the fields {rte_outer_values_text(fields, 80)}, {current_text} mA RMS, over 360° with that maximum in the middle.\n'
-                    f'3. 1ω at {RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA RMS, over the same stage range.\n\n'
+                    f'3. 1ω at {RTE_AUTO_1W_FIELD_G} G, {current_1w} mA RMS, over the same stage range.\n\n'
                     'Step, Loops, Round trip, Settle s and Acquire s are the start values of this tab (its boxes are not shown). Each scan is saved as a run of its own '
                     '(SHHV_<date>_<time>, the 1ω scan PHE_<date>_<time>), all four and the fit in one new folder AutoSHHV_<date>_<time> inside the folder chosen next, and ends as every scan does: the 6221 and then the magnet supply are zeroed, the stage stays. '
                     + (f'Between the two pre-scans the {self._rte_supply().label} stays at its {RTE_AUTO_PRE_FIELD_G} G current (the 6221 is zeroed). ' if self._rte_supply().lakeshore else '')        # review, 2026-12-19: said whatever the list
@@ -1973,11 +1985,11 @@ SOURCE_REPLACE = (
         folder = str(folder)
         self.thread_log(f'Auto-SHHV: the four runs and the fit are saved in {folder}')
         self.rte_auto_fit_shown = None
-        self.rte_auto = dict(hold_field=abs(float(fields[0]) - float(RTE_AUTO_PRE_FIELD_G)) < 1e-9, hold_field_1w=abs(float(fields[-1]) - float(RTE_AUTO_1W_FIELD_G)) < 1e-9, field_held=False, step=0, folder=folder, step_deg=step, fields=fields_text, fields_count=len(fields), current=current_text,
+        self.rte_auto = dict(hold_field=abs(float(fields[0]) - float(RTE_AUTO_PRE_FIELD_G)) < 1e-9, hold_field_1w=abs(float(fields[-1]) - float(RTE_AUTO_1W_FIELD_G)) < 1e-9, field_held=False, step=0, folder=folder, step_deg=step, fields=fields_text, fields_count=len(fields), current=current_text, current_1w=current_1w,
                              saved=[variable.get() for variable in self._rte_auto_boxes()], launching=False)
         self.rte_auto_data = dict(pre=[], pre2=[], v2w={}, v1w=[], fits=[], rphe_ohm=None)
         self._rte_auto_redraw()
-        self.thread_log(f'Auto-SHHV started: 2ω pre-scan at {RTE_AUTO_PRE_FIELD_G} G, then 2ω at {len(fields)} field(s) and 1ω at {RTE_AUTO_1W_FIELD_G} G / {RTE_AUTO_1W_CURRENT_MA} mA centred on the 2ω maximum; runs in {folder}')
+        self.thread_log(f'Auto-SHHV started: 2ω pre-scan at {RTE_AUTO_PRE_FIELD_G} G, then 2ω at {len(fields)} field(s) and 1ω at {RTE_AUTO_1W_FIELD_G} G / {current_1w} mA centred on the 2ω maximum; runs in {folder}')
         self._rte_auto_next()
     def _rte_auto_next(self):
         auto = self.__dict__.get('rte_auto')
@@ -2000,7 +2012,7 @@ SOURCE_REPLACE = (
         auto['pass'] = 2 if again else 1
         step = auto['step']
         start, stop = RTE_AUTO_PRE_RANGE if step == 1 and not again else (f'{auto["range"][0]:g}', f'{auto["range"][1]:g}')
-        fields, current, harmonic = ((RTE_AUTO_PRE_FIELD_G, auto['current'], '2'), (auto['fields'], auto['current'], '2'), (RTE_AUTO_1W_FIELD_G, RTE_AUTO_1W_CURRENT_MA, '1'))[step - 1]
+        fields, current, harmonic = ((RTE_AUTO_PRE_FIELD_G, auto['current'], '2'), (auto['fields'], auto['current'], '2'), (RTE_AUTO_1W_FIELD_G, auto['current_1w'], '1'))[step - 1]
         if rescan:
             fields = ', '.join(f'{value:g}' for _index, value in rescan)
         if step == 2:       # held for the 1ω scan only after the pass that ends at its field
@@ -2195,6 +2207,7 @@ RTE_AUTO_PRE_FIELD_G = "7000"
 RTE_AUTO_PRE_RANGE = ("0", "-360")
 RTE_AUTO_1W_FIELD_G = "1000"
 RTE_AUTO_1W_CURRENT_MA = "0.5"
+RTE_AUTO_2W_CURRENT_MA = "1.5"
 RTE_AUTO_STEPS = ("2ω pre-scan", "2ω field sequence", "1ω scan")      # the workflow's steps, as the run files name them
 RTE_AUTO_SHOWN = ("2ω pre-scan ×2", "2ω field sequence", "1ω scan")     # the status box: the two pre-scans in one step (user, 2026-12-19: "merge pre-scan 1 & 2 to one step pls.")
 RTE_AUTO_SCAN_COUNT = 4      # the scans the workflow runs: two pre-scans, the field sequence, the 1ω scan
@@ -2743,7 +2756,7 @@ RTE_AUTO_DETAIL_CHARS = 38      # "1000 G, 0.5 mA, 360° about the maximum"
 RTE_AUTO_START_TEXT = "Connect, tick the safety box, then Start scan"
 
 
-def rte_auto_status(step: int, stage_range, fields_count: int, fraction: float = 0.0, field=None, pre_pass: int = 1) -> dict:
+def rte_auto_status(step: int, stage_range, fields_count: int, fraction: float = 0.0, field=None, pre_pass: int = 1, one_w_ma=RTE_AUTO_1W_CURRENT_MA) -> dict:
     """The status box, as MS-fourState's: per step a large value ("waiting", the share done, "done"), a grey line with
     what the step is, and its state; the share of the whole workflow (counted as in rte_auto_progress_text), the stage
     angle of the 2ω maximum, and one line that says what happens now.  ``step`` 0 is before the start, 4 after the last
@@ -2761,7 +2774,7 @@ def rte_auto_status(step: int, stage_range, fields_count: int, fraction: float =
     second = step > 1 or (step == 1 and pre_pass == 2)
     pre = (f"scan 2 of 2: {turn}" if second and stage_range else f"scan 1 of 2: {RTE_AUTO_PRE_FIELD_G} G, {RTE_AUTO_PRE_RANGE[0]}° to {RTE_AUTO_PRE_RANGE[1]}°" if step == 1
            else f"{RTE_AUTO_PRE_FIELD_G} G, {RTE_AUTO_PRE_RANGE[0]}° to {RTE_AUTO_PRE_RANGE[1]}°, then re-centred")
-    details = (pre, f"{at}, {turn}", f"{RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA, {turn}")
+    details = (pre, f"{at}, {turn}", f"{RTE_AUTO_1W_FIELD_G} G, {one_w_ma} mA, {turn}")
     if 1 <= step <= count:
         now = (f"Step {step}/{count}, {RTE_AUTO_SHOWN[step - 1]}" + (f", scan {2 if second else 1} of 2" if step == 1 else "") + f": {100 * fraction:.0f} %"
                + (f", {at}" if step == 2 and field not in (None, "") else ""))
@@ -2771,7 +2784,7 @@ def rte_auto_status(step: int, stage_range, fields_count: int, fraction: float =
                 whole_text=f"{100 * whole:.0f} %" if step else "not started", centre=f"stage {stage_range[2]:g}°" if stage_range else "--", now=now)
 
 
-def rte_auto_progress_text(step: int, stage_range, fields_count: int, fraction: float = 0.0, field=None, pre_pass: int = 1) -> str:
+def rte_auto_progress_text(step: int, stage_range, fields_count: int, fraction: float = 0.0, field=None, pre_pass: int = 1, one_w_ma=RTE_AUTO_1W_CURRENT_MA) -> str:
     """The workflow's line: the step that runs with its share done, each step with done / running / waiting, and the
     share of the whole workflow (a sweep at each field counts the same: 2 pre-scans + the fields + 1 sweeps)."""
     fraction = min(1.0, max(0.0, float(fraction)))
@@ -2787,7 +2800,7 @@ def rte_auto_progress_text(step: int, stage_range, fields_count: int, fraction: 
         return f"running {100 * fraction:.0f} %{at}"
     centred = f", {stage_range[0]:g}° to {stage_range[1]:g}° (2ω maximum at {stage_range[2]:g}°)" if stage_range else ""
     return (f"Auto-SHHV: 1) 2ω pre-scan {RTE_AUTO_PRE_FIELD_G} G, 2 scans: {state(1)}  2) 2ω, {fields_count} field(s){centred}: {state(2)}  "
-            f"3) 1ω {RTE_AUTO_1W_FIELD_G} G, {RTE_AUTO_1W_CURRENT_MA} mA: {state(3)}  |  " + (f"step {step} of {count}, " if step <= count else "") + f"whole workflow {100 * whole:.0f} %")
+            f"3) 1ω {RTE_AUTO_1W_FIELD_G} G, {one_w_ma} mA: {state(3)}  |  " + (f"step {step} of {count}, " if step <= count else "") + f"whole workflow {100 * whole:.0f} %")
 
 
 

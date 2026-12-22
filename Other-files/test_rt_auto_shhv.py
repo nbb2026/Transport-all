@@ -553,6 +553,32 @@ class TheWorkflow(ete.OuterScanTests):
                 summary = json.loads(next(path for path in self.auto_folder(h).iterdir() if path.suffix == ".json").read_text(encoding="utf-8"))
                 self.assertEqual(summary["rescanned_fields_g"], [100.0, 100.0] if always else [100.0])
 
+    def test_the_currents_of_the_2w_and_1w_scans_are_the_tabs_boxes(self):
+        """User, 2026-12-22: "add 6221 current setting for 1w and 2w scan below the stage settings. default is 0.5mA for 1w and 1.5mA for 2w pls." """
+        h = self.make_auto(maximum=-95.0)
+        panel = h.panel
+        before = [variable.get() for variable in panel._rte_auto_boxes()]
+        panel.rte_auto_i1w.set("0")
+        panel._rte_start_pressed()
+        h.showerror.assert_called_once()
+        self.assertIn("I_1ω must be a current above 0 mA", h.showerror.call_args[0][1])
+        self.assertIsNone(panel.__dict__.get("rte_auto"))
+        h.showerror.reset_mock()
+        panel.rte_auto_i1w.set("80")
+        panel._rte_start_pressed()
+        h.showerror.assert_called_once()
+        self.assertIn("I_1ω = 80 mA RMS is above the 6221 limit (74.2 mA RMS", h.showerror.call_args[0][1])
+        self.assertIsNone(panel.__dict__.get("rte_auto"))
+        h.showerror.reset_mock()
+        panel.rte_auto_i2w.set("1.2")
+        panel.rte_auto_i1w.set("0.3")
+        self.press(h)
+        h.showerror.assert_not_called()
+        self.assertEqual([c["current_rms_ma"] for c in h.configured], [1.2, 1.2, 1.2, 0.3])
+        self.assertTrue(any("1ω at 50 G, 0.3 mA RMS" in question for _title, question, _expected, _warning in h.asked))
+        self.assertIn("3) 1ω 50 G, 0.3 mA: done", panel.rte_auto_line.get())
+        self.assertEqual([variable.get() for variable in panel._rte_auto_boxes()], before, "the tab's own boxes as they were")
+
     def test_the_fit_follows_the_scans_and_is_saved_at_the_end(self):
         """A point of the two line plots after each field's sweep; R_PHE and the field-like line after the 1ω scan; the
         numbers in the result line and in AutoSHHV_fit_<date>_<time>.json beside the runs."""
@@ -794,11 +820,14 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIs(in_stage[1].options["textvariable"], panel.rte_stage_target)
         self.assertEqual([w.options["command"] for w in in_stage[2:5]], [panel._rte_stage_move, panel._rte_stage_stop, panel._rte_stage_go_to_zero])
         self.assertEqual([w.options.get("text") for w in ete.Recorder.made if w.parent is boxes and w.options.get("text")],
-                         ["R_AHE:", "Ω", "μ0H_k:", "Oe", "Py μ0M_s:", "T", "Py t:", "nm", "Py ρ:", "µΩ·cm", "SRO t:", "nm", "SRO ρ:", "µΩ·cm", "Bar width:", "µm", "Fit α0:", "°", "Sample:"],
+                         ["I_2ω:", "mA", "I_1ω:", "mA", "R_AHE:", "Ω", "μ0H_k:", "Oe", "Py μ0M_s:", "T", "Py t:", "nm", "Py ρ:", "µΩ·cm", "SRO t:", "nm", "SRO ρ:", "µΩ·cm", "Bar width:", "µm", "Fit α0:", "°", "Sample:"],
                          'user, 2026-12-19: "put the unit on the right of input pls."')
         in_boxes = [w for w in ete.Recorder.made if w.parent is boxes]
         self.assertEqual([w.grid_options.get("column") for w in in_boxes[:6]], [0, 1, 2, 3, 4, 5], "name, box, unit")
-        third = sorted((w.grid_options["column"], w.options.get("text") or "") for w in in_boxes if w.grid_options.get("row") == 2)
+        first = sorted((w.grid_options["column"], w.options.get("text") or "") for w in in_boxes if w.grid_options.get("row") == 0)
+        self.assertEqual(first, [(0, "I_2ω:"), (1, ""), (2, "mA"), (3, "I_1ω:"), (4, ""), (5, "mA")], 'user, 2026-12-22: "add 6221 current setting for 1w and 2w scan below the stage settings"')
+        self.assertEqual((panel.rte_auto_i2w.get(), panel.rte_auto_i1w.get()), ("1.5", "0.5"))
+        third = sorted((w.grid_options["column"], w.options.get("text") or "") for w in in_boxes if w.grid_options.get("row") == 3)
         self.assertEqual(third, [(0, "Sample:"), (1, ""), (3, "Fit α0:"), (4, ""), (5, "°")], 'user, 2026-12-20: "no need to add the Cross, I+... inputs here"')
         self.assertIs(result.options["textvariable"], panel.rte_auto_result)
         self.assertFalse(any(w.parent is panel.rte_auto_plot_frame and "textvariable" in w.options for w in ete.Recorder.made), "no boxes left above the plots")

@@ -34,6 +34,7 @@ MEASUREMENTS = {
     "Auto-SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
     "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
+    "Auto-Switch-IP-FF": ("Angle+Field", "Field", "Switch", "Switch-loop"),
     "NLH": ("Current",),
     "AHE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
@@ -43,7 +44,7 @@ MEASUREMENTS = {
 class TheTable(unittest.TestCase):
     def test_the_measurements_their_order_and_their_scans_are_the_users(self):
         self.assertEqual(dict(app.RTE_MEASUREMENTS), MEASUREMENTS)
-        self.assertEqual(tuple(app.RTE_MEASUREMENTS), ("PHE", "SHHV", "Auto-SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP"))
+        self.assertEqual(tuple(app.RTE_MEASUREMENTS), ("PHE", "SHHV", "Auto-SHHV", "SSE", "Switch-IP", "Auto-Switch-IP-FF", "NLH", "AHE", "Switch-OOP"))
 
     def test_every_scan_is_one_the_page_has(self):
         for name, scans in app.RTE_MEASUREMENTS.items():

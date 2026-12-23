@@ -68,15 +68,17 @@ beside the exe. Tests: `test_update_bat.py`.
 
 ## What is in the window
 
-The first seven tabs are the measurements; each offers its own scans in the
+The first nine tabs are the measurements; each offers its own scans in the
 Scan box (user, 2026-11-27; SSE since 2026-12-02; in this order since 2026-12-02):
 
 | Tab | Scans |
 |---|---|
 | **PHE** | Angle+Field, Angle+Current |
 | **SHHV** | Angle+Field, Single-Angle, Angle+Current |
+| **Auto-SHHV** | one button: the SHHV workflow (below) |
 | **SSE** | Field, Field+Angle, Field+Current |
 | **Switch-IP** | Switch, Switch-loop, Switch2 |
+| **Auto-Switch-IP-FF** | one button: PHE, two SSE sweeps, Switch, Switch-loop (below) |
 | **NLH** | Current |
 | **AHE** | Field, Field+Angle, Field+Current |
 | **Switch-OOP** | Switch, Switch-loop, Switch2 |
@@ -97,6 +99,34 @@ it; the picked one shows ✓). A blank file name is then `SSE_H∥I_<date>_<time
 ("|" cannot be in a Windows file name; ∥ and ⊥ can). The buttons send nothing to the stage. Since the
 same day no tab shows Set stage 0° or "(N steps/°)" (user: "delete the set stage 0 button and the (10000
 steps/degree) in all module in RT program."); the stage's zero is the one the controller keeps.
+
+**Auto-Switch-IP-FF** (FF: field-free; user, 2026-12-23: "add an Auto-switch-IP module between switch-IP and NLH. First it will scan PHE
+from 0 to -360 to find out the angle which H || I. then at the H || I angle do the SSE scan. then H perpendicular to I
+angle do SSE scan. get the real zero field point and delta-V at the real zero field point. Finally at the real zero
+field point use switch-IP function to gradually increase the pulse current, let's say +500G, +-2mA, -500G, +-4mA,+500G,
++-6mA"; "show the PHE, two SSE, and two Switch: one is pulse field to see the switch ratio and the other is direct
+switch loop plot pls. five figure pls."). Start scan runs five ordinary scans with one question and one folder,
+`AutoSwitchIP-FF_<date>_<time>`:
+1. `PHE_…`: Angle+Field at 1000 G, 0° to -360° in 5°, 1ω. SR830-1 X / I is fitted with 1 to 4 times α; the zeros of the
+   sin 2α part give the two angles, 90° apart, where the field is along and across the current: angle 1 (between -175° and
+   5°) and angle 2 (90° below it). The PHE alone does not say which is which.
+2. and 3. `SSE_<stage angle>deg_…`: the stage is turned to angle 1, then angle 2; Field scan -2 to 2 A in 0.05 A and back, 2ω.
+   **Which angle is H ∥ I is judged from these two sweeps** (user, 2026-12-23: "some times you cannot distinguish the H || I and
+   H |- I, so you can judge it after the two angle SSE results come out."): the H ∥ I loop is odd about its centre, the H ⊥ I
+   one even. Checked on eight saved pairs of B23A and B26B, in either order and with noise added. The **real zero field** is the
+   mean of the H ∥ I branches' half-level crossings and **ΔV** the difference of the branches there.
+4. `Switch-IP_…`: Switch scan at the H ∥ I angle (user, same day: "when do switch test, the stage angle should be at H || I pls."). For each amplitude of the Pulses box the field preset (+, -, + ...), then
+   +pulse and -pulse, both sent and read at the real zero field. Switched part = |V(+) - V(-)| / |ΔV|.
+5. `Switch-IP_…`: Switch-loop at the same angle and field, + Loop ± to - Loop ± and back.
+
+Boxes: read currents for 1ω and 2ω (0.5 and 1.5 mA RMS), Field ± 500 G, Pulses ± 2, 4, 6 mA, Pulse 50 µs, Loop ± 6 mA in
+2 mA steps; settle and acquire times are the PHE, SSE and Switch-IP tabs'. They are read at Start. No pulse is sent when
+the PHE has no clear sin 2α, the two sweeps do not show clearly which one is H ∥ I, that loop has no centre within 150 G of
+zero, or it is open by less than 50 nV or twice its mismatch: the workflow ends with a dialog. It also ends when a scan is
+stopped or fails (Stop stage stops every scan of it), the stage is not within 0.1° of the angle, or an output is not
+confirmed at zero. Pulses at which the 6221 reached its compliance are named in red. The supply is zeroed after every scan. Five plots and the results' text take the
+place of the page's plots; `AutoSwitchIP-FF_summary_<date>_<time>.json` has the angles, the zero field, ΔV, the reads and the
+switched parts. Tests: `Other-files/test_rt_auto_switch.py`. Not yet tried on the instruments.
 
 - They are one page: the instruments stay connected, and the settings stay as
   they are, when another measurement's tab is chosen. Only the list of scans

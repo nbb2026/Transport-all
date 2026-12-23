@@ -42,6 +42,7 @@ MEASUREMENTS = {  # the tabs in the user's order (2026-12-02), each with its sca
     'Auto-SHHV': ('Angle+Field', 'Single-Angle', 'Angle+Current'),
     'SSE': ('Field', 'Field+Angle', 'Field+Current'),
     'Switch-IP': ('Switch', 'Switch-loop', 'Switch2'),
+    'Auto-Switch-IP-FF': ('Angle+Field', 'Field', 'Switch', 'Switch-loop'),
     'NLH': ('Current',),
     'AHE': ('Field', 'Field+Angle', 'Field+Current'),
     'Switch-OOP': ('Switch', 'Switch-loop', 'Switch2'),

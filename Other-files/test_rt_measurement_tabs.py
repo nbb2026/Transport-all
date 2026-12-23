@@ -22,6 +22,7 @@ MEASUREMENTS = {
     "Auto-SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
     "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
+    "Auto-Switch-IP-FF": ("Angle+Field", "Field", "Switch", "Switch-loop"),
     "NLH": ("Current",),
     "AHE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
@@ -60,7 +61,7 @@ class TheTabs(unittest.TestCase):
             self.root.update()
 
     def test_1_the_tabs_are_the_measurements_then_the_log_and_it_starts_on_shhv(self):
-        self.assertEqual(self.titles(), ("PHE", "SHHV", "Auto-SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP", "Log"))
+        self.assertEqual(self.titles(), ("PHE", "SHHV", "Auto-SHHV", "SSE", "Switch-IP", "Auto-Switch-IP-FF", "NLH", "AHE", "Switch-OOP", "Log"))
         notebook = self.a.notebook
         self.assertEqual(notebook.select(), str(self.a.rte_panel_tab))
         # User, 2026-12-19: "when open the Tranport-RT program, default to auto-SHHV module pls." (was SHHV).
@@ -71,7 +72,7 @@ class TheTabs(unittest.TestCase):
         notebook, panel = self.a.notebook, self.a.rte_panel
         for name in ("PHE", "Switch-OOP", "AHE", "Switch-IP", "SSE", "NLH", "SHHV"):
             self.choose(name)
-            self.assertEqual(self.titles(), ("PHE", "SHHV", "Auto-SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP", "Log"), name)
+            self.assertEqual(self.titles(), ("PHE", "SHHV", "Auto-SHHV", "SSE", "Switch-IP", "Auto-Switch-IP-FF", "NLH", "AHE", "Switch-OOP", "Log"), name)
             self.assertEqual(notebook.select(), str(self.a.rte_panel_tab), name)
             self.assertEqual(notebook.tab("current", "text"), name)
             self.assertEqual(panel.rte_measurement, name)

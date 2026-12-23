@@ -119,7 +119,8 @@ switch loop plot pls. five figure pls."). Start scan runs five ordinary scans wi
    +pulse and -pulse, both sent and read at the real zero field. Switched part = |V(+) - V(-)| / |ΔV|.
 5. `Switch-IP_…`: Switch-loop at the same angle and field, + Loop ± to - Loop ± and back.
 
-Boxes: read currents for 1ω and 2ω (0.5 and 1.5 mA RMS), Field ± 500 G, Pulses ± 2, 4, 6 mA, Pulse 50 µs, Loop ± 6 mA in
+Boxes: read currents for 1ω and 2ω (0.5 and 1.5 mA RMS), Field ± 500 G, Max pulse 6 mA (user, 2026-12-23; typing it fills Pulses ±
+in the loop's steps and Loop ±; no pulse above it is accepted at Start), Pulses ± 2, 4, 6 mA, Pulse 50 µs, Loop ± 6 mA in
 2 mA steps; settle and acquire times are the PHE, SSE and Switch-IP tabs'. They are read at Start. No pulse is sent when
 the PHE has no clear sin 2α, the two sweeps do not show clearly which one is H ∥ I, that loop has no centre within 150 G of
 zero, or it is open by less than 50 nV or twice its mismatch: the workflow ends with a dialog. It also ends when a scan is
@@ -127,6 +128,13 @@ stopped or fails (Stop stage stops every scan of it), the stage is not within 0.
 confirmed at zero. Pulses at which the 6221 reached its compliance are named in red. The supply is zeroed after every scan. Five plots and the results' text take the
 place of the page's plots; `AutoSwitchIP-FF_summary_<date>_<time>.json` has the angles, the zero field, ΔV, the reads and the
 switched parts. Tests: `Other-files/test_rt_auto_switch.py`. Not yet tried on the instruments.
+
+**Repeat switch** (user, 2026-12-23: "when do step 1 and 2, the data can be saved, then I can repeat step 3 to find the best
+condition for switching"): after the PHE and the two sweeps, the H ∥ I angle, the real zero field and ΔV are kept, and this button
+runs scans 4 and 5 alone with what the boxes say then. Its runs and a summary of their own (`repeat_of` names the first run) go
+into the same folder, and the results' text lists the earlier repeats' switched parts. I_2ω and the frequency must be those ΔV was measured with.
+**Load PHE/SSE** takes the results back from a summary file, after a restart too. They hold only for the same sample, wiring and
+stage zero. A new Start scan, a new stage zero and a change of the 3706A's pads drop them.
 
 - They are one page: the instruments stay connected, and the settings stay as
   they are, when another measurement's tab is chosen. Only the list of scans

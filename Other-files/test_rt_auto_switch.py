@@ -7,6 +7,7 @@ import csv
 import json
 import math
 import re
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -345,6 +346,144 @@ class TheWorkflow(ete.EndToEnd):
         self.assertEqual(h.harmonic["830_a"], 1, "SR830-1 back on its box's harmonic")
         self.assertFalse(panel.rte_measurement_busy())
 
+    def again(self, h):
+        h.panel._rte_asw_start(repeat=True)
+        self.pump(h, until=lambda: h.panel.__dict__.get("rte_auto") is None and not h.panel.ppms_field_scan_running)
+        self.pump(h)
+
+    def test_repeat_switch_runs_the_pulses_again_from_the_kept_results(self):
+        """User, 2026-12-23: "when do step 1 and 2, the data can be saved, then I can repeat step 3 to find the best condition for
+        switching."  """
+        h = self.make_switch()
+        panel, boxes = h.panel, h.panel.rte_asw_boxes
+        state = lambda button: button.options["state"]
+        panel._rte_auto_buttons(False)
+        self.assertEqual((state(panel.rte_asw_repeat_button), state(panel.rte_asw_load_button)), ("disabled", "normal"), "nothing is kept yet")
+        self.press(h)
+        panel._rte_auto_buttons(False)
+        self.assertEqual(state(panel.rte_asw_repeat_button), "normal")
+        self.assertRegex(panel.rte_asw_kept_text.get(), r"^Kept: H ∥ I -89°, zero -\d+(\.\d)? G, ΔV \+\d\.\d{3} µV \(AutoSwitchIP-FF_\d{8}_\d{6}\)$")
+        first, = self.folder(h).glob("*.json")
+        first = json.loads(first.read_text(encoding="utf-8"))
+        self.assertIsNone(first["repeat_of"])
+        self.assertEqual([len(first[key]) for key in ("phe_points", "sse_angle_1_points", "sse_angle_2_points")], [25, 81, 81])
+        phe, trains = list(panel.rte_asw_data["phe"]), len(h.fake.trains)
+        for key, value in dict(max_ma="4", pulses="4", loop_max="4", loop_step="4", pulse_us="100", preset_g="450").items():
+            boxes[key].set(value)
+        panel.rte_stage_stop_event.set()        # a Stop stage pressed since then does not end it
+        self.again(h)
+        self.assertEqual((h.said, app.filedialog.askdirectory.call_count), ([], 1), "no folder asked again: into the first run's")
+        title, question, expected, warning = h.asked[1]
+        for text in ("scans 4 and 5 again", "H ∥ I at stage -89°", "for each pulse amplitude 4 mA", "±450 G", "from +4 mA to -4 mA and back in 4 mA steps", "stage zero are the same", "One pulse of 100 µs", "SAMPLE HOLDER with its wires attached"):
+            self.assertIn(text, question)
+        self.assertNotIn("PHE: 1ω", question)
+        for text in ("PULSES up to ±4 mA, 100 µs, compliance 100 V", "no further question", "SAMPLE HOLDER with its wires attached to -89° of the stage zero", "stage zero the same"):
+            self.assertIn(text, warning, "the window shows this text only")
+        self.assertEqual([round(2e3 * train["SOUR:WAVE:OFFS"], 6) for train in h.fake.trains[trains:]], [4, -4, 4, -4, 4])
+        runs = self.runs(h)
+        self.assertEqual(sorted(events[0]["auto_switch_ip_ff"]["step"] for _f, events, _r in runs), [1, 2, 3, 4, 4, 5, 5])
+        repeated = [run for run in runs if run[1][0]["auto_switch_ip_ff"].get("repeat_of")]
+        self.assertEqual(len(repeated), 2)
+        for _folder, events, rows in repeated:
+            self.assertEqual({row["stage_angle_deg"] for row in rows}, {"-89.0"})
+            self.assertEqual(events[0]["auto_switch_ip_ff"]["zero_field_g"], first["real_zero_field_g"])
+        summary = [json.loads(path.read_text(encoding="utf-8")) for path in self.folder(h).glob("*.json")]     # in the same second here: _2
+        self.assertEqual(len(summary), 2, "the first run's summary is not written over")
+        self.assertIn(first, summary)
+        second, = (one for one in summary if one["repeat_of"])
+        self.assertEqual((second["repeat_of"], second["runs"][:3], len(second["runs"])), (self.folder(h).name, first["runs"][:3], 5))
+        self.assertEqual((second["angles"], second["delta_v_at_real_zero_field_v"], second["phe_points"]), (first["angles"], first["delta_v_at_real_zero_field_v"], first["phe_points"]))
+        self.assertEqual([entry["pulse_ma"] for entry in second["switch_ratios"]], [4])
+        self.assertEqual(panel.rte_asw_data["phe"], phe, "the PHE and SSE plots stay")
+        self.assertTrue(panel.rte_asw_now.get().startswith("Finished: the switching scans"))
+        lines = [text for text, _colour in app.rte_asw_result_lines(panel.rte_asw_data)]
+        self.assertIn("Earlier, same PHE/SSE:", lines)
+        self.assertRegex(lines[-1], r"±500 G, 50 µs: 2 mA \d+ %, 4 mA \d+ %, 6 mA \d+ %; loop \d+ %")
+        self.assertEqual(len(panel.rte_asw_kept["results"]), 2)
+
+    def test_repeat_switch_refuses_what_the_kept_results_do_not_fit(self):
+        h = self.make_switch()
+        h.panel._rte_asw_start(repeat=True)
+        self.assertIn("no PHE and SSE results are kept", h.showerror.call_args.args[1])
+        self.press(h)
+        asked = len(h.asked)
+        h.panel.rte_asw_boxes["i_2w"].set("2")
+        h.panel._rte_asw_start(repeat=True)
+        self.assertIn("ΔV was measured with 1.5 mA RMS", h.showerror.call_args.args[1])
+        self.assertEqual(len(h.asked), asked)
+        h.panel.rte_asw_boxes["i_2w"].set("1.5")
+        h.panel.ppms_transport_frequency_var.set("133")
+        h.panel._rte_asw_start(repeat=True)
+        self.assertIn("ΔV was measured at 317.3 Hz", h.showerror.call_args.args[1])
+        self.assertEqual(len(h.asked), asked)
+        h.panel.ppms_transport_frequency_var.set("317.3")
+        h.stage.move_to_deg = Mock(side_effect=RuntimeError("no motor"))
+        trains = len(h.fake.trains)
+        self.press(h)
+        self.assertIsNone(h.panel.rte_asw_kept, "a new Start scan drops the old results")
+        self.assertEqual(len(h.fake.trains), trains)
+
+    def test_another_stage_zero_or_other_pads_drop_the_kept_results(self):
+        """Review, 2026-12-23: the pulses would go to another angle or cross."""
+        h = self.make_switch()
+        self.press(h)
+        kept = h.panel.rte_asw_kept
+        h.stage.set_zero = Mock()
+        h.panel._rte_stage_set_zero()
+        self.pump(h)
+        self.assertIsNone(h.panel.rte_asw_kept)
+        self.assertTrue(any("the stage zero is set anew" in line for line in h.logged))
+        h.panel._rte_asw_keep(kept)
+        h.panel.rte_controllers["matrix"] = types.SimpleNamespace(connected=True, label="3706A", apply=Mock(), pads=lambda: ({name: [] for name, _row in app.K3706_LINES}, []))
+        h.panel._rte_matrix_apply()
+        self.pump(h)
+        self.assertIsNone(h.panel.rte_asw_kept)
+        self.assertTrue(any("the 3706A pads are changed" in line for line in h.logged))
+
+    def test_a_damaged_summary_is_refused(self):
+        h = self.make_switch()
+        self.press(h)
+        path, = self.folder(h).glob("*.json")
+        good = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(app.rte_asw_kept_from(good, path.parent)["frequency_hz"], 317.3)
+        for change in (dict(angles=[1]), dict(sweeps=["parallel"]), dict(sweeps=dict(good["sweeps"], parallel={})), dict(sweeps=dict(good["sweeps"], parallel_scan=3)), dict(real_zero_field_g=400.0), dict(real_zero_field_g=True),
+                       dict(delta_v_at_real_zero_field_v=0.0), dict(angles=dict(good["angles"], parallel_deg=300.0)), dict(settings={}), dict(settings=dict(good["settings"], i_2w="nan")), dict(phe_points=5), dict(phe_points=[1, 2]), dict(runs=5)):
+            with self.subTest(change=change):
+                bad = path.with_name("bad.json")
+                bad.write_text(json.dumps(dict(good, **change)), encoding="utf-8")
+                kept = h.panel.rte_asw_kept
+                h.showerror.reset_mock()
+                with patch.object(app.filedialog, "askopenfilename", Mock(return_value=str(bad))):
+                    h.panel._rte_asw_load()
+                self.assertIn("bad.json cannot be used", h.showerror.call_args.args[1])
+                self.assertIs(h.panel.rte_asw_kept, kept)
+
+    def test_load_takes_the_results_back_from_a_summary(self):
+        h = self.make_switch()
+        self.press(h)
+        panel, kept = h.panel, dict(h.panel.rte_asw_kept)
+        path, = self.folder(h).glob("*.json")
+        for text, said in (("[]", "not a summary"), ('{"program": "Transport_RT, Auto-Switch-IP-FF", "angles": {"first_deg": -89}}', "were not finished"), ("{", "bad.json")):
+            bad = Path(h.folder.name) / "bad.json"
+            bad.write_text(text, encoding="utf-8")
+            with patch.object(app.filedialog, "askopenfilename", Mock(return_value=str(bad))):
+                panel._rte_asw_load()
+            self.assertIn(said, h.showerror.call_args.args[1])
+            bad.unlink()
+        self.assertEqual(panel.rte_asw_kept, kept, "a file that cannot be used changes nothing")
+        panel._rte_asw_keep(None)
+        panel.rte_asw_data = {}
+        with patch.object(app.filedialog, "askopenfilename", Mock(return_value=str(path))):
+            panel._rte_asw_load()
+        for key in ("zero_field_g", "delta_v", "i_phe", "i_2w", "folder", "name", "runs", "phe", "first", "second"):
+            self.assertEqual(panel.rte_asw_kept[key], kept[key], key)
+        self.assertEqual(panel.rte_asw_kept["angles"]["parallel_deg"], -89.0)
+        self.assertEqual(len(panel.rte_asw_data["phe"]), 25)
+        trains = len(h.fake.trains)
+        self.again(h)
+        self.assertEqual((h.said, len(h.fake.trains) - trains), ([], 17))
+        self.assertEqual(len(list(self.folder(h).glob("*.json"))), 2)
+
     def test_the_question_says_what_will_be_done(self):
         h = self.make_switch()
         h.askyesno.return_value = False
@@ -452,6 +591,28 @@ class TheWorkflow(ete.EndToEnd):
                 self.assertIsNone(h.panel.__dict__.get("rte_auto"))
                 variable.set(kept)
         self.assertEqual(h.asked, [])
+
+    def test_max_pulse_fills_the_pulses_and_the_loop_and_is_a_limit(self):
+        """User, 2026-12-23: "add a max pulse input in auto-switch-IP-FF"."""
+        h = self.make_switch()
+        boxes = h.panel.rte_asw_boxes
+        self.assertEqual([boxes[key].get() for key in ("max_ma", "pulses", "loop_max", "loop_step")], ["6", "2, 4, 6", "6", "2"])
+        for largest, step, pulses, loop in (("10", "2", "2, 4, 6, 8, 10", "10"), ("7", "2", "2, 4, 6, 7", "7"), ("1", "2", "1", "1"), ("0.3", "0.1", "0.1, 0.2, 0.3", "0.3")):
+            boxes["loop_step"].set(step)
+            boxes["max_ma"].set(largest)
+            h.panel._rte_asw_max_typed()
+            self.assertEqual((boxes["pulses"].get(), boxes["loop_max"].get()), (pulses, loop))
+        for half_typed in ("", "-", "0", "x", "nan", "inf"):
+            boxes["max_ma"].set(half_typed)
+            h.panel._rte_asw_max_typed()
+            self.assertEqual((boxes["pulses"].get(), boxes["loop_max"].get()), ("0.1, 0.2, 0.3", "0.3"))
+        for changed, name in (({"pulses": "2, 8"}, "Pulses ± goes to 8 mA"), ({"loop_max": "8"}, "Loop ± goes to 8 mA")):
+            for key, value in dict(dict(max_ma="6", pulses="2, 4, 6", loop_max="6", loop_step="2"), **changed).items():
+                boxes[key].set(value)
+            h.showerror.reset_mock()
+            h.panel._rte_start_pressed()
+            self.assertIn(name + ", above Max pulse (6 mA)", h.showerror.call_args.args[1])
+        self.assertEqual((h.asked, h.fake.trains), ([], []))
 
     def test_another_lock_in_with_two_harmonics_is_refused(self):
         """Review, 2026-12-23: each harmonic is a pass over the whole scan, its pulses included."""

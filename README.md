@@ -131,7 +131,9 @@ switched parts. Tests: `Other-files/test_rt_auto_switch.py`. Not yet tried on th
 
 **Repeat switch** (user, 2026-12-23: "when do step 1 and 2, the data can be saved, then I can repeat step 3 to find the best
 condition for switching"): after the PHE and the two sweeps, the H ∥ I angle, the real zero field and ΔV are kept, and this button
-runs scans 4 and 5 alone with what the boxes say then. Its runs and a summary of their own (`repeat_of` names the first run) go
+runs Switch-4 and Switch-5 alone with what the boxes say then. **Switch-4** (the pulses after a field preset) and **Switch-5** (the
+loop) are ticks (user, 2026-12-23: "split switch to switch-4 and switch-5 two selections pls."): Start scan and Repeat switch run the
+ticked ones; with neither, Start scan takes and keeps the PHE and the SSE sweeps and sends no pulse. Its runs and a summary of their own (`repeat_of` names the first run) go
 into the same folder, and the results' text lists the earlier repeats' switched parts. I_2ω and the frequency must be those ΔV was measured with.
 **Load PHE/SSE** takes the results back from a summary file, after a restart too. They hold only for the same sample, wiring and
 stage zero. A new Start scan, a new stage zero and a change of the 3706A's pads drop them.
@@ -392,6 +394,17 @@ stage zero. A new Start scan, a new stage zero and a change of the 3706A's pads 
   default."): the same angle scan with its own "Outer field G" box, which opens as the one field 200 G (a
   typed list still works). The sweep starts at whichever end is nearer to the stage. Rows say `scan_mode`
   "Single-Angle".
+- **The stage and the field go together** (2026-12-23, user: "Enable parallel execution wherever possible to improve
+  measurement efficiency, such as adjusting the rotation angle and ramping the magnetic field simultaneously."): where a
+  scan's next point has both a new field and a new angle (a scan's first point, each new field of Angle+Field, each new angle
+  of Field+Angle), the field is set on a thread beside the stage's move. The settling and the reading begin when both have
+  arrived; Stop stops both, and a failure of one stops the other. The Switch scans keep one after the other: a field on its
+  way while the sample turns would be another magnetic history.
+  The next field of a list starts from the G per A the field before it measured, when the current and the LS475 reading are
+  still where that field left them: about 4 corrections, where the probe steps from 0.02 A up took 7 to 13 (40 to 67 s in the
+  run logs of that day). Each step's response is checked as before. The Switch
+  scans' fields keep the probe steps: there the way to a field is part of what is measured. The field before a reading is read in the last moments of
+  the lock-ins' settling, not after it (0.15 s per point).
 - **Angle+Field sweeps alternate** (2026-12-03, user: "First, move to either 0° or −360°, depending on
   which angle is closer to the current position ... Continue alternating the sweep direction for subsequent
   magnetic fields."): the stage is read when the scan (each harmonic pass) starts; the first field's sweep

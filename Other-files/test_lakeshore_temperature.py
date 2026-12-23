@@ -54,7 +54,9 @@ class Supply:
 
 def panel(supply, choice=LS643):
     p = object.__new__(app.RTEPanel)
-    p.rte_magnet_temperature, p.rte_magnet_temperature_label = Variable(), Label()
+    p.rte_magnet_temperature = Variable()
+    p.shown = Label()
+    p.rte_readings_boxes = [(None, {"temperature": p.shown})]
     p.rte_controllers = {"lakeshore": supply}
     p.rte_magnet_choice = choice
     p.ppms_page_name = "RT"
@@ -91,7 +93,7 @@ class ThePage(unittest.TestCase):
         p = panel(Supply())
         p._rte_show_magnet_temperature()
         self.assertEqual(p.rte_magnet_temperature.get(), "LS643 temp < 40 °C")
-        self.assertEqual(p.rte_magnet_temperature_label.options, {"foreground": ""})
+        self.assertEqual(p.shown.options, {"foreground": ""})
         self.assertEqual(p.logged, [])
 
     def test_temperature_high_is_red_and_logged_once(self):
@@ -100,7 +102,7 @@ class ThePage(unittest.TestCase):
         for _ in range(3):
             p._rte_show_magnet_temperature()
         self.assertEqual(p.rte_magnet_temperature.get(), "LS643 temp > 40 °C")
-        self.assertEqual(p.rte_magnet_temperature_label.options, {"foreground": app.THEME_COLORS["danger"]})
+        self.assertEqual(p.shown.options, {"foreground": app.THEME_COLORS["danger"]})
         self.assertEqual(len(p.logged), 1)
         self.assertIn("WARNING: LS643 temperature high", p.logged[0])
         self.assertIn("above 40 °C", p.logged[0])
@@ -108,7 +110,7 @@ class ThePage(unittest.TestCase):
         # Cooled down: plain again; hot again: a new line in the log.
         supply.reading = dict(hardware_errors=0, operational_errors=0)
         p._rte_show_magnet_temperature()
-        self.assertEqual(p.rte_magnet_temperature_label.options, {"foreground": ""})
+        self.assertEqual(p.shown.options, {"foreground": ""})
         supply.reading = dict(hardware_errors=0, operational_errors=4)
         p._rte_show_magnet_temperature()
         self.assertEqual(len(p.logged), 2)
@@ -117,7 +119,7 @@ class ThePage(unittest.TestCase):
         p = panel(Supply(hardware=16, operational=4))
         p._rte_show_magnet_temperature()
         self.assertEqual(p.rte_magnet_temperature.get(), "LS643 temp > 45 °C")
-        self.assertEqual(p.rte_magnet_temperature_label.options, {"foreground": app.THEME_COLORS["danger"]})
+        self.assertEqual(p.shown.options, {"foreground": app.THEME_COLORS["danger"]})
         self.assertEqual(len(p.logged), 1)
         self.assertIn("temperature fault", p.logged[0])
         self.assertIn("turns itself off", p.logged[0])
@@ -126,14 +128,14 @@ class ThePage(unittest.TestCase):
         p = panel(Supply(connected=False, operational=4))
         p._rte_show_magnet_temperature()
         self.assertEqual(p.rte_magnet_temperature.get(), "LS643 temp --")
-        self.assertEqual(p.rte_magnet_temperature_label.options, {"foreground": ""})
+        self.assertEqual(p.shown.options, {"foreground": ""})
         self.assertEqual(p.logged, [])
 
     def test_with_the_kepco_chosen_the_line_is_empty(self):
         p = panel(Supply(operational=4), choice=app.MAGNET_SUPPLY_KEPCO)
         p._rte_show_magnet_temperature()
         self.assertEqual(p.rte_magnet_temperature.get(), "")
-        self.assertEqual(p.rte_magnet_temperature_label.options, {"foreground": ""})
+        self.assertEqual(p.shown.options, {"foreground": ""})
         self.assertEqual(p.logged, [])
 
     def test_a_page_without_the_line_is_left_alone(self):
@@ -147,12 +149,7 @@ class ThePage(unittest.TestCase):
 
     def test_the_line_is_built_with_the_live_lines_and_follows_the_supplys_live_line(self):
         source = inspect.getsource(app.RTEPanel.build_ppms_ui).replace('"', "'")
-        self.assertIn("ttk.Label(live_parent, textvariable=self.rte_magnet_temperature, width=LAKESHORE_TEMPERATURE_LABEL_CHARS)", source)
-        self.assertIn("self.rte_magnet_temperature_label.grid(row=3, column=6", source)
         self.assertIn("self.rte_drive_live.trace_add('write', lambda *_: self._rte_show_magnet_temperature())", source)
-        # ... and moves with them between the stacked and the two-column layout.
-        source = inspect.getsource(app.RTEPanel._rte_arrange_connection_columns).replace('"', "'")
-        self.assertIn("temperature.grid(in_=instruments if side else rack, row=4 if side else 3, column=1 if side else 6, columnspan=2 if side else 1", source)
 
 
 class TheWindow(unittest.TestCase):
@@ -190,14 +187,12 @@ class TheWindow(unittest.TestCase):
         panel_ = self.a.rte_panel
         # Since 2026-12-19 the line is in the "Instrument readings" (user: "delete these status in other positions pls."):
         # its old label is in no row at any width, and the readings show the same text.
-        label = panel_.rte_magnet_temperature_label
         box = panel_.rte_measurement_frame
         try:
             for width in (lab_window(self.a)[0], LAB_WIDE, lab_window(self.a)[0]):
                 self.show(width)
                 with self.subTest(width=width):
                     self.assertIs(box._pair_side_by_side, width == LAB_WIDE)
-                    self.assertFalse(label.winfo_ismapped())
                     shown = [labels["temperature"] for _box, labels in panel_.rte_readings_boxes if labels["temperature"].winfo_ismapped()]
                     self.assertEqual(len(shown), 1, "in the readings of the tab that is open")
                     self.assertEqual(str(shown[0].cget("textvariable")), "", "drawn by show_trimmed from the line's variable")
@@ -206,7 +201,7 @@ class TheWindow(unittest.TestCase):
 
     def test_the_line_follows_the_supply(self):
         panel_ = self.a.rte_panel
-        label = panel_.rte_magnet_temperature_label
+        label = panel_.rte_readings_boxes[0][1]["temperature"]
         real, choice = panel_.rte_controllers["lakeshore"], panel_.__dict__.get("rte_magnet_choice")
         try:
             # With the KEPCO chosen there is no line.

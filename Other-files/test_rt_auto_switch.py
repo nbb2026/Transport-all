@@ -374,7 +374,7 @@ class TheWorkflow(ete.EndToEnd):
         self.again(h)
         self.assertEqual((h.said, app.filedialog.askdirectory.call_count), ([], 1), "no folder asked again: into the first run's")
         title, question, expected, warning = h.asked[1]
-        for text in ("scans 4 and 5 again", "H ∥ I at stage -89°", "for each pulse amplitude 4 mA", "±450 G", "from +4 mA to -4 mA and back in 4 mA steps", "stage zero are the same", "One pulse of 100 µs", "SAMPLE HOLDER with its wires attached"):
+        for text in ("runs Switch-4 and Switch-5 again", "H ∥ I at stage -89°", "for each pulse amplitude 4 mA", "±450 G", "from +4 mA to -4 mA and back in 4 mA steps", "stage zero are the same", "One pulse of 100 µs", "SAMPLE HOLDER with its wires attached"):
             self.assertIn(text, question)
         self.assertNotIn("PHE: 1ω", question)
         for text in ("PULSES up to ±4 mA, 100 µs, compliance 100 V", "no further question", "SAMPLE HOLDER with its wires attached to -89° of the stage zero", "stage zero the same"):
@@ -395,11 +395,69 @@ class TheWorkflow(ete.EndToEnd):
         self.assertEqual((second["angles"], second["delta_v_at_real_zero_field_v"], second["phe_points"]), (first["angles"], first["delta_v_at_real_zero_field_v"], first["phe_points"]))
         self.assertEqual([entry["pulse_ma"] for entry in second["switch_ratios"]], [4])
         self.assertEqual(panel.rte_asw_data["phe"], phe, "the PHE and SSE plots stay")
-        self.assertTrue(panel.rte_asw_now.get().startswith("Finished: the switching scans"))
+        self.assertTrue(panel.rte_asw_now.get().startswith("Finished: 2 scans"))
         lines = [text for text, _colour in app.rte_asw_result_lines(panel.rte_asw_data)]
         self.assertIn("Earlier, same PHE/SSE:", lines)
-        self.assertRegex(lines[-1], r"±500 G, 50 µs: 2 mA \d+ %, 4 mA \d+ %, 6 mA \d+ %; loop \d+ %")
+        self.assertRegex(lines[-1], r"±500 G, 50 µs: 2 mA \d+ %, 4 mA \d+ %, 6 mA \d+ %; loop ±6 mA \d+ %")
         self.assertEqual(len(panel.rte_asw_kept["results"]), 2)
+
+    def test_switch_4_and_switch_5_are_chosen_one_by_one(self):
+        """User, 2026-12-23: "split switch to switch-4 and switch-5 two selections pls."  """
+        h = self.make_switch()
+        panel, ticks = h.panel, h.panel.rte_asw_switch_vars
+        self.assertEqual({step: variable.get() for step, variable in ticks.items()}, {4: True, 5: True}, "both, as before")
+        for variable in ticks.values():
+            variable.set(False)
+        self.press(h)       # neither: the PHE and the SSE sweeps, kept for later
+        self.assertEqual((h.said, h.fake.trains), ([], []))
+        self.assertEqual([events[0]["auto_switch_ip_ff"]["step"] for _f, events, _r in self.runs(h)], [1, 2, 3])
+        warning = h.asked[-1][3]
+        self.assertIn("runs 3 scans", warning)
+        self.assertNotIn("PULSES", warning)
+        self.assertIn("SAMPLE HOLDER", warning)
+        self.assertIn("No pulse is sent", h.asked[-1][1])
+        self.assertTrue(panel.rte_asw_now.get().startswith("Finished: 3 scans"))
+        self.assertEqual([value.get() for value in panel.rte_asw_value_vars], ["done"] * 3 + ["not run"] * 2)
+        self.assertIsNotNone(panel.rte_asw_kept)
+        asked = len(h.asked)
+        panel._rte_asw_start(repeat=True)
+        self.assertIn("tick Switch-4, Switch-5 or both", h.showerror.call_args.args[1])
+        self.assertEqual(len(h.asked), asked)
+        panel.rte_asw_boxes["loop_max"].set("4")
+        sent = {4: [2, -2, 4, -4, 6, -6], 5: [4, 2, 0, -2, -4, -2, 0, 2, 4]}
+        for chosen, other, kept_name, largest in ((5, 4, "loop_opening", 4), (4, 5, "ratios", 6)):
+            with self.subTest(chosen=chosen):
+                ticks[chosen].set(True)
+                ticks[other].set(False)
+                before, runs = len(h.fake.trains), len(self.runs(h))
+                self.again(h)
+                self.assertEqual(h.said, [])
+                self.assertEqual([round(2e3 * train["SOUR:WAVE:OFFS"], 6) for train in h.fake.trains[before:]], [value for value in sent[chosen] if value])
+                self.assertEqual(len(self.runs(h)), runs + 1)
+                _title, question, _expected, warning = h.asked[-1]
+                self.assertIn(f"runs Switch-{chosen} with no further question", warning)
+                self.assertIn(f"PULSES up to ±{largest} mA", warning)
+                self.assertNotIn(f"Switch-{other}", warning + question)
+                self.assertNotIn(f"{other}. Switch", question)
+                self.assertIsNotNone(panel.rte_asw_data.get(kept_name))
+                self.assertEqual(panel.rte_asw_value_vars[other - 1].get(), "not run")
+                self.assertTrue(panel.rte_asw_now.get().startswith("Finished: 1 scan and"))
+                self.assertEqual({row["stage_angle_deg"] for _f, events, rows in self.runs(h) if events[0]["auto_switch_ip_ff"]["step"] == chosen for row in rows}, {"-89.0"})
+        self.assertRegex(panel.rte_asw_kept["results"][0], r"^50 µs: loop ±4 mA \d+ %$")
+        self.assertRegex(panel.rte_asw_kept["results"][1], r"^±500 G, 50 µs: 2 mA \d+ %, 4 mA \d+ %, 6 mA \d+ %$")
+        summaries = [json.loads(path.read_text(encoding="utf-8")) for path in self.folder(h).glob("*.json")]
+        self.assertEqual(sorted(one["switch_scans_chosen"] for one in summaries), [[], [4], [5]])
+
+    def test_the_first_run_with_the_loop_only(self):
+        h = self.make_switch()
+        h.panel.rte_asw_switch_vars[4].set(False)
+        self.press(h)
+        self.assertEqual(h.said, [])
+        self.assertEqual([events[0]["auto_switch_ip_ff"]["step"] for _f, events, _r in self.runs(h)], [1, 2, 3, 5])
+        self.assertIn("runs 4 scans", h.asked[-1][3])
+        self.assertIn("Switch-5 sends 6221 PULSES up to ±6 mA", h.asked[-1][3])
+        self.assertEqual({row["stage_angle_deg"] for row in self.runs(h)[-1][2]}, {"-89.0"}, "turned to H ∥ I for the loop itself")
+        self.assertIsNotNone(h.panel.rte_asw_data["loop_opening"])
 
     def test_repeat_switch_refuses_what_the_kept_results_do_not_fit(self):
         h = self.make_switch()
@@ -491,7 +549,7 @@ class TheWorkflow(ete.EndToEnd):
         title, question, expected, warning = h.asked[0]
         self.assertEqual(title, "Auto-Switch-IP-FF")
         self.assertRegex(expected, r"^at least \d")
-        for text in ("five scans", "PHE: 1ω at 300 G, 0.5 mA RMS", "for each pulse amplitude 2, 4, 6 mA", "±500 G", "from +6 mA to -6 mA and back in 2 mA steps", "50 µs", "SAMPLE HOLDER with its wires attached", "no pulse is sent then", "compliance 100 V", "each field within ±2 G", "The two sweeps show which angle is H ∥ I"):
+        for text in ("runs 5 scans", "PHE: 1ω at 300 G, 0.5 mA RMS", "for each pulse amplitude 2, 4, 6 mA", "±500 G", "from +6 mA to -6 mA and back in 2 mA steps", "50 µs", "SAMPLE HOLDER with its wires attached", "no pulse is sent then", "compliance 100 V", "each field within ±2 G", "The two sweeps show which angle is H ∥ I"):
             self.assertIn(text, question)
         for text in ("no further question", "PULSES up to ±6 mA, 50 µs, compliance 100 V", "at H ∥ I and the real zero field (±2 G)", "SAMPLE HOLDER with its wires attached between +5° and -360°"):
             self.assertIn(text, warning)

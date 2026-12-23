@@ -177,6 +177,15 @@ def build_page(kepco=True):
 
 
 class EndToEnd(unittest.TestCase):
+    def on_their_threads(self, h):
+        """The stage, the 6221 and the lock-ins on the scan's worker; the supply and the LS475 there too, or on the thread beside
+        the stage's move (2026-12-23); nothing on this one, the window's."""
+        for entry in h.log:
+            if entry[0] in ("kepco", "gauss"):
+                self.assertNotEqual(entry[-1], threading.get_ident(), entry)
+            else:
+                self.assertEqual(entry[-1], h.worker, entry)
+
     def make(self, sim=None, span=("0", "20", "10"), loops="1", round_trip=True, meter="zurich",
              tc_zurich="0.001"):
         """The page, ready for an Angle scan: the safety tick, every
@@ -393,10 +402,13 @@ class AngleScanTests(EndToEnd):
         # field settled on the LS475, then every angle: the move, the field
         # before, the lock-ins, the field after.
         sequence = [entry[:3] if entry[0] == "stage" else entry[:2] for entry in h.log]
-        self.assertEqual(sequence[:2], [("6221", "on"), ("kepco", "set_output")])
-        settle = sequence[2:2 + app.STFMR_FIELD_SETTLE_REQUIRED_SAMPLES]
+        # The first angle's move and the KEPCO together (user, 2026-12-23: "adjusting the rotation angle and ramping the
+        # magnetic field simultaneously"), then the field settled.
+        self.assertEqual(sequence[0], ("6221", "on"))
+        self.assertEqual(sorted(sequence[1:4]), [("kepco", "set_output"), ("stage", "at", 0.0), ("stage", "move", 0.0)])
+        settle = sequence[4:4 + app.STFMR_FIELD_SETTLE_REQUIRED_SAMPLES]
         self.assertEqual(settle, [("gauss", "read")] * app.STFMR_FIELD_SETTLE_REQUIRED_SAMPLES)
-        points = sequence[2 + app.STFMR_FIELD_SETTLE_REQUIRED_SAMPLES:-3]
+        points = [("stage", "move", 0.0), ("stage", "at", 0.0)] + sequence[4 + app.STFMR_FIELD_SETTLE_REQUIRED_SAMPLES:-3]
         expected = []
         for index, angle in enumerate((0.0, 10.0, 20.0, 10.0, 0.0)):
             expected += [("stage", "move", angle), ("stage", "at", angle), ("gauss", "read"),
@@ -409,7 +421,7 @@ class AngleScanTests(EndToEnd):
         self.assertEqual(sequence[-3:], ZEROED)
         self.assertEqual(self.names(h, "kepco", "6221"), [("6221", "on"), ("kepco", "set_output")] + ZEROED)
         # Every instrument call and every DLL call on the rte-control worker.
-        self.assertEqual({entry[-1] for entry in h.log}, {h.worker})
+        self.on_their_threads(h)
         self.assertEqual({thread for _name, thread in h.dll.calls}, {h.worker})
         self.assertNotIn(threading.get_ident(), {thread for _name, thread in h.dll.calls})
         for command in ("X100000", "X200000"):
@@ -485,7 +497,7 @@ class AngleScanTests(EndToEnd):
         self.assertEqual(len([e for e in h.log if e[:2] == ("6221", "on")]), 1)
         self.assertEqual([e[1] for e in h.log if e[0] == "sr830"], ["HARM 2", "HARM 3"])
         self.assertEqual(h.panel.ppms_field_scan_total, 6)
-        self.assertEqual({entry[-1] for entry in h.log}, {h.worker})
+        self.on_their_threads(h)
 
     def test_the_lockins_at_start_up(self):
         # The user's figure (2026-11-16): SR830-1 at 2 measured; SR830-2 at
@@ -1092,7 +1104,7 @@ class ScanEndZeroTests(RunLogBase):
         self.assertEqual(finished["outcome"], "completed")
         self.assertIn("SHHV scan end: 6221 zeroed; KEPCO zero FAILED: KEPCO 4886 zero/OFF not confirmed: "
                       "'OUTP OFF' VI_ERROR_TMO", h.logged)
-        self.assertEqual({entry[-1] for entry in h.log}, {h.worker})
+        self.on_their_threads(h)
 
     def test_a_6221_off_that_fails_still_zeroes_the_kepco(self):
         h = self.make_mode("Field", ("0", "1", "1"))
@@ -1109,7 +1121,7 @@ class ScanEndZeroTests(RunLogBase):
         self.assertEqual(h.showerror.call_args.args[0], "SHHV outputs")
         self.assertEqual(self.events(h)[-1]["outputs"],
                          {"6221": "zero FAILED: 6221 output OFF not confirmed: VI_ERROR_TMO", "kepco": "zeroed"})
-        self.assertEqual({entry[-1] for entry in h.log}, {h.worker})
+        self.on_their_threads(h)
 
     def test_a_failed_scan_zeroes_both_and_its_dialog_says_so(self):
         h = self.make_mode("Field", ("0", "1", "1"))
@@ -1255,7 +1267,7 @@ class OuterScanTests(RunLogBase):
                           "values": [100.0, 20.0, 100.0]})
         self.assertEqual(prepared["kepco"], {"current_a": "found for each outer field", "voltage_limit_v": 5.0})
         self.assertEqual(events[-1]["outputs"], {"6221": "zeroed", "kepco": "zeroed"})
-        self.assertEqual({entry[-1] for entry in h.log}, {h.worker}, "all on the worker")
+        self.on_their_threads(h)
         self.assert_closed(h)
         # On the start-up tab, Auto-SHHV, these scans' plots are hidden behind the workflow's: not drawn until SHHV shows them.
         self.assertFalse([c for c in h.draw.call_args_list if c.args[1]])
@@ -1290,7 +1302,7 @@ class OuterScanTests(RunLogBase):
                                               ("3", 0.0), ("3", 10.0), ("3", 20.0), ("4", 20.0), ("4", 10.0), ("4", 0.0)])
         (order,) = [e for e in self.events(h) if e["event"] == "angle_sweep_order"]
         self.assertEqual((order["stage_angle_deg"], order["first_sweep_from_deg"], order["first_sweep_to_deg"]), (0.0, 0.0, 20.0))
-        self.assertEqual({entry[-1] for entry in h.log}, {h.worker}, "the stage is read on the worker")
+        self.on_their_threads(h)
         self.assertEqual(h.panel.ppms_field_scan_status_var.get(), "Completed; KEPCO and 6221 zeroed; stage at +0.000°")
 
     def test_a_stage_nearer_the_end_angle_starts_there(self):
@@ -1420,7 +1432,8 @@ class OuterScanTests(RunLogBase):
         self.assertTrue(panel.ppms_field_scan_status_var.get().startswith("Failed:"),
                         panel.ppms_field_scan_status_var.get())
         self.assertEqual(self.rows(h), [], "no point read")
-        self.assertFalse([e for e in h.log if e[:2] == ("stage", "move")], "the stage not turned")
+        self.assertLessEqual(len([e for e in h.log if e[:2] == ("stage", "move")]), 1, "no other angle after the failure")
+        self.assertFalse(h.stage.motion_may_run)
         self.assertIn(("kepco", "force_off"), [e[:2] for e in h.log])
         self.assertEqual(self.events(h)[-1]["outputs"], {"6221": "zeroed", "kepco": "zeroed"})
         # Failed for the field, not for anything else: the gaussmeter is named.
@@ -1444,7 +1457,8 @@ class OuterScanTests(RunLogBase):
         self.assertTrue(panel.ppms_field_scan_status_var.get().startswith("Stopped"),
                         panel.ppms_field_scan_status_var.get())
         self.assertEqual(self.rows(h), [])
-        self.assertFalse([e for e in h.log if e[:2] == ("stage", "move")])
+        self.assertLessEqual(len([e for e in h.log if e[:2] == ("stage", "move")]), 1)
+        self.assertFalse(h.stage.motion_may_run)
         self.assertIn(("kepco", "force_off"), [e[:2] for e in h.log])
 
     def test_angle_current_steps_the_6221_outside_the_angle_sweep(self):
@@ -1464,13 +1478,16 @@ class OuterScanTests(RunLogBase):
         # Since 2026-12-07 ("also angle + current use this mode in PPMS and RT") each next current's sweep runs the other way.
         expected += [("6221", "current", 1.0)] + self.point(10.0, first=True) + self.point(0.0)
         expected += [("6221", "current", 1.5)] + self.point(0.0, first=True) + self.point(10.0)
-        self.assertEqual(self.sequence(h), expected + ZEROED)
+        # The first point's move goes with the KEPCO's start (2026-12-23), in either order.
+        found = self.sequence(h)
+        self.assertEqual(sorted(map(str, found[1:4])), sorted(map(str, [expected[1], *expected[5:7]])))
+        self.assertEqual(found[:1] + found[4:], expected[:1] + expected[2:5] + expected[7:] + ZEROED)
         self.assertEqual([e[2:5] for e in h.log if e[:2] == ("kepco", "set_output")], [("CURR", 1.5, 5.0)])
         # The 6221's range is fixed for the largest current, as a Current scan's.
         peak = 2 ** .5 * 1.5 * 1e-3
         self.assertEqual({round(s["continuous_sweep_peak_a"], 12) for s in h.configured + h.updated},
                          {round(peak, 12)})
-        self.assertEqual({entry[-1] for entry in h.log}, {h.worker})
+        self.on_their_threads(h)
         rows = self.rows(h)
         self.assertEqual([(float(r["6221_current_rms_ma"]), float(r["stage_angle_deg"]), r["outer_current_index"],
                            r["first_point_windows"]) for r in rows],
@@ -1570,6 +1587,9 @@ class OuterScanTests(RunLogBase):
         # once, with the voltage limit, at the sweep's first current.
         calls = [e[:3] for e in h.log if e[:2] in (("stage", "move"), ("kepco", "set_output"),
                                                     ("kepco", "set_scan_current"))]
+        # (each turn and its sweep's first current together since 2026-12-23, in either order)
+        for first in (0, 4):
+            calls[first:first + 2] = sorted(calls[first:first + 2], reverse=True)
         self.assertEqual(calls, [("stage", "move", 0.0), ("kepco", "set_output", "CURR"),
                                  ("kepco", "set_scan_current", 0.0), ("kepco", "set_scan_current", 1.0),
                                  ("stage", "move", 10.0), ("kepco", "set_scan_current", -1.0),
@@ -1599,7 +1619,7 @@ class OuterScanTests(RunLogBase):
         self.assertIn("stage_at_start", prepared)
         self.assertEqual(events[-1]["outputs"], {"6221": "zeroed", "kepco": "zeroed"})
         self.assertEqual(events[-1]["stage"], "stage at +10.000°")
-        self.assertEqual({entry[-1] for entry in h.log}, {h.worker}, "all on the worker")
+        self.on_their_threads(h)
         self.assert_closed(h)
         # The plots: against the measured field, a curve per typed angle.
         self.assertEqual(panel.ppms_plot_axis, "field")
@@ -1731,7 +1751,7 @@ class OuterScanTests(RunLogBase):
         self.assertEqual(prepared["source_6221"]["note"], "the outer loop gives the currents")
         self.assertEqual(prepared["kepco"], {"current_a": "the plan", "voltage_limit_v": 5.0})
         self.assertEqual(events[-1]["outputs"], {"6221": "zeroed", "kepco": "zeroed"})
-        self.assertEqual({entry[-1] for entry in h.log}, {h.worker}, "all on the worker")
+        self.on_their_threads(h)
         self.assert_closed(h)
         self.assertEqual(panel.ppms_plot_axis, "field")
         drawn = next(c for c in reversed(h.draw.call_args_list) if c.args[1])
@@ -1763,8 +1783,8 @@ class OuterScanTests(RunLogBase):
         where = float(status.rsplit(" ", 1)[1].rstrip("°"))
         self.assertTrue(0 < where < 90, where)
         self.assertEqual(len(self.rows(h)), 3, "the first angle's sweep saved, nothing at the second")
-        self.assertEqual([e[2] for e in h.log if e[:2] == ("kepco", "set_scan_current")], [0.0, 1.0],
-                         "no current after the Stop")
+        self.assertEqual([e[2] for e in h.log if e[:2] == ("kepco", "set_scan_current")], [0.0, 1.0, -1.0],
+                         "the second angle's first current goes with the turn; none after the Stop")
         self.assertEqual(self.names(h, "kepco", "6221")[-3:], ZEROED)
         self.assertEqual(self.events(h)[-1]["outcome"], "stopped")
         self.assertFalse(h.stage.motion_may_run)

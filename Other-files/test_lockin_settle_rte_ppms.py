@@ -227,7 +227,8 @@ class RTEWorkerTests(NoWindows):
         panel._acquire_ppms_first_point = lambda *args: (read(), 2)
         panel._average_ppms_transport_sample = read
         panel.rte_controllers["newmark"] = mock.Mock()
-        panel._rte_scan_move_stage = lambda target: (log.append(("move", target)) or dict(
+        panel.rte_stage_stop_event = threading.Event()
+        panel._rte_scan_move_stage = lambda target, stop=None: (log.append(("move", target)) or dict(
             angle_deg=target, px=int(target * 10000), steps_per_degree=10000))
         self.settings = app.validate_ppms_transport_scan_settings(
             1., 317.3, 50., 1, 2, active, allow_no_lockins=not active)

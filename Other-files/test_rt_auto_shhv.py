@@ -62,14 +62,6 @@ class TheMaximum(unittest.TestCase):
         """User, 2026-12-19: "Remember to add a status bar that displays the current step and updates the progress in real time."."""
         # The two pre-scans are one step that says which of them runs (user, 2026-12-19: "why only one pre-scan?", then
         # "merge pre-scan 1 & 2 to one step pls.").
-        self.assertEqual(app.rte_auto_progress_text(1, None, 9, 0.5),
-                         "Auto-SHHV: 1) 2ω pre-scan 7000 G, 2 scans: running 25 %, scan 1 of 2  2) 2ω, 9 field(s): waiting  3) 1ω 1000 G, 0.5 mA: waiting  |  step 1 of 3, whole workflow 4 %")
-        self.assertIn("1) 2ω pre-scan 7000 G, 2 scans: running 75 %, scan 2 of 2  2) 2ω", app.rte_auto_progress_text(1, (-275.0, 85.0, -95.0), 9, 0.5, None, 2))
-        self.assertEqual(app.rte_auto_progress_text(2, (-275.0, 85.0, -95.0), 9, 1 / 3, "4"),
-                         "Auto-SHHV: 1) 2ω pre-scan 7000 G, 2 scans: done  2) 2ω, 9 field(s), -275° to 85° (2ω maximum at -95°): running 33 %, field 4 of 9  3) 1ω 1000 G, 0.5 mA: waiting  |  step 2 of 3, whole workflow 42 %")
-        self.assertEqual(app.rte_auto_progress_text(3, (-275.0, 85.0, -95.0), 9, 1.0),
-                         "Auto-SHHV: 1) 2ω pre-scan 7000 G, 2 scans: done  2) 2ω, 9 field(s), -275° to 85° (2ω maximum at -95°): done  3) 1ω 1000 G, 0.5 mA: running 100 %  |  step 3 of 3, whole workflow 100 %")
-        self.assertIn("1) 2ω pre-scan at 7000 G, 0° to -360°", app.RTE_AUTO_IDLE_TEXT)
         self.assertEqual((app.RTE_AUTO_TABS, app.RTE_AUTO_PRE_FIELD_G, app.RTE_AUTO_PRE_RANGE, app.RTE_AUTO_1W_FIELD_G, app.RTE_AUTO_1W_CURRENT_MA),
                          (("Auto-SHHV",), "7000", ("0", "-360"), "1000", "0.5"))
 
@@ -79,8 +71,7 @@ class TheFit(unittest.TestCase):
     using the B26B parameters."; "the parameter boxes should only input R_AHE, u_0Hk. no ξ_DL. the ξ_DL is the output"."""
 
     def test_the_defaults_are_b23bs(self):
-        self.assertEqual((app.RTE_AUTO_RAHE_OHM, app.RTE_AUTO_HK_OE, app.RTE_AUTO_MS_T, app.RTE_AUTO_PY_NM, app.RTE_AUTO_SOURCE_NM, app.RTE_AUTO_ALPHA0_DEG, app.RTE_AUTO_LINE_MIN_FIELD_OE),
-                         ("1.105", "7371", "1", "6", 14.1, "0", 990.0), 'user, 2026-12-20: "default parameters use B23B\'s pls."; the decks\' FIT_FLOOR 990 Oe')
+        self.assertEqual((app.RTE_AUTO_SAMPLES[app.RTE_AUTO_SAMPLE]["R_AHE_ohm"], app.RTE_AUTO_ALPHA0_DEG, app.RTE_AUTO_LINE_MIN_FIELD_OE), ("1.105", "0", 990.0), 'user, 2026-12-20: "default parameters use B23B\'s pls."; the decks\' FIT_FLOOR 990 Oe')
         # User, 2026-12-19: "make the magnetisation and thickness of the Py layer also as input pls. also set a default
         # values."  The defaults give the analysis scripts' 0.2406 per Oe at 1.5 mA; ξ ∝ M_s, and ∝ 1 / current.
         self.assertAlmostEqual(app.rte_auto_xi_per_oe(0.99, 6.0, 1.5, source_nm=14.1), 0.2406, places=4)
@@ -234,7 +225,7 @@ class TheFit(unittest.TestCase):
         self.assertEqual(app.RTE_AUTO_SAMPLE, "B23B")
         start = app.RTE_AUTO_SAMPLES[app.RTE_AUTO_SAMPLE]
         self.assertEqual((start["R_AHE_ohm"], start["mu0Hk_oe"], start["Py_mu0Ms_T"], start["Py_nm"], start["source_nm"]),
-                         (app.RTE_AUTO_RAHE_OHM, app.RTE_AUTO_HK_OE, app.RTE_AUTO_MS_T, app.RTE_AUTO_PY_NM, f"{app.RTE_AUTO_SOURCE_NM:g}"), "the boxes start on B23B's")
+                         ("1.105", "7371", "1", "6", "14.1"), "the boxes start on B23B's")
         self.assertEqual({k: (v["R_AHE_ohm"], v["mu0Hk_oe"]) for k, v in app.RTE_AUTO_SAMPLES.items()}, {"B23B": ("1.105", "7371"), "B26A": ("1.554", "6190"), "B26B": ("1.608", "7102")})
 
         class Box:
@@ -391,12 +382,12 @@ class TheWorkflow(ete.OuterScanTests):
         patcher = patch.object(app, "ask_scan_start", ask)
         patcher.start()
         self.addCleanup(patcher.stop)
-        real_set = panel.rte_auto_line.set
+        real_set = panel.rte_auto_now.set
 
         def set_line(text):
             h.lines.append(text)
             real_set(text)
-        panel.rte_auto_line.set = set_line
+        panel.rte_auto_now.set = set_line
         panel._rte_dialog = lambda title, text, show=None: h.said.append((title, text))
         return h
 
@@ -428,7 +419,7 @@ class TheWorkflow(ete.OuterScanTests):
         panel = h.panel
         before = [variable.get() for variable in panel._rte_auto_boxes()]
         self.assertEqual(before, ["0", "-360", "100, 20", "1.5", "1+2+3"])
-        self.assertEqual(panel.rte_auto_line.get(), app.RTE_AUTO_IDLE_TEXT)
+        self.assertEqual(panel.rte_auto_now.get(), app.RTE_AUTO_START_TEXT)
         self.press(h)
         h.showerror.assert_not_called()
         self.assertEqual(h.said, [])
@@ -481,15 +472,15 @@ class TheWorkflow(ete.OuterScanTests):
             self.assertEqual(events[-1]["outputs"], {"6221": "zeroed", "kepco": "zeroed"})
         # The boxes are the user's again; the line says how it ended.
         self.assertEqual([variable.get() for variable in panel._rte_auto_boxes()], before)
-        self.assertEqual(panel.rte_auto_line.get(), "Auto-SHHV: 1) 2ω pre-scan 100 G, 2 scans: done  2) 2ω, 2 field(s), -275° to 85° (2ω maximum at -95°): done  3) 1ω 50 G, 0.5 mA: done  |  whole workflow 100 % || completed")
-        self.assertIn("3) 1ω 50 G, 0.5 mA: running 100 %  |  step 3 of 3, whole workflow 100 %", h.lines[-2])
-        # The line moved with every point: step 2's second field, and the whole workflow's share.
-        self.assertTrue(any("2) 2ω, 2 field(s), -275° to 85° (2ω maximum at -95°): running 50 %, field 1 of 2  3) 1ω 50 G, 0.5 mA: waiting  |  step 2 of 3, whole workflow 60 %" in line for line in h.lines), h.lines[14:20])
-        self.assertEqual([sum(f"scan {n} of 2  2)" in line and "step 1 of 3" in line for line in h.lines) for n in (1, 2)], [15, 15], "per pre-scan: one for the start, one for each of the 13 points and one with the range found")
+        self.assertEqual(panel.rte_auto_now.get(), "Finished: the four scans and the fit are saved")
+        self.assertEqual(h.lines[-2], "Step 3/3, 1ω scan: 100 %")
+        # The line moved with every point: step 2's second field.
+        self.assertIn("Step 2/3, 2ω field sequence: 50 %, field 1 of 2", h.lines)
+        self.assertEqual([sum(f"scan {n} of 2:" in line for line in h.lines) for n in (1, 2)], [15, 15], "per pre-scan: one for the start, one for each of the 13 points and one with the range found")
         self.assertEqual(h.harmonic["830_a"], 1, "SR830-1 back on what its box shows (1+2+3: the first)")
         self.assertIsNone(panel.rte_auto)
         self.assertTrue(any("2ω maximum at stage -95.00°" in line and "from -275° to 85°, centred on -95°" in line for line in h.logged))
-        self.assertEqual({entry[-1] for entry in h.log if entry[0] in ("stage", "kepco")}, {h.worker}, "all on the worker")
+        self.on_their_threads(h)
 
     def test_a_bad_point_is_found(self):
         """User, 2026-12-21, with a 7 kOe sweep with a dip to -0.8 µV: "if appears this bad point, it will rescan at the same field"."""
@@ -576,7 +567,7 @@ class TheWorkflow(ete.OuterScanTests):
         h.showerror.assert_not_called()
         self.assertEqual([c["current_rms_ma"] for c in h.configured], [1.2, 1.2, 1.2, 0.3])
         self.assertTrue(any("1ω at 50 G, 0.3 mA RMS" in question for _title, question, _expected, _warning in h.asked))
-        self.assertIn("3) 1ω 50 G, 0.3 mA: done", panel.rte_auto_line.get())
+        self.assertIn("50 G, 0.3 mA", panel.rte_auto_detail_vars[2].get())
         self.assertEqual([variable.get() for variable in panel._rte_auto_boxes()], before, "the tab's own boxes as they were")
 
     def test_the_fit_follows_the_scans_and_is_saved_at_the_end(self):
@@ -673,7 +664,7 @@ class TheWorkflow(ete.OuterScanTests):
         runs = self.runs(h)
         self.assertEqual([events[-1]["outcome"] for _folder, events, _rows in runs], ["completed", "completed", "stopped"])
         self.assertIsNone(panel.rte_auto)
-        self.assertTrue(panel.rte_auto_line.get().endswith("|| ended: Stop, an OFF button or Stop stage was pressed in scan 3 of 4"), panel.rte_auto_line.get())
+        self.assertTrue(panel.rte_auto_now.get().endswith("Workflow ended: Stop, an OFF button or Stop stage was pressed in scan 3 of 4"), panel.rte_auto_now.get())
         self.assertEqual([variable.get() for variable in panel._rte_auto_boxes()], ["0", "-360", "100, 20", "1.5", "1+2+3"])
         self.assertFalse(panel.ppms_field_scan_running)
 
@@ -693,7 +684,7 @@ class TheWorkflow(ete.OuterScanTests):
                 runs = self.runs(h)
                 self.assertEqual([events[-1]["outcome"] for _folder, events, _rows in runs], ["completed"])
                 self.assertIsNone(panel.rte_auto)
-                self.assertIn("|| ended: Stop, an OFF button or Stop stage was pressed in scan 1 of 4", panel.rte_auto_line.get())
+                self.assertIn("Workflow ended: Stop, an OFF button or Stop stage was pressed in scan 1 of 4", panel.rte_auto_now.get())
 
     def test_an_output_not_confirmed_at_zero_ends_the_workflow(self):
         h = self.make_auto()
@@ -702,7 +693,7 @@ class TheWorkflow(ete.OuterScanTests):
         self.press(h)
         self.assertEqual(len(self.runs(h)), 1)
         self.assertIsNone(panel.rte_auto)
-        self.assertTrue(panel.rte_auto_line.get().endswith("|| ended: scan 1 of 4 completed, an output was not confirmed at zero"))
+        self.assertTrue(panel.rte_auto_now.get().endswith("Workflow ended: scan 1 of 4 completed, an output was not confirmed at zero"))
 
     def test_the_page_counts_as_busy_between_the_scans(self):
         h = self.make_auto()
@@ -741,7 +732,7 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertEqual(h.showerror.call_count, 1)
         self.assertIn("Connect LS475", h.showerror.call_args.args[1])
         self.assertIsNone(h.panel.rte_auto)
-        self.assertTrue(h.panel.rte_auto_line.get().endswith("|| ended: scan 1 of 4 was not started"))
+        self.assertTrue(h.panel.rte_auto_now.get().endswith("Workflow ended: scan 1 of 4 was not started"))
 
     def test_sr830_1_must_be_measured_and_the_step_small_enough(self):
         h = self.make_auto()
@@ -1242,7 +1233,7 @@ class TheWorkflow(ete.OuterScanTests):
             with patch.object(panel, "_rte_dialog"):
                 panel._rte_auto_scan_ended("completed", results)
             self.assertIsNone(panel.rte_auto)
-            self.assertIn(said, panel.rte_auto_line.get())
+            self.assertIn(said, panel.rte_auto_now.get())
             panel._rte_zero.assert_called_once()
         panel.ppms_field_scan_stop_event.clear()
         # ... and one that was zeroed, or whose next scan has started, is not.

@@ -46,6 +46,7 @@ MEASUREMENTS = {  # the tabs in the user's order (2026-12-02), each with its sca
     'NLH': ('Current',),
     'AHE': ('Field', 'Field+Angle', 'Field+Current'),
     'Switch-OOP': ('Switch', 'Switch-loop', 'Switch2'),
+    'Auto-Switch-OOP-FF': ('Field', 'Switch', 'Switch-loop'),
 }
 PAGES = (*MEASUREMENTS, 'Log')
 

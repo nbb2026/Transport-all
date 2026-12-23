@@ -1878,6 +1878,7 @@ RTE_MEASUREMENTS = {
     "NLH": ("Current",),
     "AHE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
+    "Auto-Switch-OOP-FF": ("Field", "Switch", "Switch-loop"),
 }
 RTE_MEASUREMENT_START = {
     "SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),
@@ -1891,6 +1892,7 @@ RTE_MEASUREMENT_START = {
     "Switch-IP": dict(scan="Switch", current_ma="1.5", harmonic_a="2", ranges={"Switch-loop": ("12", "-12", "2")}, pulse_width_us="50",
                       loops={"Switch-loop": "3"}, settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="0", read_field_g="-68",
                       states=(("-90", "500", "0", "50"), ("-90", "-68", "-6", "50"), ("-90", "-68", "6", "50"), ("-90", "-500", "0", "50"))),
+    "Auto-Switch-OOP-FF": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-3", "3", "0.1")}),
     "Auto-Switch-IP-FF": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="1000", acquire_s={"Angle+Field": "2"}),
 }
 RTE_GEOMETRY_BUTTONS = (("H ∥ I", "H∥I"), ("H ⊥ I", "H⊥I"))
@@ -11721,14 +11723,14 @@ class RTEPanel(PPMSPanel):
         panel, controls = state.get('rte_auto_panel'), state.get('rte_controls')
         if panel is None or controls is None:
             return
-        auto, switch, other = state.get('rte_measurement') in RTE_AUTO_TABS, state.get('rte_measurement') in RTE_ASW_TABS, state.get('rte_asw_panel')
-        if state.get('rte_auto_controls_shown') == (auto, switch and other is not None):
+        panels = {RTE_AUTO_TABS[0]: panel, **{tab: own.panel for tab, own in (state.get('rte_asw_tabs') or {}).items()}}
+        shown = state.get('rte_measurement') if state.get('rte_measurement') in panels else ''
+        if state.get('rte_auto_controls_shown') == shown:
             return
-        self.rte_auto_controls_shown = auto, switch and other is not None
-        (controls.grid_remove if auto or switch else controls.grid)()
-        (panel.grid if auto else panel.grid_remove)()
-        if other is not None:
-            (other.grid if switch else other.grid_remove)()
+        self.rte_auto_controls_shown = shown
+        (controls.grid_remove if shown else controls.grid)()
+        for tab, other in panels.items():
+            (other.grid if tab == shown else other.grid_remove)()
     def _rte_readings_variables(self):
         lockins = self.__dict__.get('rte_lockin_readings')
         if lockins is None:
@@ -11815,7 +11817,8 @@ class RTEPanel(PPMSPanel):
     def _rte_auto_buttons(self, busy):
         state = self.__dict__
         stage = self.rte_controllers.get('newmark')
-        for button, stage_stop in ((state.get('rte_auto_button'), state.get('rte_auto_stage_stop_button')), (state.get('rte_asw_button'), state.get('rte_asw_stage_stop_button'))):
+        workflows = tuple((state.get('rte_asw_tabs') or {}).values())
+        for button, stage_stop in ((state.get('rte_auto_button'), state.get('rte_auto_stage_stop_button')), *((own.button, own.stage_stop_button) for own in workflows)):
             if button is None:
                 continue
             if state.get('rte_auto') or (self.ppms_field_scan_running and state.get('rte_measurement') in (*RTE_AUTO_TABS, *RTE_ASW_TABS)):
@@ -11823,10 +11826,10 @@ class RTEPanel(PPMSPanel):
             else:
                 button.configure(text='Start scan', state='normal' if not busy and self.ppms_control_safety_var.get() else 'disabled')
             stage_stop.configure(state='normal' if stage is not None and stage.connected and not self.rte_closed else 'disabled')
-        if state.get('rte_asw_repeat_button') is not None:
-            free = not busy and not state.get('rte_auto') and not self.ppms_field_scan_running and not self.rte_closed
-            self.rte_asw_load_button.configure(state='normal' if free else 'disabled')
-            self.rte_asw_repeat_button.configure(state='normal' if free and state.get('rte_asw_kept') and self.ppms_control_safety_var.get() else 'disabled')
+        free = not busy and not state.get('rte_auto') and not self.ppms_field_scan_running and not self.rte_closed
+        for own in workflows:
+            own.load_button.configure(state='normal' if free else 'disabled')
+            own.repeat_button.configure(state='normal' if free and own.kept and self.ppms_control_safety_var.get() else 'disabled')
     def _rte_auto_plots_shown(self) -> bool:
         # The tab's own scans only (the program offers no other there; the window-free tests put other scans on the start-up tab).
         tab = self.__dict__.get('rte_measurement')
@@ -11997,7 +12000,7 @@ class RTEPanel(PPMSPanel):
     def _rte_page_plots_hidden(self) -> bool:
         state = self.__dict__
         return (state.get('rte_auto_plot_frame') is not None and self._rte_auto_plots_shown()
-                or state.get('rte_asw_plot_frame') is not None and state.get('rte_measurement') in RTE_ASW_TABS)
+                or state.get('rte_measurement') in (state.get('rte_asw_tabs') or ()))
     def _rte_auto_request_redraw(self):     # once for a resized window (six canvases) or a chosen sample (eight boxes)
         if self.__dict__.get('rte_auto_redraw_queued'):
             return
@@ -12110,9 +12113,7 @@ class RTEPanel(PPMSPanel):
         auto = self.__dict__.get('rte_auto') or {}
         if not auto.get('launching'):
             return ''
-        if auto.get('kind') == 'switch' and auto['step'] in (2, 3):
-            return f"{RTE_ASW_RUN_NAMES[auto['step'] - 1]}_{round(auto['angles']['first_deg' if auto['step'] == 2 else 'second_deg'])}deg"
-        return RTE_ASW_RUN_NAMES[auto['step'] - 1] if auto.get('kind') == 'switch' else RTE_AUTO_RUN_NAMES.get(auto.get('step'), '')
+        return self._rte_asw_run_name(auto) if auto.get('kind') == 'switch' else RTE_AUTO_RUN_NAMES.get(auto.get('step'), '')
     def _rte_auto_hold_field(self) -> bool:
         # On the scan's worker, at a scan's end: nothing stopped it and the next scan starts at the field this one ended at.
         # After the pre-scan: the field sequence starts at its field.  After the field sequence: it ended at the 1ω scan's
@@ -12393,77 +12394,89 @@ class RTEPanel(PPMSPanel):
         self._update_ppms_control_ui()
         if dialog and not self.closing and not self.rte_closed:
             self._rte_dialog('Auto-SHHV', f'The workflow {text}.\n\nThe pre-scan is saved; the other scans were not run.')
-    # ---- Auto-Switch-IP-FF (see RTE_ASW_TABS below) ----------------------------------------------------------------------
+    # ---- Auto-Switch-IP-FF and Auto-Switch-OOP-FF (see RTE_ASW_FLOWS below) ------------------------------------------------
+    def _rte_asw(self, tab=None):
+        # A tab's own controls, plots, results and kept results: of the workflow that runs, else of the tab shown.
+        return (self.__dict__.get('rte_asw_tabs') or {}).get(tab or (self.__dict__.get('rte_auto') or {}).get('tab') or self.__dict__.get('rte_measurement'))
     def _rte_asw_build(self):
-        made = self._rte_workflow_controls('Auto-Switch-IP-FF', RTE_ASW_SHOWN, step_gap=12, value_chars=7, detail_chars=RTE_ASW_DETAIL_CHARS)
-        self.rte_asw_panel, self.rte_asw_button, self.rte_asw_bar, self.rte_asw_now, self.rte_asw_stage_stop_button = (made[name] for name in ('panel', 'button', 'bar', 'now', 'stage_stop'))
-        self.rte_asw_value_vars, self.rte_asw_detail_vars, self.rte_asw_value_labels, top = made['values'], made['details'], made['value_labels'], made['boxes']
+        self.rte_asw_tabs = {}
+        for tab in RTE_ASW_TABS:
+            self.rte_asw_tabs[tab] = self._rte_asw_build_tab(tab, RTE_ASW_FLOWS[tab])
+            self._rte_asw_show(tab=tab)
+        self._rte_auto_show_controls()
+    def _rte_asw_build_tab(self, tab, flow):
+        made = self._rte_workflow_controls(tab, flow['shown'], step_gap=12, value_chars=7, detail_chars=flow['detail_chars'])
+        own = RteAswTab()
+        own.tab, own.flow, own.data, own.kept = tab, flow, None, None
+        own.panel, own.button, own.bar, own.now, own.stage_stop_button = (made[name] for name in ('panel', 'button', 'bar', 'now', 'stage_stop'))
+        own.value_vars, own.detail_vars, own.value_labels, top = made['values'], made['details'], made['value_labels'], made['boxes']
         point = ttk.Label(made['status'], width=1, wraplength=0)
-        point.grid(row=3, column=0, columnspan=len(RTE_ASW_SHOWN), sticky='ew', pady=(4, 0))
+        point.grid(row=3, column=0, columnspan=len(flow['shown']), sticky='ew', pady=(4, 0))
         show_trimmed(point, self.ppms_field_scan_status_var)
-        self.rte_asw_boxes = {key: tk.StringVar(value=value) for key, value in RTE_ASW_DEFAULTS.items()}
-        for index, (key, text, unit) in enumerate(RTE_ASW_BOXES):
+        own.boxes = {key: tk.StringVar(value=value) for key, value in flow['defaults'].items()}
+        for index, (key, text, unit) in enumerate(flow['boxes']):
             row, column = divmod(index, 3)
             rte_subscript_label(top, text).grid(row=row, column=3 * column, padx=(8 if column else 2, 2), pady=1, sticky='e')
-            ttk.Entry(top, textvariable=self.rte_asw_boxes[key], width=11 if key == 'pulses' else 7).grid(row=row, column=3 * column + 1, sticky='w')
+            ttk.Entry(top, textvariable=own.boxes[key], width=11 if key == 'pulses' else 7).grid(row=row, column=3 * column + 1, sticky='w')
             ttk.Label(top, text=unit).grid(row=row, column=3 * column + 2, padx=(2, 0), sticky='w')
         again = ttk.Frame(made['side'])
         again.grid(row=2, column=0, sticky='w', pady=(4, 0))
-        self.rte_asw_repeat_button = ttk.Button(again, text='Repeat switch', width=14, style='Inline.TButton', command=lambda: self._rte_asw_start(repeat=True))
-        self.rte_asw_load_button = ttk.Button(again, text='Load PHE/SSE', width=14, style='Inline.TButton', command=self._rte_asw_load)
+        own.repeat_button = ttk.Button(again, text='Repeat switch', width=14, style='Inline.TButton', command=lambda: self._rte_asw_start(repeat=True))
+        own.load_button = ttk.Button(again, text=f"Load {flow['found']}", width=14, style='Inline.TButton', command=self._rte_asw_load)
         # Which of the two pulse scans run, in Start scan and in Repeat switch (user, 2026-12-23: "split switch to switch-4 and
-        # switch-5 two selections pls."); neither: the PHE and the SSE sweeps only.
-        self.rte_asw_switch_vars = {step: tk.BooleanVar(value=True) for step in RTE_ASW_SWITCH_STEPS}
-        ticks = [ttk.Checkbutton(again, text=f'Switch-{step}', variable=variable) for step, variable in self.rte_asw_switch_vars.items()]
-        for column, button in enumerate((*ticks, self.rte_asw_repeat_button, self.rte_asw_load_button)):
+        # switch-5 two selections pls."); neither: the scans before them only.
+        own.switch_vars = {step: tk.BooleanVar(value=True) for step in rte_asw_switch_steps(flow)}
+        ticks = [ttk.Checkbutton(again, text=f'Switch-{step}', variable=variable) for step, variable in own.switch_vars.items()]
+        for column, button in enumerate((*ticks, own.repeat_button, own.load_button)):
             button.grid(row=0, column=column, padx=2)
-        self.rte_asw_kept, self.rte_asw_kept_text = None, tk.StringVar(value=rte_asw_kept_line(None))
+        own.kept_text = tk.StringVar(value=rte_asw_kept_line(flow, None))
         kept = ttk.Label(made['side'], width=1, wraplength=0, foreground=RTE_AUTO_GREY)
         kept.grid(row=3, column=0, sticky='ew', padx=2)
-        show_trimmed(kept, self.rte_asw_kept_text)
-        if isinstance(self.rte_asw_boxes['max_ma'], tk.Variable):
-            self.rte_asw_boxes['max_ma'].trace_add('write', lambda *_: self._rte_asw_max_typed())
+        show_trimmed(kept, own.kept_text)
+        if isinstance(own.boxes['max_ma'], tk.Variable):
+            own.boxes['max_ma'].trace_add('write', lambda *_: self._rte_asw_max_typed(own))
         frame = ttk.Frame(self.ppms_plot_frame)
-        self.rte_asw_canvases = []
-        for index, title in enumerate((*RTE_ASW_PLOT_TITLES, 'Results')):
+        own.canvases, titles = [], (*flow['plot_titles'], 'Results')
+        columns = 3 if len(titles) > 4 else 2
+        for index, title in enumerate(titles):
             box = ttk.LabelFrame(frame, text=title, padding=2)
             if isinstance(box, tk.Widget):
                 box.configure(labelwidget=rte_subscript_label(box, title, 'TLabelframe.Label', level=True))
-            box.grid(row=index // 3, column=index % 3, sticky='nsew')
+            box.grid(row=index // columns, column=index % columns, sticky='nsew')
             box.rowconfigure(0, weight=1)
             box.columnconfigure(0, weight=1)
             canvas = tk.Canvas(box, height=PPMS_PLOT_ROW_MIN_HEIGHT_PX, width=300, background='white', highlightthickness=0)
             canvas.ppms_compact_plot = True
             canvas.grid(row=0, column=0, sticky='nsew')
             canvas.bind('<Configure>', lambda event, number=index + 1: self._rte_asw_redraw(number))
-            self.rte_asw_canvases.append(canvas)
+            own.canvases.append(canvas)
         for row in (0, 1):
             frame.rowconfigure(row, weight=1, uniform='rte_asw_plots')
-        for column in (0, 1, 2):
+        for column in range(columns):
             frame.columnconfigure(column, weight=1, uniform='rte_asw_plots')
-        self.rte_asw_plot_frame = frame
-        self._rte_asw_show()
-        self._rte_auto_show_controls()
-    def _rte_asw_max_typed(self):
+        own.plot_frame = frame
+        return own
+    @staticmethod
+    def _rte_asw_max_typed(own):
         # User, 2026-12-23: "add a max pulse input in auto-switch-IP-FF".  It fills Pulses ± (in the loop's steps, up to it) and
         # Loop ±, which can still be typed; no pulse above it is accepted at Start.
-        pulses = rte_asw_pulses_to(*(self.rte_asw_boxes[key].get() for key in ('max_ma', 'loop_step')))
+        pulses = rte_asw_pulses_to(*(own.boxes[key].get() for key in ('max_ma', 'loop_step')))
         if pulses:
-            self.rte_asw_boxes['pulses'].set(', '.join(f'{value:g}' for value in pulses))
-            self.rte_asw_boxes['loop_max'].set(f'{pulses[-1]:g}')
+            own.boxes['pulses'].set(', '.join(f'{value:g}' for value in pulses))
+            own.boxes['loop_max'].set(f'{pulses[-1]:g}')
     def _rte_asw_layout(self) -> bool:
-        return self._rte_workflow_plots(self.__dict__.get('rte_asw_plot_frame'), self.__dict__.get('rte_measurement') in RTE_ASW_TABS, self._rte_asw_redraw)
+        shown = self.__dict__.get('rte_measurement')
+        return any([self._rte_workflow_plots(own.plot_frame, tab == shown, self._rte_asw_redraw) for tab, own in (self.__dict__.get('rte_asw_tabs') or {}).items()])
     def _rte_asw_redraw(self, only=None):
-        canvases, data = self.__dict__.get('rte_asw_canvases'), self.__dict__.get('rte_asw_data') or {}
-        if not canvases or self.__dict__.get('rte_measurement') not in RTE_ASW_TABS:
-            return
-        for number, canvas in enumerate(canvases, 1):
+        own = (self.__dict__.get('rte_asw_tabs') or {}).get(self.__dict__.get('rte_measurement'))
+        for number, canvas in enumerate(own.canvases if own else (), 1):
             if only is None or number == only:
-                rte_asw_draw(canvas, number, data, self._draw_plot_grid)
-    def _rte_asw_plan(self) -> dict:
-        texts = {key: str(variable.get()).strip() for key, variable in self.rte_asw_boxes.items()}
+                rte_asw_draw(canvas, own.flow, number, own.data or {}, self._draw_plot_grid)
+    def _rte_asw_plan(self, own) -> dict:
+        tab, flow = own.tab, own.flow
+        texts = {key: str(variable.get()).strip() for key, variable in own.boxes.items()}
         numbers = {}
-        for key, text, unit in RTE_ASW_BOXES:
+        for key, text, unit in flow['boxes']:
             if key == 'pulses':
                 continue
             name = f"{text.rstrip(':')} ({unit})"
@@ -12471,75 +12484,87 @@ class RTEPanel(PPMSPanel):
                 value = float(texts[key])
             except ValueError:
                 value = float('nan')
-            if not (math.isfinite(value) and value > 0.0):
-                raise ValueError(f'Auto-Switch-IP-FF: {name} must be a number above 0 ("{texts[key]}" typed)')
-            if key in ('i_phe', 'i_2w') and math.sqrt(2.0) * value * 1e-3 > K6221_MAX_ABS_CURRENT_A:
-                raise ValueError(f'Auto-Switch-IP-FF: {name} = {value:g} mA RMS is above the 6221 limit ({K6221_MAX_ABS_CURRENT_A * 1000 / math.sqrt(2.0):.1f} mA RMS)')
+            if key == 'stage':
+                if not abs(value) <= NEWMARK_CABLE_LIMIT_DEG:       # not a number: refused too
+                    raise ValueError(f'{tab}: {name} must be a stage angle within ±{NEWMARK_CABLE_LIMIT_DEG:g}° of the stage zero ("{texts[key]}" typed)')
+            elif not (math.isfinite(value) and value > 0.0):
+                raise ValueError(f'{tab}: {name} must be a number above 0 ("{texts[key]}" typed)')
+            if unit == 'mA' and key.startswith('i_') and math.sqrt(2.0) * value * 1e-3 > K6221_MAX_ABS_CURRENT_A:
+                raise ValueError(f'{tab}: {name} = {value:g} mA RMS is above the 6221 limit ({K6221_MAX_ABS_CURRENT_A * 1000 / math.sqrt(2.0):.1f} mA RMS)')
             numbers[key] = value
-        pulses = rte_pulse_list(texts['pulses'], 'Pulses ±', 'pulse amplitudes', 'mA', '2, 4, 6')
+        pulses = rte_pulse_list(texts['pulses'], 'Pulses ±', 'pulse amplitudes', 'mA', flow['defaults']['pulses'])
         if min(pulses) <= 0.0:
-            raise ValueError(f'Auto-Switch-IP-FF: Pulses ± takes amplitudes above 0 mA (each is sent as + and then -); {min(pulses):g} mA is not')
+            raise ValueError(f'{tab}: Pulses ± takes amplitudes above 0 mA (each is sent as + and then -); {min(pulses):g} mA is not')
         if len(pulses) > RTE_ASW_MAX_PULSES:
-            raise ValueError(f'Auto-Switch-IP-FF: at most {RTE_ASW_MAX_PULSES} pulse amplitudes ({len(pulses)} typed)')
+            raise ValueError(f'{tab}: at most {RTE_ASW_MAX_PULSES} pulse amplitudes ({len(pulses)} typed)')
         if numbers['loop_step'] > numbers['loop_max']:
-            raise ValueError('Auto-Switch-IP-FF: the loop step must not be larger than Loop ±')
+            raise ValueError(f'{tab}: the loop step must not be larger than Loop ±')
         for value in (*pulses, numbers['loop_max']):
             Keithley6221Controller._validate(value * 1e-3, numbers['pulse_us'] * 1e-6, float(self.ppms_transport_compliance_var.get()), 1)
         for name, value in (('Pulses ±', max(pulses)), ('Loop ±', numbers['loop_max'])):
             if value > numbers['max_ma']:
-                raise ValueError(f"Auto-Switch-IP-FF: {name} goes to {value:g} mA, above Max pulse ({numbers['max_ma']:g} mA)")
+                raise ValueError(f"{tab}: {name} goes to {value:g} mA, above Max pulse ({numbers['max_ma']:g} mA)")
         loop = [value for _loop, _point, value in rte_scan_plan(SWITCH_LOOP_SCAN_MODE, numbers['loop_max'], -numbers['loop_max'], numbers['loop_step'], 1, True)]
         if numbers['preset_g'] > RTE_OUTER_FIELD_MAX_G:
-            raise ValueError(f"Auto-Switch-IP-FF: Field ± must stay within {RTE_OUTER_FIELD_MAX_G:g} G; {numbers['preset_g']:g} G is outside")
+            raise ValueError(f"{tab}: Field ± must stay within {RTE_OUTER_FIELD_MAX_G:g} G; {numbers['preset_g']:g} G is outside")
         twice = [key for key in self._ppms_selected_lockins()[0] if key in PPMS_SR830_KEYS and key != '830_a' and len(self._rte_harmonic_orders(key)) > 1]
         if twice:       # each harmonic is a pass over the whole scan, its pulses included
-            raise ValueError('Auto-Switch-IP-FF: choose one harmonic for the other SR830: every scan, and every pulse, would be run once for each of its harmonics')
+            raise ValueError(f'{tab}: choose one harmonic for the other SR830: every scan, and every pulse, would be run once for each of its harmonics')
         supply = self._rte_supply()
-        for value in (numbers['preset_g'], -numbers['preset_g'], float(RTE_ASW_PHE_FIELD_G)):
+        for value in (numbers['preset_g'], -numbers['preset_g'], *([float(flow['phe_field_g'])] if 'phe_field_g' in flow else ())):
             self._field_setting_inputs(value, self.rte_field_tolerance.get(), supply)
-        return dict(numbers, pulses=pulses, switch=tuple(step for step, variable in self.rte_asw_switch_vars.items() if variable.get()), loop_points=len(loop), texts=texts, compliance_v=float(self.ppms_transport_compliance_var.get()), tolerance_g=float(self.rte_field_tolerance.get()), frequency_hz=float(self.ppms_transport_frequency_var.get()))
-    def _rte_asw_keep(self, kept):
-        self.rte_asw_kept = kept
-        self.rte_asw_kept_text.set(rte_asw_kept_line(kept))
+        return dict(numbers, pulses=pulses, switch=tuple(step for step, variable in own.switch_vars.items() if variable.get()), loop_points=len(loop), loop_pulses=sum(abs(value) > 1e-9 for value in loop), texts=texts, compliance_v=float(self.ppms_transport_compliance_var.get()), tolerance_g=float(self.rte_field_tolerance.get()), frequency_hz=float(self.ppms_transport_frequency_var.get()))
+    @staticmethod
+    def _rte_asw_keep(own, kept):
+        own.kept = kept
+        own.kept_text.set(rte_asw_kept_line(own.flow, kept))
     def _rte_asw_forget(self, why):
         # Another stage zero or other pads: a pulse at the kept angle, or its share of the kept ΔV, would be wrong.
-        if self.__dict__.get('rte_asw_kept'):
-            self._rte_asw_keep(None)
-            self.thread_log(f'Auto-Switch-IP-FF: {why}: the kept PHE and SSE results are dropped (Load PHE/SSE takes them back from the summary)')
+        dropped = [own for own in (self.__dict__.get('rte_asw_tabs') or {}).values() if own.kept]
+        for own in dropped:
+            self._rte_asw_keep(own, None)
+            self.thread_log(f"{own.tab}: {why}: the kept {own.flow['found']} results are dropped (Load {own.flow['found']} takes them back from the summary)")
+        if dropped:
             self._update_ppms_control_ui()
     def _rte_asw_load(self):
         # User, 2026-12-23: "when do step 1 and 2, the data can be saved, then I can repeat step 3 to find the best condition for
         # switching."  The program keeps them itself while it is open; this takes them back from an earlier run's summary.
-        if self.ppms_field_scan_running or self.__dict__.get('rte_auto'):
+        own = self._rte_asw()
+        if own is None or self.ppms_field_scan_running or self.__dict__.get('rte_auto'):
             return
-        path = filedialog.askopenfilename(parent=self.root, title='Auto-Switch-IP-FF: the summary of an earlier run (its PHE and SSE results)', filetypes=[('Auto-Switch-IP-FF summary', 'AutoSwitchIP*_summary_*.json'), ('JSON', '*.json')])
+        flow = own.flow
+        path = filedialog.askopenfilename(parent=self.root, title=f"{own.tab}: the summary of an earlier run (its {flow['found']} results)", filetypes=[(f'{own.tab} summary', f"{flow['folder'].split('-')[0]}*_summary_*.json"), ('JSON', '*.json')])
         if not path:
             return
         try:
-            kept = rte_asw_kept_from(json.loads(Path(path).read_text(encoding='utf-8')), Path(path).parent)
+            kept = rte_asw_kept_from(own.tab, flow, json.loads(Path(path).read_text(encoding='utf-8')), Path(path).parent)
         except (OSError, ValueError, TypeError, AttributeError, KeyError) as error:
-            messagebox.showerror('Auto-Switch-IP-FF', f'{Path(path).name} cannot be used: {error}', parent=self.root)
+            messagebox.showerror(own.tab, f'{Path(path).name} cannot be used: {error}', parent=self.root)
             return
-        self._rte_asw_keep(kept)
-        self.rte_asw_data = rte_asw_new_data(dict(i_phe=kept['i_phe']), kept)
+        self._rte_asw_keep(own, kept)
+        own.data = rte_asw_new_data(flow, {key: kept[key] for key in flow['currents']}, kept)
         self._rte_asw_redraw()
-        self.thread_log(f"Auto-Switch-IP-FF: {self.rte_asw_kept_text.get()}, loaded from {path}")
+        self.thread_log(f'{own.tab}: {own.kept_text.get()}, loaded from {path}')
         self._update_ppms_control_ui()
-    def _rte_asw_new_folder(self):
-        folder = filedialog.askdirectory(parent=self.root, title='Auto-Switch-IP-FF: folder to make the AutoSwitchIP-FF_<date>_<time> folder in')
+    def _rte_asw_new_folder(self, own):
+        first = own.flow['folder']
+        folder = filedialog.askdirectory(parent=self.root, title=f'{own.tab}: folder to make the {first}_<date>_<time> folder in')
         if not folder:
             return None
-        name = time.strftime('AutoSwitchIP-FF_%Y%m%d_%H%M%S')
+        name = time.strftime(f'{first}_%Y%m%d_%H%M%S')
         try:
             folder = next(path for path in (Path(folder) / (name if number == 1 else f'{name}_{number}') for number in range(1, 100)) if not path.exists())
             folder.mkdir(parents=True)
         except (OSError, StopIteration) as error:
-            self._rte_dialog('Auto-Switch-IP-FF: folder', f'Could not create the folder {name} for the workflow; nothing was started: {error!r}')
+            self._rte_dialog(f'{own.tab}: folder', f'Could not create the folder {name} for the workflow; nothing was started: {error!r}')
             return None
         return folder
     def _rte_asw_start(self, repeat=False):
-        # repeat: the ticked ones of scans 4 and 5 only, from the kept PHE and SSE results (the Repeat switch button).
-        kept = self.__dict__.get('rte_asw_kept') if repeat else None
+        # repeat: the ticked ones of the two pulse scans only, from the kept results of the scans before them (the Repeat switch button).
+        own = self._rte_asw(self.__dict__.get('rte_measurement'))
+        tab, flow, found = own.tab, own.flow, own.flow['found']
+        kept = own.kept if repeat else None
+        pulsed, looped = rte_asw_switch_steps(flow)
         try:
             self._require_ppms_control_ready()
             if self.ppms_field_scan_running or self.__dict__.get('rte_auto'):
@@ -12547,73 +12572,100 @@ class RTEPanel(PPMSPanel):
             supply, stage = self._rte_supply(), self.rte_controllers['newmark']
             for connected, name in ((supply.connected, supply.label), (self.rte_controllers['gauss'].connected, 'LS475'), (stage.connected, stage.label)):
                 if not connected:
-                    raise ValueError(f'Auto-Switch-IP-FF: connect the {name} first')
+                    raise ValueError(f'{tab}: connect the {name} first')
             if '830_a' not in self._ppms_selected_lockins()[0]:
-                raise ValueError('Auto-Switch-IP-FF reads SR830-1 (X for the PHE, Y for V_2ω): connect it and tick its Measure box')
-            plan = self._rte_asw_plan()
+                raise ValueError(f"{tab} reads SR830-1 ({flow['reads']}): connect it and tick its Measure box")
+            plan = self._rte_asw_plan(own)
+            if supply.lakeshore and supply.lakeshore_controller.arm_problem:        # before the stage turns, not after
+                raise ValueError(f'{tab}: the {supply.label} is not armed: {supply.lakeshore_controller.arm_problem}')
+            for role, limits in flow['ranges'].items():
+                if role != 'phe' and max(abs(float(value)) for value in limits[:2]) > supply.max_current_a():
+                    raise ValueError(f"{tab}: the {flow['shown'][flow['roles'].index(role)]} scan goes to {limits[1]} A, more than the {supply.label}'s ±{supply.max_current_a():g} A")
             if repeat:
                 if not plan['switch']:
-                    raise ValueError('Auto-Switch-IP-FF: tick Switch-4, Switch-5 or both: Repeat switch runs the ticked ones')
+                    raise ValueError(f'{tab}: tick Switch-{pulsed}, Switch-{looped} or both: Repeat switch runs the ticked ones')
                 if not kept:
-                    raise ValueError('Auto-Switch-IP-FF: no PHE and SSE results are kept: run Start scan once, or load an earlier run with Load PHE/SSE')
-                if abs(plan['i_2w'] - kept['i_2w']) > 1e-9:
-                    raise ValueError(f"Auto-Switch-IP-FF: the kept ΔV was measured with {kept['i_2w']:g} mA RMS, and I_2ω is {plan['i_2w']:g} mA: the switched part would be wrong. Type {kept['i_2w']:g} in I_2ω, or run Start scan with the new current")
+                    raise ValueError(f"{tab}: no {found.replace('/', ' and ')} results are kept: run Start scan once, or load an earlier run with Load {found}")
+                key = flow['read_current']
+                if abs(plan[key] - kept[key]) > 1e-9:
+                    raise ValueError(f"{tab}: the kept ΔV was measured with {kept[key]:g} mA RMS, and {flow['read_current_name']} is {plan[key]:g} mA: the switched part would be wrong. Type {kept[key]:g} in {flow['read_current_name']}, or run Start scan with the new current")
                 if kept.get('frequency_hz') is not None and abs(plan['frequency_hz'] - kept['frequency_hz']) > 1e-6:
-                    raise ValueError(f"Auto-Switch-IP-FF: the kept ΔV was measured at {kept['frequency_hz']:g} Hz, and Frequency Hz is {plan['frequency_hz']:g}: set it back, or run Start scan at the new one")
-                plan = dict(plan, i_phe=kept['i_phe'], texts=dict(plan['texts'], i_phe=f"{kept['i_phe']:g}"))
-            scans = (() if repeat else (1, 2, 3)) + plan['switch']
-            seconds = [value if step in scans else 0.0 for step, value in enumerate(rte_asw_seconds(plan), 1)]
+                    raise ValueError(f"{tab}: the kept ΔV was measured at {kept['frequency_hz']:g} Hz, and Frequency Hz is {plan['frequency_hz']:g}: set it back, or run Start scan at the new one")
+                if 'stage' in plan and abs(plan['stage'] - kept['angles']['stage_deg']) > 1e-9:
+                    raise ValueError(f"{tab}: the kept ΔV and real zero field were measured with the stage at {kept['angles']['stage_deg']:g}°, and the box says {plan['stage']:g}°: set it back, or run Start scan at the new angle")
+                currents = {key: kept[key] for key in flow['currents']}
+                plan = dict(plan, **currents, texts=dict(plan['texts'], **{key: f'{value:g}' for key, value in currents.items()}))
+            scans = (() if repeat else tuple(range(1, pulsed))) + plan['switch']
+            seconds = [value if step in scans else 0.0 for step, value in enumerate(rte_asw_seconds(flow, plan), 1)]
         except Exception as error:
-            messagebox.showerror('Auto-Switch-IP-FF', str(error), parent=self.root)
+            messagebox.showerror(tab, str(error), parent=self.root)
             return
         pulses = ', '.join(f'{value:g}' for value in plan['pulses'])
-        largest = max([0.0, *(plan['pulses'] if 4 in scans else ()), *([plan['loop_max']] if 5 in scans else ())])
+        largest = max([0.0, *(plan['pulses'] if pulsed in scans else ()), *([plan['loop_max']] if looped in scans else ())])
         named = ' and '.join(f'Switch-{step}' for step in plan['switch'])
-        said = {4: f"4. Switch at the H ∥ I angle: for each pulse amplitude {pulses} mA, in this order: ±{plan['preset_g']:g} G (its sign alternates, + first), read; +pulse, read; -pulse, read. All pulses are sent and all reads made at the real zero field.\n",
-                5: f"5. Switch loop at the H ∥ I angle and the real zero field: pulses from +{plan['loop_max']:g} mA to -{plan['loop_max']:g} mA and back in {plan['loop_step']:g} mA steps, each read.\n"}
-        switching = ''.join(said[step] for step in plan['switch']) + (f"\nOne pulse of {plan['pulse_us']:g} µs per write, 6221 compliance {plan['compliance_v']:g} V, {plan['i_2w']:g} mA RMS at {plan['frequency_hz']:g} Hz for the reads; " if plan['switch'] else '\nNo pulse is sent: neither Switch-4 nor Switch-5 is ticked; ')
-        full = (f'Auto-Switch-IP-FF runs {len(scans)} scans one after another, with no further question:\n\n'
-                    f"1. PHE: 1ω at {RTE_ASW_PHE_FIELD_G} G, {plan['i_phe']:g} mA RMS, stage 0° to -360°. The two angles where the field is along and across the current are taken from it (SR830-1 X, its sin 2α part).\n"
-                    f"2. SSE at angle 1: 2ω, {plan['i_2w']:g} mA RMS, the stage at the first angle, {supply.label} {RTE_ASW_SSE_RANGE[0]} A to {RTE_ASW_SSE_RANGE[1]} A and back.\n"
-                    '3. SSE at angle 2: the same with the stage 90° further. The two sweeps show which angle is H ∥ I (its loop is odd about its centre, that of H ⊥ I even); the real zero field (the centre of the H ∥ I loop) and ΔV there (between its two branches) are taken from it.\n'
-                    + switching + f"each field within ±{plan['tolerance_g']:g} G on the LS475 (Set field's Tol. box). Each scan is saved as a run of its own (PHE_, SSE_<stage angle>deg_, Switch-IP_), all in one new folder AutoSwitchIP-FF_<date>_<time> inside the folder chosen next, "
-                    f'with a summary, and ends as every scan does: the 6221 and then the {supply.label} are zeroed. A scan that is stopped, fails, or leaves an output not confirmed at zero ends the workflow; so does a PHE without a clear sin 2α, sweeps that do not show which angle is H ∥ I, or a loop whose centre is not found: no pulse is sent then.\n\n'
-                    f'The Newmark stage turns the SAMPLE HOLDER with its wires attached, at {NEWMARK_SPEED_DEG_S:g}°/s, between +{RTE_ASW_FIRST_HIGHEST_DEG:g}° and -360° of the stage zero. Can the wires follow?\n\nStart the workflow?')
-        full_warning = (f'Auto-Switch-IP-FF runs {len(scans)} scans one after another with no further question. ' + (f"{named} send{'s' if len(plan['switch']) == 1 else ''} 6221 PULSES up to ±{largest:g} mA, {plan['pulse_us']:g} µs, compliance {plan['compliance_v']:g} V, into the sample at H ∥ I and the real zero field (±{plan['tolerance_g']:g} G): can it take them? " if named else '')
-                   + f'The stage turns the SAMPLE HOLDER with its wires attached between +{RTE_ASW_FIRST_HIGHEST_DEG:g}° and -360° of the stage zero: can the wires follow?')
-        again = (f"Repeat switch runs {named} again, with no further question, from the PHE and SSE results of {kept['name']}: H ∥ I at stage {kept['angles']['parallel_deg']:g}°, real zero field {kept['zero_field_g']:g} G, ΔV {kept['delta_v'] * 1e6:+.3f} µV. "
+        count = (2 * len(plan['pulses']) if pulsed in scans else 0) + (plan['loop_pulses'] if looped in scans else 0)
+        how_many = f"{count} pulses in all" + (f", with the field set to ±{plan['preset_g']:g} G between them" if pulsed in scans else '') + f"; read with {plan[flow['read_current']]:g} mA RMS"
+        place, wide = flow['pulse_place'], f"±{plan['tolerance_g']:g} G"
+        said = {pulsed: f"{pulsed}. Switch {place}: for each pulse amplitude {pulses} mA, in this order: ±{plan['preset_g']:g} G (its sign alternates, + first), read; +pulse, read; -pulse, read. All pulses are sent and all reads made at the real zero field.\n",
+                looped: f"{looped}. Switch loop {place} and the real zero field: pulses from +{plan['loop_max']:g} mA to -{plan['loop_max']:g} mA and back in {plan['loop_step']:g} mA steps, each read.\n"}
+        switching = ''.join(said[step] for step in plan['switch']) + (f"\nOne pulse of {plan['pulse_us']:g} µs per write, 6221 compliance {plan['compliance_v']:g} V, {plan[flow['read_current']]:g} mA RMS at {plan['frequency_hz']:g} Hz for the reads; " if plan['switch'] else f'\nNo pulse is sent: neither Switch-{pulsed} nor Switch-{looped} is ticked; ')
+        first_scans, turns, no_pulse, prefixes = self._rte_asw_said_first(flow, plan, supply)
+        full = (f'{tab} runs {len(scans)} scans one after another, with no further question:\n\n' + first_scans + switching
+                    + f"each field within {wide} on the LS475 (Set field's Tol. box). Each scan is saved as a run of its own ({prefixes}), all in one new folder {flow['folder']}_<date>_<time> inside the folder chosen next, "
+                    f'with a summary, and ends as every scan does: the 6221 and then the {supply.label} are zeroed. A scan that is stopped, fails, or leaves an output not confirmed at zero ends the workflow; so does {no_pulse}: no pulse is sent then.\n\n'
+                    f'The Newmark stage turns the SAMPLE HOLDER with its wires attached, at {NEWMARK_SPEED_DEG_S:g}°/s, {turns} of the stage zero. Can the wires follow?\n\nStart the workflow?')
+        full_warning = (f"{tab} runs {len(scans)} scan{'s' * (len(scans) > 1)}{' one after another' * (len(scans) > 1)} with no further question. " + (f"The AHE scan takes the {supply.label} to ±{flow['ranges']['ahe'][1]} A. " if 'ahe' in flow['roles'] else '') + (f"{named} send{'s' if len(plan['switch']) == 1 else ''} 6221 PULSES up to ±{largest:g} mA, {plan['pulse_us']:g} µs, compliance {plan['compliance_v']:g} V, into the sample {place} and the real zero field ({wide}), {how_many}: can it take them? " if named else '')
+                   + f'The stage turns the SAMPLE HOLDER with its wires attached {turns} of the stage zero: can the wires follow?')
+        again = again_warning = ''
+        if repeat:
+            angle = rte_asw_pulse_angle(kept['angles'])
+            at = f"{flow['angle_name']} {angle:g}°"
+            again = (f"Repeat switch runs {named} again, with no further question, from the {found.replace('/', ' and ')} results of {kept['name']}: {at}, real zero field {kept['zero_field_g']:g} G, ΔV {kept['delta_v'] * 1e6:+.3f} µV. "
                  'They hold only while the sample, its wiring and the stage zero are the same as then.\n\n' + switching
-                 + f'each field within ±{plan["tolerance_g"]:g} G. The runs and a new summary are saved in {kept["folder"]}. As every scan does, each ends with the 6221 and then the {supply.label} zeroed; a scan that is stopped, fails, or leaves an output not confirmed at zero ends the workflow.\n\n'
-                 f"The Newmark stage turns the SAMPLE HOLDER with its wires attached, at {NEWMARK_SPEED_DEG_S:g}°/s, to {kept['angles']['parallel_deg']:g}° of the stage zero. Can the wires follow?\n\nStart?") if repeat else ''
-        again_warning = (f"Repeat switch runs {named} with no further question. The stage turns the SAMPLE HOLDER with its wires attached to {kept['angles']['parallel_deg']:g}° of the stage zero: can the wires follow? PULSES up to ±{largest:g} mA, {plan['pulse_us']:g} µs, compliance {plan['compliance_v']:g} V, into the sample at H ∥ I (stage {kept['angles']['parallel_deg']:g}°) and {kept['zero_field_g']:g} G (±{plan['tolerance_g']:g} G): can it take them? "
-                         'Are the sample, its wiring and the stage zero the same as in that run?') if repeat else ''
-        if not self._ask_scan_start('Auto-Switch-IP-FF', again if repeat else full, f'at least {self._format_scan_duration(sum(seconds))}', again_warning if repeat else full_warning, parent=self.root):
+                 + f'each field within {wide}. The runs and a new summary are saved in {kept["folder"]}. As every scan does, each ends with the 6221 and then the {supply.label} zeroed; a scan that is stopped, fails, or leaves an output not confirmed at zero ends the workflow.\n\n'
+                 f"The Newmark stage turns the SAMPLE HOLDER with its wires attached, at {NEWMARK_SPEED_DEG_S:g}°/s, to {angle:g}° of the stage zero. Can the wires follow?\n\nStart?")
+            again_warning = (f"Repeat switch runs {named} with no further question. The stage turns the SAMPLE HOLDER with its wires attached to {angle:g}° of the stage zero: can the wires follow? PULSES up to ±{largest:g} mA, {plan['pulse_us']:g} µs, compliance {plan['compliance_v']:g} V, into the sample at {at} and {kept['zero_field_g']:g} G ({wide}), {how_many}: can it take them? "
+                         'Are the sample, its wiring and the stage zero the same as in that run?')
+        if not self._ask_scan_start(tab, again if repeat else full, f'at least {self._format_scan_duration(sum(seconds))}', again_warning if repeat else full_warning, parent=self.root):
             return
-        folder = Path(kept['folder']) if repeat and Path(kept['folder']).is_dir() else self._rte_asw_new_folder()
+        folder = Path(kept['folder']) if repeat and Path(kept['folder']).is_dir() else self._rte_asw_new_folder(own)
         if folder is None:
             return
         if repeat:
             kept['folder'] = str(folder)
-        stamp = time.strftime('%Y%m%d_%H%M%S') if repeat else folder.name.replace('AutoSwitchIP-FF_', '', 1)
-        summary = next(path for path in (folder / f"AutoSwitchIP-FF_summary_{stamp}{'' if number == 1 else f'_{number}'}.json" for number in range(1, 1000)) if not path.exists())     # never over another run's
-        self.rte_auto = dict(kind='switch', count=len(RTE_ASW_SHOWN), scans=scans, step=scans[0] - 1, folder=str(folder), plan=plan, seconds=seconds, share=0.0, launching=False,
+        stamp = time.strftime('%Y%m%d_%H%M%S') if repeat else folder.name.replace(f"{flow['folder']}_", '', 1)
+        summary = next(path for path in (folder / f"{flow['folder']}_summary_{stamp}{'' if number == 1 else f'_{number}'}.json" for number in range(1, 1000)) if not path.exists())     # never over another run's
+        self.rte_auto = dict(kind='switch', tab=tab, flow=flow, count=len(flow['roles']), scans=scans, step=scans[0] - 1, folder=str(folder), plan=plan, seconds=seconds, share=0.0, launching=False,
                              saved=(self.ppms_simple_mode.get(), self._rte_tab_snapshot()), summary=str(summary))
-        self.rte_asw_data = rte_asw_new_data(plan, kept)
+        own.data = rte_asw_new_data(flow, plan, kept)
         if repeat:
             zero = kept['zero_field_g']
-            self.rte_auto.update(angles=dict(kept['angles']), zero_field_g=zero, delta_v=kept['delta_v'], states=rte_asw_states(plan, kept['angles']['parallel_deg'], zero), repeat_of=kept['name'])
+            self.rte_auto.update(angles=dict(kept['angles']), zero_field_g=zero, delta_v=kept['delta_v'], states=rte_asw_states(plan, rte_asw_pulse_angle(kept['angles']), zero), repeat_of=kept['name'])
         else:
-            self._rte_asw_keep(None)
+            if 'stage' in plan:
+                self.rte_auto['angles'] = own.data['angles'] = dict(stage_deg=plan['stage'])
+            self._rte_asw_keep(own, None)
         self._rte_asw_redraw()
-        self.thread_log((f"Auto-Switch-IP-FF, Repeat switch: from the PHE and SSE of {kept['name']}, " if repeat else 'Auto-Switch-IP-FF started: PHE, SSE at two angles, ')
-                        + ', '.join({4: f"Switch ({pulses} mA after ±{plan['preset_g']:g} G)", 5: f"Switch loop (±{plan['loop_max']:g} mA)"}[step] for step in plan['switch']) + f'; runs in {folder}')
+        self.thread_log((f"{tab}, Repeat switch: from the {found.replace('/', ' and ')} of {kept['name']}, " if repeat else f"{tab} started: {flow['first_scans']}, ")
+                        + ', '.join({pulsed: f"Switch ({pulses} mA after ±{plan['preset_g']:g} G)", looped: f"Switch loop (±{plan['loop_max']:g} mA)"}[step] for step in plan['switch']) + f'; runs in {folder}')
         self._rte_asw_next()
+    @staticmethod
+    def _rte_asw_said_first(flow, plan, supply):
+        # The question's words for the scans before the pulses, where the stage turns, what keeps the pulses back, the runs' names.
+        low, high, _step = flow['ranges'][flow['roles'][1 if 'phe' in flow['roles'] else 0]]
+        if 'ahe' in flow['roles']:
+            return (f"1. AHE: the stage at {plan['stage']:g}° (the field out of the plane), 1ω, {plan['i_ahe']:g} mA RMS, {supply.label} {low} A to {high} A and back. The real zero field (the centre of the loop) and ΔV there (between its two branches) are taken from it.\n",
+                    f"to {plan['stage']:g}°", 'an AHE sweep that is not an open loop, closed at its ends, with its centre near zero', 'AHE_, Switch-OOP_')
+        return (f"1. PHE: 1ω at {flow['phe_field_g']} G, {plan['i_phe']:g} mA RMS, stage 0° to -360°. The two angles where the field is along and across the current are taken from it (SR830-1 X, its sin 2α part).\n"
+                    f"2. SSE at angle 1: 2ω, {plan['i_2w']:g} mA RMS, the stage at the first angle, {supply.label} {low} A to {high} A and back.\n"
+                    '3. SSE at angle 2: the same with the stage 90° further. The two sweeps show which angle is H ∥ I (its loop is odd about its centre, that of H ⊥ I even); the real zero field (the centre of the H ∥ I loop) and ΔV there (between its two branches) are taken from it.\n',
+                f'between +{RTE_ASW_FIRST_HIGHEST_DEG:g}° and -360°', 'a PHE without a clear sin 2α, sweeps that do not show which angle is H ∥ I, or a loop whose centre is not found', 'PHE_, SSE_<stage angle>deg_, Switch-IP_')
     def _rte_asw_next(self, expected=None):
         auto = self.__dict__.get('rte_auto')
         if not auto or auto.get('kind') != 'switch' or (expected is not None and auto is not expected):
             return
-        if self.closing or self.rte_closed or self.__dict__.get('rte_measurement') not in RTE_ASW_TABS:
-            self._rte_asw_end('ended: the Auto-Switch-IP-FF tab was left')
+        if self.closing or self.rte_closed or self.__dict__.get('rte_measurement') != auto['tab']:
+            self._rte_asw_end(f"ended: the {auto['tab']} tab was left")
             return
         if auto['step'] >= auto['scans'][0] and self._rte_auto_stop_pressed():
             self._rte_asw_end(f"ended: Stop, an OFF button or Stop stage was pressed after scan {auto['step']} of {auto['count']}")
@@ -12621,8 +12673,9 @@ class RTEPanel(PPMSPanel):
         auto['step'] = next(step for step in auto['scans'] if step > auto['step'])
         auto['share'] = 0.0
         self._rte_asw_show()
-        if auto['step'] in (2, 3, 5):      # these scans do not turn the stage: it is turned first (scan 5: it is there already), and its angle checked
-            target = auto['angles'][{2: 'first_deg', 3: 'second_deg', 5: 'parallel_deg'}[auto['step']]]
+        role = rte_asw_role(auto)
+        if role in ('first', 'second', 'ahe', 'loop'):      # these scans do not turn the stage: it is turned first (or is there already), and its angle checked
+            target = auto['angles'][{'first': 'first_deg', 'second': 'second_deg'}[role]] if role in ('first', 'second') else rte_asw_pulse_angle(auto['angles'])
             self._rte_stage_move(target)
             self._rte_asw_stage_reached(auto, target)
             return
@@ -12643,27 +12696,27 @@ class RTEPanel(PPMSPanel):
             return
         self._rte_asw_launch(auto)
     def _rte_asw_set_scan(self, auto):
-        step, plan = auto['step'], auto['plan']
-        scan = RTE_ASW_SCANS[step - 1]
+        role, plan, flow = rte_asw_role(auto), auto['plan'], auto['flow']
+        scan, pulsing = flow['scans'][auto['step'] - 1], role in ('states', 'loop')
         self.ppms_simple_mode.set(scan['mode'])
         self._rte_mode_changed()
-        zero = f"{auto['zero_field_g']:g}" if step >= 4 else ''
-        limits = RTE_ASW_PHE_RANGE if step == 1 else RTE_ASW_SSE_RANGE if step in (2, 3) else (f"{plan['loop_max']:g}", f"{-plan['loop_max']:g}", f"{plan['loop_step']:g}") if step == 5 else ()
+        zero = f"{auto['zero_field_g']:g}" if pulsing else ''
+        limits = flow['ranges'].get(role) or ((f"{plan['loop_max']:g}", f"{-plan['loop_max']:g}", f"{plan['loop_step']:g}") if role == 'loop' else ())
         for variable, value in zip(self.ppms_simple_range, limits):
             variable.set(value)
         self.ppms_field_scan_loop_var.set('1')
-        self.rte_round_trip.set(step in (2, 3, 5))
+        self.rte_round_trip.set(role in ('first', 'second', 'ahe', 'loop'))
         self.ppms_field_scan_stable_var.set(scan['settle_s'])
         self.ppms_acquisition_time_var.set(scan['acquire_s'])
-        self.ppms_transport_current_var.set(f"{plan['i_phe'] if step == 1 else plan['i_2w']:g}")
+        self.ppms_transport_current_var.set(f"{plan['i_phe' if role == 'phe' else flow['read_current']]:g}")
         self._ppms_harmonic_var('830_a').set(scan['harmonic'])
-        if step == 1:
-            self.rte_outer_ranges[scan['mode']][0].set(RTE_ASW_PHE_FIELD_G)
-        if step == 5:
+        if role == 'phe':
+            self.rte_outer_ranges[scan['mode']][0].set(flow['phe_field_g'])
+        if role == 'loop':
             self.rte_outer_ranges[scan['mode']][0].set(zero)
-        if step == 4:
+        if role == 'states':
             self.rte_states_read_field_g.set(zero)
-        if step >= 4:
+        if pulsing:
             self.rte_pulse_width_us.set(f"{plan['pulse_us']:g}")
             self.rte_pulse_count.set('1')
     def _rte_asw_launch(self, auto):
@@ -12682,60 +12735,65 @@ class RTEPanel(PPMSPanel):
     def _rte_asw_states(self):
         # The Switch scan's states while the workflow starts it (else None: the table's).  Not written into the table, which has 12 rows.
         auto = self.__dict__.get('rte_auto') or {}
-        return auto.get('states') if auto.get('kind') == 'switch' and auto.get('launching') and auto['step'] == 4 else None
-    def _rte_asw_run_settings(self, auto) -> dict:
-        details = dict(step=auto['step'], steps=auto['count'], name=RTE_ASW_SHOWN[auto['step'] - 1], typed=dict(auto['plan']['texts']))
+        return auto.get('states') if auto.get('kind') == 'switch' and auto.get('launching') and rte_asw_role(auto) == 'states' else None
+    @staticmethod
+    def _rte_asw_run_name(auto) -> str:
+        role, name = rte_asw_role(auto), auto['flow']['run_names'][auto['step'] - 1]
+        return f"{name}_{round(auto['angles'][f'{role}_deg'])}deg" if role in ('first', 'second') else name
+    @staticmethod
+    def _rte_asw_run_settings(auto) -> dict:
+        details = dict(step=auto['step'], steps=auto['count'], name=auto['flow']['shown'][auto['step'] - 1], typed=dict(auto['plan']['texts']))
         for key in ('angles', 'zero_field_g', 'delta_v', 'repeat_of'):
             if auto.get(key) is not None:
                 details[key] = auto[key]
-        return {'auto_switch_ip_ff': details}
+        return {auto['flow']['setting']: details}
     def _rte_asw_point(self, auto, progress, row):
         total = self.__dict__.get('ppms_field_scan_total') or 0
         auto['share'] = progress / total if total else 0.0
         self._rte_asw_show()
-        data, prefix = self.__dict__.get('rte_asw_data'), f"sr830_{self._ppms_sr830_address(self.ppms_instrument_controllers['830_a'].resource_name)}_"
-        step = auto['step']
-        reached = row.get('pulse_in_compliance') if step >= 4 else None
+        data, prefix = self._rte_asw(auto['tab']).data, f"sr830_{self._ppms_sr830_address(self.ppms_instrument_controllers['830_a'].resource_name)}_"
+        role = rte_asw_role(auto)
+        reached = row.get('pulse_in_compliance') if role in ('states', 'loop') else None
         if data is not None and reached in (True, 'unknown'):
             data['compliance' if reached is True else 'compliance_unread'].append(row.get('pulse_current_ma'))
-        x, y = row.get({1: 'stage_angle_deg', 2: 'measured_field_g', 3: 'measured_field_g'}.get(step, 'pulse_current_ma')), row.get(prefix + ('x_v' if step == 1 else 'y_v'))
+        x, y = row.get({'phe': 'stage_angle_deg', 'states': 'pulse_current_ma', 'loop': 'pulse_current_ma'}.get(role, 'measured_field_g')), row.get(prefix + ('x_v' if role == 'phe' else auto['flow']['read_column']))
         if data is None or not all(isinstance(value, (int, float)) and math.isfinite(value) for value in (x, y)):
             return
-        if step == 4:
+        if role == 'states':
             data['reads'].append(dict(state=row.get('state'), pulse_ma=x, preset_g=row.get('write_target_field_g'), field_g=row.get('measured_field_g'), v=y))
-        elif step == 5:
-            data['loop'].append((x, y))
         else:
-            data[('phe', 'first', 'second')[step - 1]].append((x, y))
-        self._rte_asw_redraw(step)
+            data[role].append((x, y))
+        self._rte_asw_redraw(auto['step'])
     def _rte_asw_scan_ended(self, auto):
-        step, data = auto['step'], self.rte_asw_data
+        step, role, own, tab = auto['step'], rte_asw_role(auto), self._rte_asw(auto['tab']), auto['tab']
+        data = own.data
         data['runs'].append(str(self.__dict__.get('rte_run_folder') or ''))
         try:
-            if step == 1:
+            if role == 'phe':
                 current = auto['plan']['i_phe'] * 1e-3
                 auto['angles'] = data['angles'] = rte_asw_angles([p[0] for p in data['phe']], [p[1] / current for p in data['phe']])
-                self.thread_log(f"Auto-Switch-IP-FF: the field is along or across the current at stage {auto['angles']['first_deg']:g}° and {auto['angles']['second_deg']:g}° (PHE, sin 2α amplitude {auto['angles']['amplitude_ohm'] * 1e3:.3g} mΩ); the two SSE sweeps show which is which")
-            elif step == 3:
+                self.thread_log(f"{tab}: the field is along or across the current at stage {auto['angles']['first_deg']:g}° and {auto['angles']['second_deg']:g}° (PHE, sin 2α amplitude {auto['angles']['amplitude_ohm'] * 1e3:.3g} mΩ); the two SSE sweeps show which is which")
+            elif role == 'second':
                 found = data['sweeps'] = rte_asw_both_sweeps(data['first'], data['second'])
-                along, both = found['parallel'], (auto['angles']['first_deg'], auto['angles']['second_deg'])
+                both = auto['angles']['first_deg'], auto['angles']['second_deg']
                 auto['angles'] = data['angles'] = dict(auto['angles'], parallel_deg=both[found['parallel_scan'] - 1], perpendicular_deg=both[2 - found['parallel_scan']])
-                auto['zero_field_g'], auto['delta_v'] = round(along['zero_field_g'], 1), along['delta_v']
-                auto['states'] = rte_asw_states(auto['plan'], auto['angles']['parallel_deg'], auto['zero_field_g'])
-                self._rte_asw_keep(dict({key: data[key] for key in RTE_ASW_KEPT_DATA}, runs=list(data['runs']), zero_field_g=auto['zero_field_g'], delta_v=auto['delta_v'], i_phe=auto['plan']['i_phe'], i_2w=auto['plan']['i_2w'], frequency_hz=auto['plan']['frequency_hz'],
-                                        folder=auto['folder'], name=Path(auto['folder']).name, results=[]))
-                self.thread_log(f"Auto-Switch-IP-FF: H ∥ I is stage {auto['angles']['parallel_deg']:g}° (SSE angle {found['parallel_scan']}: the odd loop); real zero field {along['zero_field_g']:.1f} G, ΔV there {along['delta_v'] * 1e6:+.3f} µV; H ⊥ I: {found['perpendicular']['text']}; the pulses follow at H ∥ I")
-            elif step == 4:
+                self._rte_asw_found(auto, own, found['parallel'])
+                self.thread_log(f"{tab}: H ∥ I is stage {auto['angles']['parallel_deg']:g}° (SSE angle {found['parallel_scan']}: the odd loop); real zero field {found['parallel']['zero_field_g']:.1f} G, ΔV there {found['parallel']['delta_v'] * 1e6:+.3f} µV; H ⊥ I: {found['perpendicular']['text']}; the pulses follow at H ∥ I")
+            elif role == 'ahe':
+                data['sweeps'] = dict(ahe=rte_asw_ahe(data['ahe']))
+                self._rte_asw_found(auto, own, data['sweeps']['ahe'])
+                self.thread_log(f"{tab}: AHE loop at stage {auto['angles']['stage_deg']:g}°: real zero field {data['sweeps']['ahe']['zero_field_g']:.1f} G, ΔV there {data['sweeps']['ahe']['delta_v'] * 1e6:+.3f} µV; the pulses follow at the same angle")
+            elif role == 'states':
                 data['ratios'] = rte_asw_ratios(data['reads'], auto['delta_v'])
-                self.thread_log('Auto-Switch-IP-FF: switched part of ΔV: ' + (', '.join(f"±{entry['pulse_ma']:g} mA {entry['percent']:.0f} %" for entry in data['ratios']) or 'none'))
-            elif step == 5:
+                self.thread_log(f'{tab}: switched part of ΔV: ' + (', '.join(f"±{entry['pulse_ma']:g} mA {entry['percent']:.0f} %" for entry in data['ratios']) or 'none'))
+            elif role == 'loop':
                 data['loop_opening'] = rte_asw_loop_opening(data['loop'], auto['delta_v'])
-            if step >= 3:
+            if data.get('sweeps'):
                 self._rte_asw_save(auto)
             self._rte_asw_redraw()
             self._rte_asw_show()
         except Exception as error:      # the workflow must end, or the tab stays locked
-            self.thread_log(f'Auto-Switch-IP-FF: after scan {step}: {error!r}')
+            self.thread_log(f'{tab}: after scan {step}: {error!r}')
             self._rte_asw_end(f"ended after scan {step} of {auto['count']}: {error}", dialog=True)
             self._rte_asw_save(auto)
             self._rte_asw_redraw()
@@ -12744,42 +12802,52 @@ class RTEPanel(PPMSPanel):
             self._rte_asw_end('completed')
             return
         self.root.after(RTE_AUTO_GAP_MS, lambda: self._rte_asw_next(auto))
+    def _rte_asw_found(self, auto, own, along):
+        # The real zero field and ΔV are known: the pulse scans' states, and what Repeat switch needs.
+        data, plan = own.data, auto['plan']
+        auto['zero_field_g'], auto['delta_v'] = round(along['zero_field_g'], 1), along['delta_v']
+        auto['states'] = rte_asw_states(plan, rte_asw_pulse_angle(auto['angles']), auto['zero_field_g'])
+        self._rte_asw_keep(own, dict({key: data[key] for key in rte_asw_kept_data(own.flow)}, **{key: plan[key] for key in own.flow['currents']}, runs=list(data['runs']), zero_field_g=auto['zero_field_g'], delta_v=auto['delta_v'],
+                                     frequency_hz=plan['frequency_hz'], folder=auto['folder'], name=Path(auto['folder']).name, results=[]))
     def _rte_asw_save(self, auto):
-        data = self.rte_asw_data
-        summary = dict(program='Transport_RT, Auto-Switch-IP-FF', settings=dict(auto['plan']['texts'], frequency_hz=auto['plan']['frequency_hz'], phe_field_g=RTE_ASW_PHE_FIELD_G, sse_range_a=RTE_ASW_SSE_RANGE), scans_done=auto['step'], switch_scans_chosen=list(auto['plan']['switch']), runs=data['runs'], angles=data.get('angles'),
+        data, flow, plan = self._rte_asw(auto['tab']).data, auto['flow'], auto['plan']
+        taken = ({'phe_field_g': flow['phe_field_g'], 'sse_range_a': flow['ranges']['first']}, {'phe_points': data['phe'], 'sse_angle_1_points': data['first'], 'sse_angle_2_points': data['second']}) if 'phe' in data else ({'ahe_range_a': flow['ranges']['ahe']}, {'ahe_points': data['ahe']})
+        summary = dict(program=f"Transport_RT, {auto['tab']}", settings=dict(plan['texts'], frequency_hz=plan['frequency_hz'], **taken[0]), scans_done=auto['step'], switch_scans_chosen=list(plan['switch']), runs=data['runs'], angles=data.get('angles'),
                        real_zero_field_g=auto.get('zero_field_g'), delta_v_at_real_zero_field_v=auto.get('delta_v'), sweeps=data.get('sweeps'), switch_reads=data['reads'], switch_ratios=data.get('ratios'),
                        switch_ratio='|V(+pulse) - V(-pulse)| / |delta V|, both pulses after one field preset', pulses_in_compliance_ma=data['compliance'], pulses_compliance_not_read_ma=data['compliance_unread'], loop=data['loop'], loop_opening_percent=data.get('loop_opening'),
-                       repeat_of=auto.get('repeat_of'), phe_points=data['phe'], sse_angle_1_points=data['first'], sse_angle_2_points=data['second'])
+                       repeat_of=auto.get('repeat_of'), **taken[1])
         try:
             Path(auto['summary']).write_text(json.dumps(summary, indent=1, ensure_ascii=False), encoding='utf-8')
         except OSError as error:
-            self.thread_log(f'Auto-Switch-IP-FF: the summary could not be saved ({error})')
-    def _rte_asw_show(self, ended=''):
-        if self.__dict__.get('rte_asw_value_vars') is None:
+            self.thread_log(f"{auto['tab']}: the summary could not be saved ({error})")
+    def _rte_asw_show(self, ended='', tab=None):
+        own = self._rte_asw(tab)
+        if own is None:
             return
         auto = self.__dict__.get('rte_auto') or {}
-        auto = auto if auto.get('kind') == 'switch' else {}
-        said = rte_asw_status(len(RTE_ASW_SHOWN) + 1 if ended == 'completed' else auto.get('step', 0), auto.get('share', 0.0), auto)
-        self.rte_asw_now.set(f"Finished: {len(auto['scans'])} scan{'s' * (len(auto['scans']) > 1)} and the summary saved" if ended == 'completed' else f'Workflow {ended}' if ended else said['now'])
-        self.rte_asw_bar.configure(value=100 * said['whole'])
-        for index, label in enumerate(self.rte_asw_value_labels):
-            self.rte_asw_value_vars[index].set(said['values'][index])
-            self.rte_asw_detail_vars[index].set(said['details'][index])
+        auto = auto if auto.get('tab') == own.tab else {}
+        said = rte_asw_status(own.flow, len(own.flow['roles']) + 1 if ended == 'completed' else auto.get('step', 0), auto.get('share', 0.0), auto)
+        own.now.set(f"Finished: {len(auto['scans'])} scan{'s' * (len(auto['scans']) > 1)} and the summary saved" if ended == 'completed' else f'Workflow {ended}' if ended else said['now'])
+        own.bar.configure(value=100 * said['whole'])
+        for index, label in enumerate(own.value_labels):
+            own.value_vars[index].set(said['values'][index])
+            own.detail_vars[index].set(said['details'][index])
             label.configure(foreground=RTE_AUTO_STATE_COLOURS[said['states'][index]])
     def _rte_asw_end(self, text, dialog=False):
         auto = self.__dict__.get('rte_auto')
         if not auto:
             return
+        own = self._rte_asw(auto['tab'])
         try:
             self._rte_asw_show(text)
-            line = rte_asw_result_line(self.rte_asw_data)
-            if line and self.__dict__.get('rte_asw_kept'):
-                self.rte_asw_kept['results'].append(line)
+            line = rte_asw_result_line(own.data)
+            if line and own.kept:
+                own.kept['results'].append(line)
         finally:
             self.rte_auto = None
         if self.closing or self.rte_closed:
             return
-        if self.__dict__.get('rte_measurement') in RTE_ASW_TABS:
+        if self.__dict__.get('rte_measurement') == auto['tab']:
             mode, boxes = auto['saved']
             self.ppms_simple_mode.set(mode)
             self._rte_mode_changed()
@@ -12787,10 +12855,10 @@ class RTEPanel(PPMSPanel):
             self._rte_show_state_rows()
             if text == 'completed':
                 self._ppms_apply_selected_harmonic('830_a')     # SR830-1 back on the harmonic its box shows
-        self.thread_log(f'Auto-Switch-IP-FF {text}')
+        self.thread_log(f"{auto['tab']} {text}")
         self._update_ppms_control_ui()
         if dialog:
-            self._rte_dialog('Auto-Switch-IP-FF', f'The workflow {text}.\n\nThe scans run so far are saved in {auto["folder"]}.')
+            self._rte_dialog(auto['tab'], f'The workflow {text}.\n\nThe scans run so far are saved in {auto["folder"]}.')
     def _rte_apply_pulse(self):
         title = f'{self.ppms_page_name} pulse'
         try:
@@ -14504,32 +14572,52 @@ def rte_auto_status(step: int, stage_range, fields_count: int, fraction: float =
         now = RTE_AUTO_START_TEXT if step < 1 else "Finished"
     return dict(states=states, values=tuple(f"{100 * fraction:.0f} %" if state == "running" else state for state in states), details=details, whole=whole,
                 whole_text=f"{100 * whole:.0f} %" if step else "not started", centre=f"stage {stage_range[2]:g}°" if stage_range else "--", now=now)
-RTE_ASW_TABS = ("Auto-Switch-IP-FF",)
-RTE_ASW_SHOWN = ("PHE", "SSE, angle 1", "SSE, angle 2", "Switch", "Switch loop")
-RTE_ASW_SWITCH_STEPS = (4, 5)
-RTE_ASW_RUN_NAMES = ("PHE", "SSE", "SSE", "Switch-IP", "Switch-IP")     # the SSE runs with their stage angle: SSE_-89deg_<date>_<time>
-RTE_ASW_SCANS = (dict(mode="Angle+Field", harmonic="1", settle_s="0.5", acquire_s="2"),
-                 dict(mode="Field", harmonic="2", settle_s="0.5", acquire_s="2"),
-                 dict(mode="Field", harmonic="2", settle_s="0.5", acquire_s="2"),
-                 dict(mode="Switch", harmonic="2", settle_s="10", acquire_s="10"),
-                 dict(mode="Switch-loop", harmonic="2", settle_s="10", acquire_s="10"))
-RTE_ASW_PHE_FIELD_G = "1000"
-RTE_ASW_PHE_RANGE = ("0", "-360", "5")
-RTE_ASW_SSE_RANGE = ("-2", "2", "0.05")
-RTE_ASW_DEFAULTS = dict(i_phe="0.5", i_2w="1.5", preset_g="500", max_ma="6", pulses="2, 4, 6", pulse_us="50", loop_max="6", loop_step="2")
-RTE_ASW_BOXES = (("i_phe", "I_PHE:", "mA"), ("i_2w", "I_2ω:", "mA"), ("preset_g", "Field ±:", "G"),
-                 ("max_ma", "Max pulse:", "mA"), ("pulses", "Pulses ±:", "mA"), ("pulse_us", "Pulse:", "µs"), ("loop_max", "Loop ±:", "mA"), ("loop_step", "Loop step:", "mA"))
+RTE_ASW_PULSE_BOXES = (("preset_g", "Field ±:", "G"), ("max_ma", "Max pulse:", "mA"), ("pulses", "Pulses ±:", "mA"), ("pulse_us", "Pulse:", "µs"), ("loop_max", "Loop ±:", "mA"), ("loop_step", "Loop step:", "mA"))
+RTE_ASW_FLOWS = {
+    "Auto-Switch-IP-FF": dict(
+        roles=("phe", "first", "second", "states", "loop"), shown=("PHE", "SSE, angle 1", "SSE, angle 2", "Switch", "Switch loop"),
+        run_names=("PHE", "SSE", "SSE", "Switch-IP", "Switch-IP"),       # the SSE runs with their stage angle: SSE_-89deg_<date>_<time>
+        scans=(dict(mode="Angle+Field", harmonic="1", settle_s="0.5", acquire_s="2"), dict(mode="Field", harmonic="2", settle_s="0.5", acquire_s="2"), dict(mode="Field", harmonic="2", settle_s="0.5", acquire_s="2"),
+               dict(mode="Switch", harmonic="2", settle_s="10", acquire_s="10"), dict(mode="Switch-loop", harmonic="2", settle_s="10", acquire_s="10")),
+        phe_field_g="1000", ranges=dict(phe=("0", "-360", "5"), first=("-2", "2", "0.05"), second=("-2", "2", "0.05")), turns_deg=(360.0, 180.0, 90.0, 90.0, 0.0),
+        currents=("i_phe", "i_2w"), read_current="i_2w", read_current_name="I_2ω", read_column="y_v", reads="X for the PHE, Y for V_2ω",
+        boxes=(("i_phe", "I_PHE:", "mA"), ("i_2w", "I_2ω:", "mA"), *RTE_ASW_PULSE_BOXES),
+        defaults=dict(i_phe="0.5", i_2w="1.5", preset_g="500", max_ma="6", pulses="2, 4, 6", pulse_us="50", loop_max="6", loop_step="2"),
+        found="PHE/SSE", first_scans="PHE, SSE at two angles", folder="AutoSwitchIP-FF", setting="auto_switch_ip_ff", loop_name="H ∥ I loop", angle_name="H ∥ I at stage", pulse_place="at the H ∥ I angle", detail_chars=19,
+        plot_titles=("1  PHE: V_ω (SR830-1 X) vs stage angle", "2  SSE at angle 1: V_2ω (SR830-1 Y) vs field", "3  SSE at angle 2: V_2ω (SR830-1 Y) vs field",
+                     "4  Switch: V_2ω after each field and pulse", "5  Switch loop: V_2ω vs pulse current")),
+    "Auto-Switch-OOP-FF": dict(
+        roles=("ahe", "states", "loop"), shown=("AHE", "Switch", "Switch loop"), run_names=("AHE", "Switch-OOP", "Switch-OOP"),
+        scans=(dict(mode="Field", harmonic="1", settle_s="0.5", acquire_s="2"), dict(mode="Switch", harmonic="1", settle_s="10", acquire_s="10"), dict(mode="Switch-loop", harmonic="1", settle_s="10", acquire_s="10")),
+        ranges=dict(ahe=("-3", "3", "0.1")), turns_deg=(0.0, 0.0, 0.0),
+        currents=("i_ahe",), read_current="i_ahe", read_current_name="I_AHE", read_column="x_v", reads="X, V_ω",
+        boxes=(("i_ahe", "I_AHE:", "mA"), ("stage", "H ⊥ film:", "°"), *RTE_ASW_PULSE_BOXES),
+        defaults=dict(i_ahe="0.5", stage="-360", preset_g="600", max_ma="16", pulses="2, 4, 6, 8, 10, 12, 14, 16", pulse_us="1000", loop_max="16", loop_step="2"),
+        found="AHE", first_scans="AHE", folder="AutoSwitchOOP-FF", setting="auto_switch_oop_ff", loop_name="AHE loop", angle_name="H ⊥ film at stage", pulse_place="at the AHE's stage angle", detail_chars=30,
+        plot_titles=("1  AHE: V_ω (SR830-1 X) vs field", "2  Switch: V_ω after each field and pulse", "3  Switch loop: V_ω vs pulse current")),
+}
+RTE_ASW_TABS = tuple(RTE_ASW_FLOWS)
 RTE_ASW_MAX_PULSES = 20
-RTE_ASW_DETAIL_CHARS = 19
 RTE_ASW_STAGE_TOLERANCE_DEG = 0.1
 RTE_ASW_MIN_ODD_FACTOR = 1.5
 RTE_ASW_FIRST_HIGHEST_DEG = 5.0
 RTE_ASW_MAX_ZERO_G = 150.0       # a loop centre further out is not believed (saved sweeps: -8 to -102 G)
-RTE_ASW_PLOT_TITLES = ("1  PHE: V_ω (SR830-1 X) vs stage angle", "2  SSE at angle 1: V_2ω (SR830-1 Y) vs field", "3  SSE at angle 2: V_2ω (SR830-1 Y) vs field",
-                       "4  Switch: V_2ω after each field and pulse", "5  Switch loop: V_2ω vs pulse current")
 RTE_ASW_BLUE = "#1f5fa6"
 RTE_ASW_RED = "#c0392b"
 RTE_ASW_GREY = "#7f8c8d"
+class RteAswTab:
+    """What one Auto-Switch tab has of its own: its boxes, buttons, plots, results (data) and kept results."""
+def rte_asw_switch_steps(flow) -> tuple:
+    """The numbers of the two pulse scans, Switch-4 and Switch-5 or Switch-2 and Switch-3."""
+    return tuple(number for number, role in enumerate(flow["roles"], 1) if role in ("states", "loop"))
+def rte_asw_role(auto) -> str:
+    return auto["flow"]["roles"][auto["step"] - 1]
+def rte_asw_pulse_angle(angles) -> float:
+    return angles["stage_deg"] if "stage_deg" in angles else angles["parallel_deg"]
+def rte_asw_read_loop(data) -> dict:
+    """The loop the switching is compared with: H ∥ I of the SSE sweeps, or the AHE's; {} before it is measured."""
+    sweeps = data.get("sweeps") or {}
+    return sweeps.get("parallel") or sweeps.get("ahe") or {}
 def rte_asw_angles(stages_deg, resistances) -> dict:
     """The two stage angles, 90° apart, at which the field is along and across the current, from the 1ω scan: the zeros of
     R_PHE sin 2α, α = -stage - α0.  Which is which needs the sign of R_PHE, so it is judged from the sweeps (rte_asw_both_sweeps);
@@ -14619,6 +14707,32 @@ def rte_asw_both_sweeps(first, second) -> dict:
     except ValueError as error:
         other = dict(text=str(error))
     return dict(parallel=found, perpendicular=other, parallel_scan=number, mismatch_odd_even_v=shapes)
+def rte_asw_ahe(points) -> dict:
+    """The AHE loop's real zero field and ΔV there.  ValueError, and no pulse is sent, where the sweep is not an open loop, odd about
+    its centre and closed at its ends (a drift, or a field too small to turn M over, opens the ends).  Checked on the AHE runs of
+    B24B (2026-11-28 and 29): zero fields -51 to -79 G, ends apart by under 1 % of ΔV.  Review, 2026-12-23: one bad reading of the
+    loop's height moved the zero field by up to 200 G, so each reading is the median of three neighbours (a loop's steps stay where
+    they are; not for the SSE sweeps, whose real peaks are one or two points wide), noise alone passed now and then, and a gaussmeter
+    at the end of its range moved the zero field."""
+    points = list(points)
+    fields, values = [field for field, _value in points], [value for _field, value in points]
+    points = [(field, sorted(values[n - 1:n + 2])[1] if 0 < n < len(points) - 1 else values[n]) for n, field in enumerate(fields)]
+    down, up = rte_asw_branches(points)
+    steps, bends = sorted(abs(b - a) for a, b in zip(fields, fields[1:])), sorted(abs(a - 2.0 * b + c) for a, b, c in zip(values, values[1:], values[2:]))
+    for end in (min(fields), max(fields)):
+        if sum(abs(field - end) < 0.2 * steps[len(steps) // 2] for field in fields) > 3:       # the turn, or the start and the end: up to 3
+            raise ValueError(f"the LS475 reads {end:.0f} G at several currents in a row: is its range large enough for this sweep?")
+    noise = 1.4826 * bends[len(bends) // 2] / math.sqrt(6.0)
+    odd, even = (rte_asw_mismatch(down, up, kind) for kind in (True, False))
+    found = rte_asw_sweep(points, True)
+    apart = max(abs(rte_asw_at(down, field) - rte_asw_at(up, field)) for field in (max(down[0][0], up[0][0]), min(down[-1][0], up[-1][0])))
+    if not (even > RTE_ASW_MIN_ODD_FACTOR * odd and abs(found["delta_v"]) > max(RTE_ASW_MIN_DELTA_V, 2.0 * odd, RTE_ASW_MIN_NOISE_FACTOR * noise)):
+        raise ValueError(f"the AHE sweep is not an open loop (ΔV {found['delta_v'] * 1e6:+.3f} µV at its centre, odd / even mismatch {odd * 1e6:.3f}/{even * 1e6:.3f} µV), so there is no ΔV to compare the switching with")
+    if not abs(found["delta_v"]) > RTE_ASW_MIN_CLOSED_FACTOR * apart:
+        raise ValueError(f"the AHE loop is not closed at its ends (its branches are {apart * 1e6:.3f} µV apart there, ΔV {found['delta_v'] * 1e6:+.3f} µV): a drift, or the field does not turn all of M over")
+    return dict(found, mismatch_odd_even_v=(odd, even), ends_apart_v=apart, noise_v=noise)
+RTE_ASW_MIN_CLOSED_FACTOR = 5.0
+RTE_ASW_MIN_NOISE_FACTOR = 5.0
 RTE_ASW_MIN_DELTA_V = 5e-8      # 50 nV: the readings' noise is 10-40 nV
 def rte_asw_states(plan, angle_deg, zero_g) -> tuple:
     """The Switch scan's states: for each amplitude the field preset (+, -, + ...; no pulse), then +pulse and -pulse at the real zero field."""
@@ -14646,35 +14760,40 @@ def rte_asw_pulses_to(largest, step):
     if not (math.isfinite(largest) and math.isfinite(step) and largest > 0.0 and step > 0.0) or largest / step > 1000.0:
         return None
     return [step * number for number in range(1, math.ceil(largest / step - 1e-9))] + [largest]
-RTE_ASW_KEPT_DATA = ("phe", "first", "second", "angles", "sweeps")
-def rte_asw_new_data(plan, kept=None) -> dict:
-    data = dict(phe=[], first=[], second=[], reads=[], loop=[], compliance=[], compliance_unread=[], runs=[], plan=plan)
+def rte_asw_kept_data(flow) -> tuple:
+    return (*(role for role in flow["roles"] if role not in ("states", "loop")), "angles", "sweeps")
+def rte_asw_new_data(flow, plan, kept=None) -> dict:
+    data = dict({role: [] for role in flow["roles"] if role != "states"}, reads=[], compliance=[], compliance_unread=[], runs=[], plan=plan)
     if kept:
-        data.update({key: kept[key] for key in RTE_ASW_KEPT_DATA}, runs=list(kept["runs"]), earlier=list(kept["results"]))
+        data.update({key: kept[key] for key in rte_asw_kept_data(flow)}, runs=list(kept["runs"]), earlier=list(kept["results"]))
     return data
-def rte_asw_kept_line(kept) -> str:
+def rte_asw_kept_line(flow, kept) -> str:
     if not kept:
-        return "No PHE/SSE results kept: run Start scan, or load a run"
-    return f"Kept: H ∥ I {kept['angles']['parallel_deg']:g}°, zero {kept['zero_field_g']:g} G, ΔV {kept['delta_v'] * 1e6:+.3f} µV ({kept['name']})"
-def rte_asw_kept_from(summary, folder) -> dict:
-    """The PHE and SSE results of a saved summary; ValueError where it has none that a pulse may follow."""
+        return f"No {flow['found']} results kept: run Start scan, or load a run"
+    return f"Kept: {'stage' if 'stage_deg' in kept['angles'] else 'H ∥ I'} {rte_asw_pulse_angle(kept['angles']):g}°, zero {kept['zero_field_g']:g} G, ΔV {kept['delta_v'] * 1e6:+.3f} µV ({kept['name']})"
+def rte_asw_kept_from(tab, flow, summary, folder) -> dict:
+    """The kept results of a saved summary; ValueError where it has none that a pulse may follow."""
     number = lambda value: isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-    if not isinstance(summary, dict) or not str(summary.get("program", "")).endswith("Auto-Switch-IP-FF"):
-        raise ValueError("this is not a summary of Auto-Switch-IP-FF")
+    if not isinstance(summary, dict) or not str(summary.get("program", "")).endswith(tab):
+        raise ValueError(f"this is not a summary of {tab}")
     angles, sweeps, zero, delta_v = summary.get("angles"), summary.get("sweeps"), summary.get("real_zero_field_g"), summary.get("delta_v_at_real_zero_field_v")
-    along = sweeps.get("parallel") if isinstance(sweeps, dict) else None
-    if not (isinstance(angles, dict) and all(number(angles.get(key)) for key in ("first_deg", "second_deg", "parallel_deg", "perpendicular_deg")) and isinstance(along, dict) and all(number(along.get(key)) for key in ("zero_field_g", "delta_v"))
-            and len(along.get("levels_v") or ()) == 2 and all(number(value) for value in along["levels_v"]) and sweeps.get("parallel_scan") in (1, 2) and isinstance(sweeps.get("perpendicular"), dict) and number(zero) and number(delta_v) and delta_v):
-        raise ValueError("it has no H ∥ I angle, real zero field and ΔV: its PHE and SSE sweeps were not finished, or did not show them")
-    if not -360.0 <= angles["parallel_deg"] <= RTE_ASW_FIRST_HIGHEST_DEG or abs(zero) > RTE_ASW_MAX_ZERO_G:
-        raise ValueError(f"its H ∥ I angle ({angles['parallel_deg']:g}°) or real zero field ({zero:g} G) is outside what this workflow can find")
+    ahe = "ahe" in flow["roles"]
+    along = sweeps.get("ahe" if ahe else "parallel") if isinstance(sweeps, dict) else None
+    if not (isinstance(angles, dict) and all(number(angles.get(key)) for key in (("stage_deg",) if ahe else ("first_deg", "second_deg", "parallel_deg", "perpendicular_deg"))) and isinstance(along, dict) and all(number(along.get(key)) for key in ("zero_field_g", "delta_v"))
+            and len(along.get("levels_v") or ()) == 2 and all(number(value) for value in along["levels_v"]) and (ahe or sweeps.get("parallel_scan") in (1, 2) and isinstance(sweeps.get("perpendicular"), dict)) and number(zero) and number(delta_v) and delta_v):
+        raise ValueError("it has no real zero field and ΔV: its AHE scan was not finished, or did not show them" if ahe else "it has no H ∥ I angle, real zero field and ΔV: its PHE and SSE sweeps were not finished, or did not show them")
+    angle = rte_asw_pulse_angle(angles)
+    if not -NEWMARK_CABLE_LIMIT_DEG <= angle <= (NEWMARK_CABLE_LIMIT_DEG if ahe else RTE_ASW_FIRST_HIGHEST_DEG) or abs(zero) > RTE_ASW_MAX_ZERO_G:
+        raise ValueError(f"its {'stage' if ahe else 'H ∥ I'} angle ({angle:g}°) or real zero field ({zero:g} G) is outside what this workflow can find")
     points = lambda key: [(point[0], point[1]) for point in summary.get(key) or [] if len(point) == 2 and all(number(value) for value in point)]
     typed = summary.get("settings") or {}
-    currents = {key: float(typed.get(key, "nan")) for key in ("i_phe", "i_2w")}
+    currents = {key: float(typed.get(key, "nan")) for key in flow["currents"]}
     if not all(math.isfinite(value) and value > 0.0 for value in currents.values()):
         raise ValueError("the read currents of its scans are missing")
-    return dict(currents, frequency_hz=float(typed["frequency_hz"]) if "frequency_hz" in typed else None, phe=points("phe_points"), first=points("sse_angle_1_points"), second=points("sse_angle_2_points"), angles=angles, sweeps=sweeps, zero_field_g=zero, delta_v=delta_v,
-                runs=list(summary.get("runs") or [])[:3], folder=str(folder), name=Path(folder).name, results=[])
+    first = rte_asw_switch_steps(flow)[0] - 1        # how many runs come before the pulses
+    return dict(currents, **{role: points(RTE_ASW_POINTS[role]) for role in flow["roles"][:first]}, frequency_hz=float(typed["frequency_hz"]) if "frequency_hz" in typed else None, angles=angles, sweeps=sweeps, zero_field_g=zero, delta_v=delta_v,
+                runs=list(summary.get("runs") or [])[:first], folder=str(folder), name=Path(folder).name, results=[])
+RTE_ASW_POINTS = dict(phe="phe_points", first="sse_angle_1_points", second="sse_angle_2_points", ahe="ahe_points")      # their names in the summary
 def rte_asw_result_line(data) -> str:
     """One line for a switching run: its conditions and switched parts, to compare it with the next ones."""
     ratios, plan, opening = data.get("ratios") or [], data.get("plan") or {}, data.get("loop_opening")
@@ -14684,34 +14803,41 @@ def rte_asw_loop_opening(loop, delta_v):
     """The switch loop's opening at 0 mA as a part of |ΔV| in %; None when it has no two reads at 0 mA."""
     at_zero = [value for pulse, value in loop if abs(pulse) < 1e-9]
     return 100.0 * abs((at_zero[0] - at_zero[-1]) / delta_v) if len(at_zero) >= 2 else None
-def rte_asw_seconds(plan) -> list:
-    """The least time of each scan: its points' settle and read, the field's steadying in the SSE scans, and the stage's turning."""
-    points = (abs(float(RTE_ASW_PHE_RANGE[1]) - float(RTE_ASW_PHE_RANGE[0])) / float(RTE_ASW_PHE_RANGE[2]) + 1,
-              *[2 * (float(RTE_ASW_SSE_RANGE[1]) - float(RTE_ASW_SSE_RANGE[0])) / float(RTE_ASW_SSE_RANGE[2]) + 1] * 2, 3 * len(plan["pulses"]), plan["loop_points"])
-    turns = (360.0, 180.0, 90.0, 90.0, 0.0)
+def rte_asw_seconds(flow, plan) -> list:
+    """The least time of each scan: its points' settle and read, the field's steadying in a Field scan, and the stage's turning."""
+    points = dict(states=3 * len(plan["pulses"]), loop=plan["loop_points"])
+    for role, limits in flow["ranges"].items():
+        start, end, step = map(float, limits)
+        points[role] = (1 if role == "phe" else 2) * abs(end - start) / step + 1
     field_s = STFMR_FIELD_SETTLE_REQUIRED_SAMPLES * RTE_FIELD_SETTLE_POLL_S     # each step of a Field scan waits for steady LS475 readings
-    return [count * (float(scan["settle_s"]) + float(scan["acquire_s"]) + (field_s if scan["mode"] == "Field" else 0.0)) + turn / NEWMARK_SPEED_DEG_S for count, scan, turn in zip(points, RTE_ASW_SCANS, turns)]
-def rte_asw_status(step: int, fraction: float, auto) -> dict:
+    return [points[role] * (float(scan["settle_s"]) + float(scan["acquire_s"]) + (field_s if scan["mode"] == "Field" else 0.0)) + turn / NEWMARK_SPEED_DEG_S for role, scan, turn in zip(flow["roles"], flow["scans"], flow["turns_deg"])]
+def rte_asw_status(flow, step: int, fraction: float, auto) -> dict:
     """The status box: each scan's state, large value and grey line; the workflow's share (by the scans' times); what happens now."""
-    count, fraction = len(RTE_ASW_SHOWN), min(1.0, max(0.0, float(fraction)))
+    count, fraction = len(flow["shown"]), min(1.0, max(0.0, float(fraction)))
     seconds = auto.get("seconds") or [1.0] * count
     whole = (sum(seconds[:step - 1]) + seconds[step - 1] * fraction) / sum(seconds) if 1 <= step <= count else float(step > count)
     states = tuple("running" if number == step else "done" if number < step else "waiting" for number in range(1, count + 1))
     plan, angles = auto.get("plan") or {}, auto.get("angles") or {}
     which = {angles.get("parallel_deg"): " (H ∥ I)", angles.get("perpendicular_deg"): " (H ⊥ I)"} if "parallel_deg" in angles else {}
     at = lambda key: f"stage {angles[key]:g}°{which.get(angles[key], '')}" if key in angles else "angle from the PHE"
+    span = lambda role, unit: f"{flow['ranges'][role][0]}{unit} to {flow['ranges'][role][1]}{unit}"
     zero = f"at {auto['zero_field_g']:g} G" if auto.get("zero_field_g") is not None else "at the real zero"
-    details = (f"{RTE_ASW_PHE_FIELD_G} G, {RTE_ASW_PHE_RANGE[0]}° to {RTE_ASW_PHE_RANGE[1]}°", at("first_deg"), at("second_deg"),
-               f"±{', '.join(f'{value:g}' for value in plan['pulses'])} mA {zero}" if plan else "pulses at the real zero", f"±{plan['loop_max']:g} mA {zero}" if plan else "pulses at the real zero")
-    now = f"Scan {step}/{count}, {RTE_ASW_SHOWN[step - 1]}: {100 * fraction:.0f} %; whole workflow {100 * whole:.0f} %" if 1 <= step <= count else RTE_AUTO_START_TEXT if step < 1 else "Finished"
-    left_out = [number for number in RTE_ASW_SWITCH_STEPS if number not in plan.get("switch", RTE_ASW_SWITCH_STEPS)]
+    said = dict(states=f"±{', '.join(f'{value:g}' for value in plan['pulses'])} mA {zero}" if plan else "pulses at the real zero", loop=f"±{plan['loop_max']:g} mA {zero}" if plan else "pulses at the real zero")
+    if "phe" in flow["roles"]:
+        said.update(phe=f"{flow['phe_field_g']} G, {span('phe', '°')}", first=at("first_deg"), second=at("second_deg"))
+    else:
+        said["ahe"] = span("ahe", " A") + (f", stage {angles['stage_deg']:g}°" if angles else "")
+    details = tuple(said[role] for role in flow["roles"])
+    now = f"Scan {step}/{count}, {flow['shown'][step - 1]}: {100 * fraction:.0f} %; whole workflow {100 * whole:.0f} %" if 1 <= step <= count else RTE_AUTO_START_TEXT if step < 1 else "Finished"
+    left_out = [number for number in rte_asw_switch_steps(flow) if number not in plan.get("switch", rte_asw_switch_steps(flow))]
     return dict(states=states, values=tuple("not run" if number in left_out else f"{100 * fraction:.0f} %" if state == "running" else state for number, state in enumerate(states, 1)), details=details, whole=whole, now=now)
-def rte_asw_draw(canvas, number, data, grid) -> None:
-    """Plot ``number`` of the tab (1 PHE, 2 and 3 SSE, 4 Switch, 5 Switch loop, 6 the results' text) from the workflow's data."""
+def rte_asw_draw(canvas, flow, number, data, grid) -> None:
+    """Plot ``number`` of the tab (its scans in their order, then the results' text) from the workflow's data."""
+    role, y_name, loop_text = (*flow["roles"], "results")[number - 1], "XY"[flow["read_column"] == "y_v"], f"- - ΔV of the {flow['loop_name']}"
     angles, sweeps = data.get("angles") or {}, data.get("sweeps") or {}
     judged = {sweeps.get("parallel_scan"): "parallel", 3 - sweeps["parallel_scan"]: "perpendicular"} if "parallel_scan" in sweeps else {}
-    left_out = {} if number in (data.get("plan") or {}).get("switch", RTE_ASW_SWITCH_STEPS) else dict(empty=f"Switch-{number} was not ticked")
-    if number == 1:
+    left_out = {} if number in (data.get("plan") or {}).get("switch", rte_asw_switch_steps(flow)) else dict(empty=f"Switch-{number} was not ticked")
+    if role == "phe":
         points, fit, curve = data.get("phe") or [], angles.get("fit"), []
         current = (data.get("plan") or {}).get("i_phe", 0.0) * 1e-3
         if fit:
@@ -14722,51 +14848,55 @@ def rte_asw_draw(canvas, number, data, grid) -> None:
         marks = [(angles[key], colour) for key, _name, colour in named] if angles else []
         header = [(f"{name} at {angles[key]:g}°", colour) for key, name, colour in named] if angles else []
         rte_asw_draw_plot(canvas, [dict(points=curve, color="#222222", line=True), dict(points=points, color=RTE_ASW_GREY, marker="o", hollow=True)], "Stage angle (°)", "X", grid, header, x_range=(-360.0, 0.0), angle=True, marks=marks)
-    elif number in (2, 3):
-        name = judged.get(number - 1, "")
-        points, found = data.get("first" if number == 2 else "second") or [], sweeps.get(name) or {}
+    elif role in ("first", "second", "ahe"):
+        name = "ahe" if role == "ahe" else judged.get(number - 1, "")
+        points, found = data.get(role) or [], sweeps.get(name) or {}
         try:
             down, up = rte_asw_branches(points)
         except ValueError:
             down, up = points, []
-        header = [(f"H {'∥' if name == 'parallel' else '⊥'} I", "#c00000")] if name else []
+        header = [(f"H {'∥' if name == 'parallel' else '⊥'} I", "#c00000")] if name in ("parallel", "perpendicular") else []
         header += [("field down", RTE_ASW_BLUE), ("field up", RTE_ASW_RED)] if up else []
         if "zero_field_g" in found:
             header.append((f"zero field {found['zero_field_g']:.1f} G, ΔV = {found['delta_v'] * 1e6:+.2f} µV", "#222222"))
-        rte_asw_draw_plot(canvas, [dict(points=down, color=RTE_ASW_BLUE, line=True, marker="o"), dict(points=up, color=RTE_ASW_RED, line=True, marker="o")], "Field (G)", "Y", grid, header,
+        rte_asw_draw_plot(canvas, [dict(points=down, color=RTE_ASW_BLUE, line=True, marker="o"), dict(points=up, color=RTE_ASW_RED, line=True, marker="o")], "Field (G)", y_name, grid, header,
                           marks=[(found["zero_field_g"], "#222222")] if "zero_field_g" in found else (), bar=(found["zero_field_g"], *found["levels_v"]) if "zero_field_g" in found else None)
-    elif number == 4:
-        reads, levels, preset = data.get("reads") or [], (sweeps.get("parallel") or {}).get("levels_v") or (), (data.get("plan") or {}).get("preset_g", 500.0)
+    elif role == "states":
+        reads, levels, preset = data.get("reads") or [], rte_asw_read_loop(data).get("levels_v") or (), (data.get("plan") or {}).get("preset_g", 500.0)
         series = [dict(points=[(read["state"], read["v"]) for read in reads], color="#9aa3ad", line=True)]
         for read in reads:
             n = read["state"]
             pulse, up = read["pulse_ma"], (read["preset_g"] or 0.0) > 0.0
             series.append(dict(points=[(n, read["v"])], color=RTE_ASW_GREY if not pulse else RTE_ASW_RED if pulse > 0 else RTE_ASW_BLUE, marker=("^" if up else "v") if not pulse else "o", hollow=not pulse, size=6))
         count = max(3 * len((data.get("plan") or {}).get("pulses") or (1,)), len(reads))
-        notes = [(entry["state"] + 1, f"±{entry['pulse_ma']:g} mA: {entry['percent']:.0f} %") for entry in (rte_asw_ratios(reads, (sweeps.get("parallel") or {}).get("delta_v") or float("inf")))] if levels else []
-        rte_asw_draw_plot(canvas, series, "Read number", "Y", grid, [(f"△ +{preset:g} G  ▽ -{preset:g} G", RTE_ASW_GREY), ("● +pulse", RTE_ASW_RED), ("● -pulse", RTE_ASW_BLUE), ("- - ΔV of the H ∥ I loop", "#555555")] if reads else [],
+        notes = [(entry["state"] + 1, f"±{entry['pulse_ma']:g} mA: {entry['percent']:.0f} %") for entry in (rte_asw_ratios(reads, rte_asw_read_loop(data).get("delta_v") or float("inf")))] if levels else []
+        rte_asw_draw_plot(canvas, series, "Read number", y_name, grid, [(f"△ +{preset:g} G  ▽ -{preset:g} G", RTE_ASW_GREY), ("● +pulse", RTE_ASW_RED), ("● -pulse", RTE_ASW_BLUE), (loop_text, "#555555")] if reads else [],
                           x_range=(0.5, count + 0.5), whole_numbers=True, marks=[(3 * n + 0.5, "#b0b0b0") for n in range(1, count // 3)], levels=levels if reads else (), notes=notes, **left_out)
-    elif number == 5:
-        loop, levels = data.get("loop") or [], (sweeps.get("parallel") or {}).get("levels_v") or ()
+    elif role == "loop":
+        loop, levels = data.get("loop") or [], rte_asw_read_loop(data).get("levels_v") or ()
         lowest = min(range(len(loop)), key=lambda index: loop[index][0]) if loop else 0
         reach = (data.get("plan") or {}).get("loop_max", 6.0)
-        header = [("+ to -", RTE_ASW_BLUE), ("- to +", RTE_ASW_RED), ("- - ΔV of the H ∥ I loop", "#555555")] if loop else []
+        header = [("+ to -", RTE_ASW_BLUE), ("- to +", RTE_ASW_RED), (loop_text, "#555555")] if loop else []
         if data.get("loop_opening") is not None:
             header.append((f"open at 0 mA: {data['loop_opening']:.0f} % of ΔV", "#222222"))
         rte_asw_draw_plot(canvas, [dict(points=loop[:lowest + 1], color=RTE_ASW_BLUE, line=True, marker="o", size=4), dict(points=loop[lowest:] if len(loop) > lowest + 1 else [], color=RTE_ASW_RED, line=True, marker="o", size=4)],
-                          "Pulse current (mA)", "Y", grid, header, x_range=(-1.08 * reach, 1.08 * reach), levels=levels if loop else (), **left_out)
+                          "Pulse current (mA)", y_name, grid, header, x_range=(-1.08 * reach, 1.08 * reach), levels=levels if loop else (), **left_out)
     else:
-        rte_asw_draw_results(canvas, data)
-def rte_asw_result_lines(data) -> list:
+        rte_asw_draw_results(canvas, flow, data)
+def rte_asw_result_lines(flow, data) -> list:
     """The results' lines: (text, colour)."""
     angles, sweeps, lines = data.get("angles") or {}, data.get("sweeps") or {}, []
     if "parallel_deg" in angles:
         lines += [(f"H ∥ I: stage {angles['parallel_deg']:g}° (odd loop, SSE angle {sweeps.get('parallel_scan', '?')})", "#222222"), (f"H ⊥ I: stage {angles['perpendicular_deg']:g}°", "#222222")]
+    elif "stage_deg" in angles:
+        lines.append((f"AHE and pulses: stage {angles['stage_deg']:g}°", "#222222"))
     elif angles:
         lines += [(f"From the PHE: angle 1 {angles['first_deg']:g}°, angle 2 {angles['second_deg']:g}°", "#222222"), ("Which one is H ∥ I: after the two SSE sweeps", "#666666")]
     if "parallel" in sweeps:
         lines.append((f"Real zero field (H ∥ I): {sweeps['parallel']['zero_field_g']:.1f} G", "#222222"))
         lines.append((f"ΔV there (H ∥ I): {sweeps['parallel']['delta_v'] * 1e6:+.3f} µV", "#222222"))
+    if "ahe" in sweeps:
+        lines += [(f"Real zero field: {sweeps['ahe']['zero_field_g']:.1f} G", "#222222"), (f"ΔV there: {sweeps['ahe']['delta_v'] * 1e6:+.3f} µV", "#222222")]
     if "perpendicular" in sweeps:
         lines.append((f"H ⊥ I: {sweeps['perpendicular']['text']}", "#222222"))
     ratios = data.get("ratios") or []
@@ -14776,17 +14906,17 @@ def rte_asw_result_lines(data) -> list:
     if data.get("loop_opening") is not None:
         lines.append((f"Switch loop open at 0 mA: {data['loop_opening']:.0f} % of ΔV", "#222222"))
     if data.get("earlier"):
-        lines += [("Earlier, same PHE/SSE:", "#666666")] + [(f"    {line}", "#666666") for line in data["earlier"][:-7:-1]]       # the last six
+        lines += [(f"Earlier, same {flow['found']}:", "#666666")] + [(f"    {line}", "#666666") for line in data["earlier"][:-7:-1]]       # the last six
     if data.get("compliance"):
         lines.insert(0, ("6221 COMPLIANCE REACHED, pulses smaller than set: " + ", ".join(f"{pulse:+g}" for pulse in data["compliance"]) + " mA", "#c00000"))
     if data.get("compliance_unread"):
         lines.append((f"6221 compliance could not be read for {len(data['compliance_unread'])} pulse(s)", "#c00000"))
     return lines
-def rte_asw_draw_results(canvas, data) -> None:
+def rte_asw_draw_results(canvas, flow, data) -> None:
     if not callable(getattr(canvas, "create_text", None)) or not callable(getattr(canvas, "delete", None)):
         return
     canvas.delete("all")
-    lines = rte_asw_result_lines(data) or [("The angles, the real zero field, ΔV and the switched part come here", "#666666")]
+    lines = rte_asw_result_lines(flow, data) or [("The real zero field, ΔV and the switched part come here" if "ahe" in flow["roles"] else "The angles, the real zero field, ΔV and the switched part come here", "#666666")]
     height = canvas.winfo_height()
     spacing = min(22, max(12, (height - 16) // len(lines))) if isinstance(height, int) and height > 1 else 22
     for number, (text, colour) in enumerate(lines):

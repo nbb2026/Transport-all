@@ -82,6 +82,7 @@ Scan box (user, 2026-11-27; SSE since 2026-12-02; in this order since 2026-12-02
 | **NLH** | Current |
 | **AHE** | Field, Field+Angle, Field+Current |
 | **Switch-OOP** | Switch, Switch-loop, Switch2 |
+| **Auto-Switch-OOP-FF** | one button: AHE, Switch, Switch-loop (below) |
 
 **Switch-IP's Switch-loop** (user's figure, 2026-12-02: "default use the setting in figure for Switch-IP
 switch-loop") starts at 12 to -12 mA in 2 mA and back, Loops 3, Settle s 10, Acquire s 10, Outer field 0 G,
@@ -137,6 +138,23 @@ ticked ones; with neither, Start scan takes and keeps the PHE and the SSE sweeps
 into the same folder, and the results' text lists the earlier repeats' switched parts. I_2ω and the frequency must be those ΔV was measured with.
 **Load PHE/SSE** takes the results back from a summary file, after a restart too. They hold only for the same sample, wiring and
 stage zero. A new Start scan, a new stage zero and a change of the 3706A's pads drop them.
+
+**Auto-Switch-OOP-FF** (user, 2026-12-23: "also add a similar module named Auto-switch-OOP-FF, it use AHE to read out.") is the same
+workflow for a sample whose M is out of the plane, read by the AHE: SR830-1 X, 1ω, one read current (0.5 mA RMS) for all scans. Start
+scan turns the stage to **H ⊥ film** (-360° at start, Switch-OOP's field angle; the stage stays there) and runs, in one folder
+`AutoSwitchOOP-FF_<date>_<time>`:
+1. `AHE_…`: Field scan -3 to 3 A in 0.1 A and back. The **real zero field** is the mean of the two branches' half-level crossings,
+   **ΔV** the difference of the branches there. Checked on the AHE runs of B24B (-51 to -79 G).
+2. `Switch-OOP_…` (**Switch-2**): for each amplitude the field preset (±600 G in turn), then +pulse and -pulse, sent and read at the
+   real zero field. Switched part = |V(+) - V(-)| / |ΔV|.
+3. `Switch-OOP_…` (**Switch-3**): Switch-loop at the real zero field.
+
+Max pulse 16 mA (Switch-OOP's states go to 17), pulses 2 to 16 mA in 2 mA steps, 1000 µs. No pulse is sent when the AHE sweep is not an open
+loop, odd about its centre and closed at its ends (its branches there apart by less than a fifth of ΔV), or its centre is further than
+150 G from zero, or ΔV is under 5 times the noise, or the LS475 stands at the end of its range. Each AHE reading is taken as the median of
+three neighbours, so one bad reading does not move the zero field. **Repeat switch**, **Load AHE**, the ticks, the summary file (`AutoSwitchOOP-FF_summary_…json`, run logs' `auto_switch_oop_ff`)
+and what drops the kept results are as in Auto-Switch-IP-FF; a repeat also needs the stage angle and the read current of the kept AHE.
+Both tabs are one code with one description each (`RTE_ASW_FLOWS` in `tools/rt_host.py`). Not yet tried on the instruments.
 
 - They are one page: the instruments stay connected, and the settings stay as
   they are, when another measurement's tab is chosen. Only the list of scans

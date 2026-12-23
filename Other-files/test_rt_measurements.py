@@ -66,7 +66,7 @@ class ThePage(unittest.TestCase):
         # The program opens on Auto-SHHV since 2026-12-19; these tests are about the tabs from SHHV on.
         self.assertEqual(panel.rte_measurement, "Auto-SHHV", 'user, 2026-12-19: "when open the Tranport-RT program, default to auto-SHHV module pls."')
         self.assertEqual(tuple(panel.rte_scan_mode_combo.options["values"]), MEASUREMENTS["Auto-SHHV"])
-        self.assertTrue(str(panel.ppms_plot_frame.options["text"]).startswith("Auto-SHHV: "))
+        self.assertTrue(str(panel.ppms_plot_frame.options["text"]) == "Auto-SHHV plots")
         self.assertTrue(panel.rte_set_measurement("SHHV"))
         return panel
 
@@ -91,7 +91,7 @@ class ThePage(unittest.TestCase):
         self.assertEqual(panel.rte_measurement, "SHHV")
         self.assertEqual(tuple(panel.rte_scan_mode_combo.options["values"]), MEASUREMENTS["SHHV"])
         self.assertEqual(panel.ppms_simple_mode.get(), "Angle+Field")
-        self.assertTrue(str(panel.ppms_plot_frame.options["text"]).startswith("SHHV: X, Y, phase vs"))
+        self.assertTrue(str(panel.ppms_plot_frame.options["text"]) == "SHHV plots")
 
     def test_each_measurement_offers_its_scans_and_starts_on_its_first(self):
         """Switch-OOP opens on Switch, the scan of the user's figure of
@@ -102,7 +102,7 @@ class ThePage(unittest.TestCase):
             self.assertEqual(panel.rte_measurement, name)
             self.assertEqual(tuple(panel.rte_scan_mode_combo.options["values"]), MEASUREMENTS[name])
             self.assertEqual(panel.ppms_simple_mode.get(), MEASUREMENTS[name][0])
-            self.assertTrue(str(panel.ppms_plot_frame.options["text"]).startswith(f"{name}: X, Y, phase vs"))
+            self.assertTrue(str(panel.ppms_plot_frame.options["text"]) == f"{name} plots")
 
     def test_a_new_scan_is_set_up_as_choosing_it_in_the_list_does(self):
         panel = self.page()
@@ -832,12 +832,11 @@ class ThePage(unittest.TestCase):
         panel = self.page()
         made = list(ete.Recorder.made)
         # Auto-SHHV has its own Scan box since 2026-12-19, made after the page's: the page's are the ones under rte_controls.
-        boxes = {str(w.options.get("text")): w for w in made if w.options.get("text") in ("Scan", "Settings") and w.parent is panel.rte_controls}
+        boxes = {str(w.options.get("text")): w for w in made if w.options.get("text") in ("Scan", "Settings") and w.parent in (panel.rte_controls, panel.rte_settings_side)}
         self.assertEqual(boxes["Scan"].grid_options["column"], 0)
-        self.assertEqual(boxes["Settings"].grid_options["column"], 1)
-        self.assertIs(boxes["Scan"].parent, boxes["Settings"].parent)
+        self.assertEqual((panel.rte_settings_side.grid_options["column"], boxes["Settings"].grid_options["column"]), (1, 0))
+        self.assertIs(boxes["Scan"].parent, panel.rte_settings_side.parent)
         self.assertIs(panel.rte_start_button.parent.parent, boxes["Scan"])
-        self.assertTrue(app.RTE_SCAN_BOX_FIRST)
 
 
 class SavedWithTheScan(ete.EndToEnd):

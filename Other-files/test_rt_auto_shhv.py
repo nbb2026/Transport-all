@@ -809,7 +809,7 @@ class TheWorkflow(ete.OuterScanTests):
         in_status = [w for w in ete.Recorder.made if w.parent is in_scan[4]]
         self.assertEqual([w.options.get("text") for w in in_status if w.options.get("text")], ["1  2ω pre-scan ×2", "2  2ω field sequence", "3  1ω scan"])
         self.assertEqual([w.options["font"] for w in panel.rte_auto_value_labels], [("TkDefaultFont", 15, "bold")] * 3)
-        self.assertEqual([w.options.get("text") for w in ete.Recorder.made if w.parent is in_status[-1] and w.options.get("text")], ["Whole workflow:", "2ω maximum:", "Scan:"])
+        self.assertEqual([w.options.get("text") for w in ete.Recorder.made if w.parent is in_status[-1] and w.options.get("text")], ["Whole workflow:", "2ω maximum:"])
         self.assertIs(in_scan[0].options["variable"], panel.ppms_control_safety_var)
         self.assertIs(in_scan[1], panel.rte_auto_button)
         # The right box: the stage's angle and its three buttons (its line is in the readings), the eight boxes of the fit, the result.
@@ -1011,11 +1011,11 @@ class TheWorkflow(ete.OuterScanTests):
     def test_the_instrument_readings(self):
         """User, 2026-12-19: "change the module of Instrument commands to Instruments readings:  LS643 current & temp, LS475
         field, 6221 output current ,Stage angle, SR830 range & lock status. delete these status in other positions pls. to
-        AutoSHHV & all other modules in transport-RT."  One box right of the Auto-SHHV box, and a strip under the tab bar
-        on the other tabs, both showing the lines the page already keeps."""
+        AutoSHHV & all other modules in transport-RT."  2026-12-23: "put the status on the right like auto-SHHV for all modules
+        pls.": the same box on every tab, showing the lines the page already keeps."""
         h = self.make_auto()
         panel = h.panel
-        keys = ["magnet", "temperature", "field", "current", "stage", *app.PPMS_SR830_KEYS]
+        keys = ["magnet", "temperature", "field", "current", "stage", *app.PPMS_SR830_KEYS, "zurich"]
         self.assertEqual([key for key, _variable in panel._rte_readings_variables()], keys)
         lines = dict(panel._rte_readings_variables())
         self.assertIs(lines["magnet"], panel.rte_drive_live)
@@ -1023,27 +1023,16 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIs(lines["field"], panel.rte_field_live)
         self.assertIs(lines["current"], panel.ppms_current_live_var)
         self.assertIs(lines["stage"], panel.rte_stage_live.variable)
-        (in_tab, in_tab_labels), (strip, strip_labels) = panel.rte_readings_boxes
-        self.assertEqual(in_tab.options["text"], "Instrument readings")
-        self.assertNotIn("text", strip.options, "the strip: no titled box (its height is the plots'); the title is its first cell")
-        self.assertEqual([(w.options["text"], w.grid_options["row"], w.grid_options["column"]) for w in ete.Recorder.made if w.parent is strip and "text" in w.options], [("Instrument readings", 0, 0)])
-        self.assertIs(in_tab.parent.parent, panel.rte_auto_panel)
-        self.assertIs(strip, panel.rte_readings_strip)
-        self.assertEqual((strip.parent, strip.grid_options["row"]), (panel.rte_page_frame, 1), "under the tab bar, above the Scan and Settings boxes")
-        # In the tab's box every line has its own row (user, 2026-12-20: "make SR830-1 a single row, SR830-2 also", "make LS475 and
-        # stage also individual row pls."), the supply's current and temperature one ("one row pls."); the strip stays two rows of four.
-        for labels, wanted in ((in_tab_labels, [(0, 0, 1), (0, 1, 1)] + [(n, 0, 2) for n in range(1, len(keys) - 1)]), (strip_labels, [(*divmod(index, 4), 1) for index in range(1, 1 + len(keys))])):
+        self.assertEqual(len(panel.rte_readings_boxes), 3)
+        for (box, labels), row in zip(panel.rte_readings_boxes, (panel.rte_auto_panel, panel.rte_controls, panel.rte_asw_panel)):
+            self.assertEqual((box.options["text"], box.grid_options["column"]), ("Instrument readings", 1))
+            self.assertIs(box.parent.parent, row)
+            # Every line has its own row (user, 2026-12-20: "make SR830-1 a single row, SR830-2 also", "make LS475 and stage also
+            # individual row pls."), the supply's current and temperature one ("one row pls.").
             self.assertEqual(list(labels), keys)
-            self.assertEqual([tuple(labels[key].grid_options[name] for name in ("row", "column", "columnspan")) for key in keys], wanted)
+            self.assertEqual([tuple(labels[key].grid_options[name] for name in ("row", "column", "columnspan")) for key in keys], [(0, 0, 1), (0, 1, 1)] + [(n, 0, 2) for n in range(1, len(keys) - 1)])
             self.assertEqual([labels[key].options["textvariable"] for key in keys], [lines[key] for key in keys])
-        # The strip on the other tabs only; the box in the Auto-SHHV row with it.
-        self.assertTrue(strip.grid_removed)
-        self.pump(h)
-        self.assertTrue(panel.rte_set_measurement("SHHV"))
-        self.assertFalse(strip.grid_removed)
-        self.pump(h)
-        self.assertTrue(panel.rte_set_measurement("Auto-SHHV"))
-        self.assertTrue(strip.grid_removed)
+        self.assertEqual(lines["zurich"].get(), f"Zurich: {panel.zurich_range_var.get()}")
         # The lock-in's line: its range and what its reference lamp says.
         self.assertEqual(app.rte_lockin_reading_text("SR830-1", "Autorange ON", None), "SR830-1: Autorange ON, ref --")
         key = app.PPMS_SR830_KEYS[0]

@@ -1918,8 +1918,6 @@ class RteStageLine:
         self.text = str(text)
         self.variable.set(re.sub(r" \([0-9.]+ steps/°\)", "", self.text) if self.plain() else self.text)
 RTE_DEFAULT_MEASUREMENT = "Auto-SHHV"
-RTE_SCAN_BOX_FIRST = True
-RTE_PLOT_TITLE_TAIL = 'X, Y, phase vs measured field / excitation current / sample angle / pulse current'
 RTE_LIVE_BESIDE_PAD_PX = 10
 RTE_FIELD_OUTER_MODES = ('Angle+Field', 'Single-Angle', *SWITCH_MODES)
 RTE_FIELD_LIST_MODES = ('Angle+Field', 'Single-Angle', *SWITCH_MODES)
@@ -8919,7 +8917,7 @@ class RTEPanel(PPMSPanel):
         self.rte_controllers['avtech'].owner_scope = self.ppms_page_name
         self.rte_controllers['matrix'].owner_scope = self.ppms_page_name
         self.rte_controllers['newmark'].share_stop_record(self._newmark_stage_ownership())
-        self.ppms_plot_frame.configure(text=f'{self.ppms_page_name}: {RTE_PLOT_TITLE_TAIL}')
+        self.ppms_plot_frame.configure(text=f'{self.ppms_page_name} plots')
         self.ppms_transport_current_var.set(f'{RTE_TRANSPORT_CURRENT_RMS_MA:g}')
         self.ppms_transport_frequency_var.set(f'{RTE_TRANSPORT_FREQUENCY_HZ:g}')
         self.ppms_transport_compliance_var.set(f'{RTE_TRANSPORT_COMPLIANCE_V:g}')
@@ -9003,7 +9001,7 @@ class RTEPanel(PPMSPanel):
         self._redraw_switch_time_plot()
     def _redraw_switch_time_plot(self):
         canvases = self.__dict__.get('rte_time_canvases') or {}
-        if not canvases or not self._rte_time_row_shown():
+        if not canvases or not self._rte_time_row_shown() or self._rte_page_plots_hidden():
             return
         order, meters = self._switch_time_order()
         stored = self.__dict__.get('rte_switch_traces') or []
@@ -9193,9 +9191,13 @@ class RTEPanel(PPMSPanel):
         controls = ttk.Frame(outer)
         controls.grid(row=2, column=0, sticky='ew')
         self.rte_controls, self.rte_page_frame = controls, outer
-        controls.columnconfigure(0 if RTE_SCAN_BOX_FIRST else 1, weight=1)
-        settings = ttk.LabelFrame(controls, text='Settings', padding=4)
-        settings.grid(row=0, column=1 if RTE_SCAN_BOX_FIRST else 0, sticky='nsew')
+        controls.columnconfigure(0, weight=1)
+        side = self.rte_settings_side = ttk.Frame(controls)
+        side.grid(row=0, column=1, sticky='nsew')
+        side.columnconfigure(0, weight=1)
+        side.rowconfigure(0, weight=1)
+        settings = ttk.LabelFrame(side, text='Settings', padding=4)
+        settings.grid(row=0, column=0, sticky='nsew')
         body = ttk.Frame(settings)
         body.grid(row=0, column=0, sticky='new')
         settings.columnconfigure(0, weight=1)
@@ -9330,7 +9332,7 @@ class RTEPanel(PPMSPanel):
         if laid_out:
             live.configure(wraplength=32 * tkfont.nametofont('TkDefaultFont', root=live).measure('0'))
         scan = ttk.LabelFrame(controls, text='Scan', padding=4)
-        scan.grid(row=0, column=0 if RTE_SCAN_BOX_FIRST else 1, sticky='nsew', padx=(0, 6) if RTE_SCAN_BOX_FIRST else (6, 0))
+        scan.grid(row=0, column=0, sticky='nsew', padx=(0, 6))
         scan.columnconfigure(0, weight=1)
         scan_rows = ttk.Frame(scan)
         scan_rows.grid(row=0, column=0, sticky='new')
@@ -9447,6 +9449,7 @@ class RTEPanel(PPMSPanel):
         scan_notes = ttk.Frame(scan)
         scan_notes.grid(row=2, column=0, sticky='ew')
         scan_notes.columnconfigure(0, weight=1)
+        self.rte_scan_status_box, self.rte_scan_notes_box = scan_status, scan_notes
         ttk.Label(scan_notes, textvariable=self.ppms_transport_status_var, width=1, wraplength=0).grid(row=0, column=0, sticky='ew')
         self.rte_scan_note = tk.StringVar(value=RTE_SCAN_NOTES['Current'])
         note_label = ttk.Label(scan, textvariable=self.rte_scan_note, width=40)
@@ -9466,9 +9469,9 @@ class RTEPanel(PPMSPanel):
                 pulse_under = {str(widget): options for widget, options in zip(self.rte_pulse_widgets, self.rte_pulse_under_options)}
                 widths, spans = [0] * 7, []
                 for widget in scan_rows.grid_slaves():
-                    if (not outer_row and str(widget) in under) or widget is note_label or widget is self.__dict__.get('rte_states_frame'):
+                    if (not outer_row and str(widget) in under) or widget is note_label or widget in self._rte_states_not_rows():
                         continue
-                    info = pulse_under.get(str(widget)) or under.get(str(widget)) or widget.grid_info()
+                    info = pulse_under.get(str(widget)) or under.get(str(widget)) or (self.__dict__.get('rte_states_moved') or {}).get(str(widget), (None, None))[1] or widget.grid_info()
                     column, span = int(info['column']), int(info.get('columnspan', 1))
                     need = widget.winfo_reqwidth() + grid_padx(info)
                     if span == 1:
@@ -9488,10 +9491,7 @@ class RTEPanel(PPMSPanel):
                 return self._pair_inset(scan) + max(scan_rows_width(), scan_status.winfo_reqwidth(), scan_notes.winfo_reqwidth(), note_label.winfo_reqwidth())
             def settings_without_block():
                 return self._pair_inset(settings) + params.winfo_reqwidth() + lockins.winfo_reqwidth()
-            if RTE_SCAN_BOX_FIRST:
-                self._arrange_pair_by_width(controls, scan, settings, gap=controls_gap, stack_gap=4, left_width=scan_stacked_width, right_width=settings_without_block)
-            else:
-                self._arrange_pair_by_width(controls, settings, scan, gap=controls_gap, stack_gap=4, right_width=scan_stacked_width, left_width=settings_without_block)
+            self._arrange_pair_by_width(controls, scan, side, gap=controls_gap, stack_gap=4, left_width=scan_stacked_width, right_width=lambda: settings_without_block() + self._rte_readings_room()[0])
             zero_cell = self.rte_stage_slot
             stage_live, stage_widths = live, {}
             def stage_tall_width():
@@ -9519,7 +9519,7 @@ class RTEPanel(PPMSPanel):
                         beside = body.winfo_width() >= lockins.winfo_reqwidth() + block
                     elif outer:
                         status_room = self._pair_inset(scan) + self.ppms_field_scan_progress.winfo_reqwidth() + 12 + tkfont.nametofont('TkDefaultFont', root=scan).measure(RTE_STATUS_WIDEST_EXAMPLE)
-                        room = controls.winfo_width() - self._pair_inset(controls) - controls_gap - max(scan_stacked_width(), status_room) - self._pair_inset(settings)
+                        room = controls.winfo_width() - self._pair_inset(controls) - controls_gap - max(scan_stacked_width(), status_room) - self._pair_inset(settings) - self._rte_readings_room()[1]
                         beside = room >= params.winfo_reqwidth() + lockins.winfo_reqwidth() + block
                     else:
                         beside = body.winfo_width() >= params.winfo_reqwidth() + lockins.winfo_reqwidth() + block
@@ -9527,7 +9527,7 @@ class RTEPanel(PPMSPanel):
                     return
                 place = 'beside lock-ins' if beside else 'under params' if side else 'under lock-ins'
                 try:
-                    one_row = place == 'under params' and params.winfo_reqwidth() + lockins.winfo_reqwidth() >= stage_tall_width() + zero_cell.winfo_reqwidth() + stage_live.winfo_reqwidth() + 16
+                    one_row = place == 'under params' and params.winfo_reqwidth() + lockins.winfo_reqwidth() >= stage_tall_width() + zero_cell.winfo_reqwidth() + 16
                 except (tk.TclError, ValueError):
                     return
                 if getattr(stage_box, '_rte_stage_place', None) == place and getattr(stage_box, '_rte_stage_one_row', False) is one_row:
@@ -9545,9 +9545,14 @@ class RTEPanel(PPMSPanel):
             def keep_settings_room(_event=None):
                 room = 0
                 if getattr(controls, '_pair_side_by_side', False) is True:
-                    room = self._pair_natural_width(settings) + (0 if RTE_SCAN_BOX_FIRST else controls_gap)
-                    room = max(room, min(room + 4, controls.winfo_width() - scan_stacked_width() - (controls_gap if RTE_SCAN_BOX_FIRST else 0)))
-                controls.columnconfigure(1 if RTE_SCAN_BOX_FIRST else 0, minsize=room)
+                    room = self._pair_natural_width(settings)
+                # The readings: their whole lines where there is room, else without the lock-ins' serial numbers.
+                least, most = self._rte_readings_room()
+                left = controls.winfo_width() - (max(scan_stacked_width(), self._rte_states_wide_px()) + controls_gap + room if room else settings_without_block() - lockins.winfo_reqwidth())
+                readings = max(least, min(most, left))
+                side.columnconfigure(1, minsize=readings)
+                controls.columnconfigure(1, minsize=room + readings if room else 0)
+            self.rte_keep_settings_room = keep_settings_room
             def arrange_pulse_row(_event=None):
                 side = getattr(body, '_pair_side_by_side', None)
                 stage_place = getattr(stage_box, '_rte_stage_place', None)
@@ -9794,7 +9799,7 @@ class RTEPanel(PPMSPanel):
         self._rte_show_tab_stage_parts()
         frame = state.get('ppms_plot_frame')
         if frame is not None:
-            frame.configure(text=f'{name}: {RTE_PLOT_TITLE_TAIL}')
+            frame.configure(text=f'{name} plots')
         if was is None:
             self.rte_tab_start = self._rte_tab_snapshot()
             return True
@@ -9860,6 +9865,7 @@ class RTEPanel(PPMSPanel):
         if zero is not None and geometry is not None:
             (geometry.grid if sse else geometry.grid_remove)()
             zero.grid_remove()
+            state['rte_stage_slot'].configure(width=1, height=1)       # empty, it kept the height of what it had held
             self._rte_show_geometry()
         live = state.get('rte_stage_live')
         if isinstance(live, RteStageLine):
@@ -9926,7 +9932,7 @@ class RTEPanel(PPMSPanel):
                 widgets.append(entry)
             self.rte_state_rows.append(widgets)
         self.rte_states_under = dict(row=0, column=1, columnspan=RTE_SCAN_ROWS_LAST_COLUMN, rowspan=1, sticky='w', padx=(4, 2))
-        self.rte_states_beside = dict(row=0, column=7, columnspan=RTE_SCAN_ROWS_LAST_COLUMN - 6, rowspan=5, sticky='nw', padx=(16, 2))
+        self.rte_states_beside = dict(row=1, column=0, columnspan=1, rowspan=5, sticky='nw', padx=(2, 16))
         frame.grid(**self.rte_states_under)
         frame.grid_remove()
         self.rte_states_frame, self.rte_states_scan_box, self.rte_states_place = frame, scan, 'under'
@@ -9953,12 +9959,18 @@ class RTEPanel(PPMSPanel):
         frame = self.__dict__.get('rte_states_frame')
         if frame is None:
             return
+        if mode != SWITCH_SCAN_MODE and self.__dict__.get('rte_states_moved'):
+            self._rte_states_place_rows(False)
+            self.rte_states_place, self.rte_states_guard = 'under', {}
         for widget in (frame, *(self.__dict__.get('rte_states_read_widgets') or ())):
             widget.grid() if mode == SWITCH_SCAN_MODE else widget.grid_remove()
         combo = self.__dict__.get('rte_scan_mode_combo')
         if combo is not None:
-            combo.grid(row=0, column=0, sticky='n' if mode == SWITCH_SCAN_MODE else '')
+            combo.grid(row=0, column=0, sticky='w' if self.__dict__.get('rte_states_moved') else 'n' if mode == SWITCH_SCAN_MODE else '')
         self._rte_hide_state_parts()
+        room = self.__dict__.get('rte_keep_settings_room')
+        if room is not None:
+            self.root.after_idle(room)
         self._rte_arrange_states()
     def _rte_states_under_px(self) -> int:
         frame = self.__dict__.get('rte_states_frame')
@@ -9966,6 +9978,44 @@ class RTEPanel(PPMSPanel):
             return frame.winfo_reqwidth() + 6 if frame is not None and frame.winfo_manager() == 'grid' else 0
         except (tk.TclError, AttributeError):
             return 0
+    def _rte_states_wide_px(self) -> int:       # the Scan box with its rows right of the states' table
+        state = self.__dict__
+        scan, columns = state.get('rte_states_scan_box'), state.get('rte_scan_rows_columns')
+        if not self._rte_states_under_px() or scan is None or not columns:
+            return 0
+        first = max(self.rte_start_button.winfo_reqwidth(), self.rte_pulse_widgets[0].winfo_reqwidth())     # without the scan list's column
+        return self._pair_inset(scan) + state['rte_states_frame'].winfo_reqwidth() + 18 + state['rte_scan_rows_base'] - columns[0] + first
+    def _rte_states_not_rows(self) -> tuple:
+        state = self.__dict__
+        return state.get('rte_states_frame'), state.get('rte_scan_status_box'), state.get('rte_scan_notes_box')
+    def _rte_states_place_rows(self, beside):
+        # Beside: the scan list and the states' table at the left, the boxes, Start and Stop, the progress and the status lines
+        # right of the table (user, 2026-12-23: "put left scan/stop, progress bar, etc on the right of pulse us pls.").  Not
+        # beside (a narrow window, another scan): every part back in its own cell, the table in the first row.
+        state = self.__dict__
+        (frame, status, notes), combo, moved = self._rte_states_not_rows(), state['rte_scan_mode_combo'], state.setdefault('rte_states_moved', {})
+        for widget, options in moved.values():
+            shown = widget.winfo_manager() == 'grid'
+            widget.grid_configure(**options)
+            if not shown:
+                widget.grid_remove()
+        moved.clear()
+        rows = frame.master
+        if beside:
+            for widget in rows.grid_slaves():
+                if widget not in (frame, combo):
+                    options = widget.grid_info()
+                    moved[str(widget)] = widget, options
+                    widget.grid_configure(row=max(0, min(2, int(options['row']) - 1)), column=int(options['column']) + RTE_STATES_SHIFT)
+            for row, widget in ((3, status), (4, notes)):
+                moved[str(widget)] = widget, widget.grid_info()
+                widget.grid_configure(in_=rows, row=row, column=RTE_STATES_SHIFT, columnspan=RTE_SCAN_ROWS_LAST_COLUMN)
+                self._stfmr_lockin_raise(widget, rows)
+        rows.rowconfigure(5, weight=1 if beside else 0)     # a long table does not pull the rows beside it apart
+        rows.columnconfigure(RTE_STATES_SHIFT + RTE_SCAN_ROWS_LAST_COLUMN - 1, weight=1 if beside else 0)
+        rows.columnconfigure(RTE_SCAN_ROWS_LAST_COLUMN, weight=0 if beside else 1)
+        frame.grid_configure(**(self.rte_states_beside if beside else self.rte_states_under))
+        combo.grid_configure(sticky='w' if beside else 'n')
     def _rte_states_beside_px(self) -> int:
         return 10 ** 6 if self.__dict__.get('rte_states_place') == 'beside' and self._rte_states_under_px() else 0
     def _rte_arrange_states(self, _event=None):
@@ -9974,8 +10024,8 @@ class RTEPanel(PPMSPanel):
         try:
             if frame is None or scan is None or frame.winfo_manager() != 'grid':
                 return
-            room, rows_width = scan.winfo_width() - self._pair_inset(scan), state.get('rte_scan_rows_base') or 0
-            place = 'beside' if room > 1 and rows_width > 0 and room >= rows_width + frame.winfo_reqwidth() + 22 else 'under'
+            room, need = scan.winfo_width(), self._rte_states_wide_px()
+            place = 'beside' if room > 1 and need and room >= need else 'under'
             if state.get('rte_states_place') == place:
                 return
             guard, window_width = state.setdefault('rte_states_guard', {}), scan.winfo_toplevel().winfo_width()
@@ -9987,8 +10037,10 @@ class RTEPanel(PPMSPanel):
                     return
                 place = 'under'
             self.rte_states_place = place
-            frame.grid_configure(**(self.rte_states_beside if place == 'beside' else self.rte_states_under))
             arrange = state.get('rte_arrange_beside_rows')
+            if place == 'beside' and arrange is not None:
+                arrange()       # the pulse row and the note in their own rows before they are moved
+            self._rte_states_place_rows(place == 'beside')
             if arrange is not None:
                 self.root.after_idle(arrange)
         except (tk.TclError, ValueError, AttributeError, TypeError):
@@ -10521,7 +10573,7 @@ class RTEPanel(PPMSPanel):
         open_all = ttk.Button(pads, text='Open all', width=8, command=lambda: self._rte_matrix_apply(open_all=True))
         open_all.grid(row=0, column=10)
         self.rte_matrix_widgets += [(apply_pads, 'normal'), (open_all, 'normal')]
-        self.rte_matrix_rows, self.rte_matrix_rows_shown = (group,), True
+        self.rte_matrix_rows, self.rte_matrix_rows_shown, self.rte_matrix_pads = (group,), True, pads
         self._rte_show_matrix_rows(False)
     def _rte_show_matrix_rows(self, two_columns):
         rows = self.__dict__.get('rte_matrix_rows')
@@ -10529,6 +10581,10 @@ class RTEPanel(PPMSPanel):
         if rows is None or matrix is None:
             return
         shown = two_columns or matrix.connected or self.__dict__.get('rte_measurement') in RTE_MATRIX_TABS
+        place = dict(row=0, column=6, columnspan=1, padx=(6, 0)) if two_columns else dict(row=1, column=1, columnspan=6, padx=0)
+        if place != self.__dict__.get('rte_matrix_pads_place'):
+            self.rte_matrix_pads_place = place
+            self.rte_matrix_pads.grid(sticky="w", **place)
         if shown != self.__dict__.get('rte_matrix_rows_shown'):
             self.rte_matrix_rows_shown = shown
             for row in rows:
@@ -11505,10 +11561,10 @@ class RTEPanel(PPMSPanel):
             index += 2 * (index >= 2) + (variable is self.rte_auto_alpha0)       # the currents on a row of their own; Fit α0 right of Sample
             column = index % 4
             rte_subscript_label(top, text).grid(row=index // 4, column=3 * column, padx=(8 if column else 2, 2), sticky='e')
-            ttk.Entry(top, textvariable=variable, width=7).grid(row=index // 4, column=3 * column + 1)
+            ttk.Entry(top, textvariable=variable, width=6).grid(row=index // 4, column=3 * column + 1)
             ttk.Label(top, text=unit).grid(row=index // 4, column=3 * column + 2, padx=(2, 0), sticky='w')
             if callable(getattr(variable, 'trace_add', None)):      # the window-free tests' stand-ins have none
-                variable.trace_add('write', lambda *_, refit=variable is self.rte_auto_alpha0: self._rte_auto_refit() if refit else self._rte_auto_redraw())
+                variable.trace_add('write', lambda *_, refit=variable is self.rte_auto_alpha0: self._rte_auto_refit() if refit else self._rte_auto_request_redraw())
         # The sample's numbers in one choice (user, 2026-12-20: "add a sample selection here, B23B, B26A, B26B. when I select it
         # using corresponding parameters. also can be edited myself."): a choice fills the boxes, which stay editable.
         self.rte_auto_sample = tk.StringVar(value=RTE_AUTO_SAMPLE)
@@ -11547,7 +11603,7 @@ class RTEPanel(PPMSPanel):
             canvas = tk.Canvas(box, height=PPMS_PLOT_ROW_MIN_HEIGHT_PX, width=300, background='white', highlightthickness=0)
             canvas.ppms_compact_plot = True
             canvas.grid(row=0, column=0, sticky='nsew')
-            canvas.bind('<Configure>', lambda event: self._rte_auto_redraw())
+            canvas.bind('<Configure>', lambda event: self._rte_auto_request_redraw())
             if index == 0:      # the fields' colour bar, right of the V_2ω plot
                 self.rte_auto_colorbar = tk.Canvas(box, height=PPMS_PLOT_ROW_MIN_HEIGHT_PX, width=RTE_AUTO_COLORBAR_WIDTH, background='white', highlightthickness=0)
                 self.rte_auto_colorbar.grid(row=0, column=1, sticky='ns')
@@ -11564,55 +11620,63 @@ class RTEPanel(PPMSPanel):
         self.rte_auto_plot_frame = frame
         self._rte_asw_build()
     def _rte_auto_build_controls(self):
+        made = self._rte_workflow_controls('Auto-SHHV', RTE_AUTO_SHOWN, step_gap=22, value_chars=9, detail_chars=RTE_AUTO_DETAIL_CHARS)
+        self.rte_auto_panel, self.rte_auto_side, self.rte_auto_button, self.rte_auto_bar, self.rte_auto_now, self.rte_auto_stage_stop_button = (made[name] for name in ('panel', 'side', 'button', 'bar', 'now', 'stage_stop'))
+        self.rte_auto_value_vars, self.rte_auto_detail_vars, self.rte_auto_value_labels = made['values'], made['details'], made['value_labels']
+        line = ttk.Frame(made['status'])
+        line.grid(row=3, column=0, columnspan=len(RTE_AUTO_SHOWN), sticky='ew', pady=(4, 0))
+        line.columnconfigure(4, weight=1)
+        self.rte_auto_whole, self.rte_auto_centre = tk.StringVar(value=''), tk.StringVar(value='')
+        for column, (title, variable) in enumerate((('Whole workflow:', self.rte_auto_whole), ('2ω maximum:', self.rte_auto_centre))):
+            ttk.Label(line, text=title, foreground=RTE_AUTO_GREY).grid(row=0, column=2 * column, padx=(0 if column == 0 else 12, 3))
+            ttk.Label(line, textvariable=variable).grid(row=0, column=2 * column + 1)
+        point = ttk.Label(line, width=1, wraplength=0)      # "Scan: ..." by itself
+        point.grid(row=0, column=4, sticky='ew', padx=(12, 0))
+        show_trimmed(point, self.ppms_field_scan_status_var)
+        side = self.__dict__.get('rte_settings_side')
+        if side is not None:        # the other tabs: right of their Settings box
+            self._rte_build_readings(side).grid(row=0, column=1, sticky='nsew', padx=(6, 0))
+            self._rte_tighten_settings()
+        return made['boxes']
+    def _rte_workflow_controls(self, title, steps, step_gap, value_chars, detail_chars):
+        # The control row of a workflow's tab: the Scan box (the safety tick, one Start/Stop button, the bar, what happens now
+        # and, per step, a title, a large value and a grey line), the tab's own box with the stage's row, the readings.
         page = self.__dict__.get('rte_page_frame')
         panel = ttk.Frame(page if page is not None else self.ppms_plot_frame)
         panel.grid(row=3, column=0, sticky='ew')
         panel.grid_remove()
         scan = ttk.LabelFrame(panel, text='Scan', padding=4)
         scan.grid(row=0, column=0, sticky='nsew', padx=(0, 6))
+        scan.columnconfigure(2, weight=1)
         safety = ttk.Checkbutton(scan, text='Safety confirmed: polarity, cooling, wiring, limits, sample; exclusive rack control', variable=self.ppms_control_safety_var, command=self._update_ppms_control_ui)
         safety.grid(row=0, column=0, columnspan=3, sticky='w')
-        scan.columnconfigure(2, weight=1)
-        self.rte_auto_button = ttk.Button(scan, text='Start scan', width=11, command=self._rte_auto_button_pressed)
-        self.rte_auto_button.grid(row=1, column=0, sticky='w', pady=(4, 0))
-        self.rte_auto_bar = ttk.Progressbar(scan, mode='determinate', maximum=100, length=110)
-        self.rte_auto_bar.grid(row=1, column=1, padx=(10, 6), pady=(4, 0))
-        self.rte_auto_now = tk.StringVar(value='')
-        now = ttk.Label(scan, width=1, wraplength=0)
-        now.grid(row=1, column=2, sticky='ew', pady=(4, 0))
-        show_trimmed(now, self.rte_auto_now)
+        button = ttk.Button(scan, text='Start scan', width=11, command=self._rte_auto_button_pressed)
+        button.grid(row=1, column=0, sticky='w', pady=(4, 0))
+        progress = ttk.Progressbar(scan, mode='determinate', maximum=100, length=110)
+        progress.grid(row=1, column=1, padx=(10, 6), pady=(4, 0))
+        now = tk.StringVar(value=RTE_AUTO_START_TEXT)
+        now_label = ttk.Label(scan, width=1, wraplength=0)
+        now_label.grid(row=1, column=2, sticky='ew', pady=(4, 0))
+        show_trimmed(now_label, now)
         status = ttk.LabelFrame(scan, text='Workflow status', padding=6)
         status.grid(row=2, column=0, columnspan=3, sticky='ew', pady=(4, 0))
         family = tkfont.nametofont('TkDefaultFont', root=self.root).actual('family') if isinstance(status, tk.Widget) else 'TkDefaultFont'      # in a tuple the named font's name would be read as a family
-        self.rte_auto_value_vars = [tk.StringVar(value='') for _step in RTE_AUTO_SHOWN]
-        self.rte_auto_detail_vars = [tk.StringVar(value='') for _step in RTE_AUTO_SHOWN]
-        self.rte_auto_value_labels = []
-        for column, name in enumerate(RTE_AUTO_SHOWN):
-            padx = (0 if column == 0 else 22, 0)
+        values, details, value_labels = [tk.StringVar(value='') for _step in steps], [tk.StringVar(value='') for _step in steps], []
+        for column, name in enumerate(steps):
+            padx = (0 if column == 0 else step_gap, 0)
             ttk.Label(status, text=f'{column + 1}  {name}').grid(row=0, column=column, sticky='w', padx=padx)
-            value = ttk.Label(status, textvariable=self.rte_auto_value_vars[column], font=(family, 15, 'bold'), width=9, anchor='w')
+            value = ttk.Label(status, textvariable=values[column], font=(family, 15, 'bold'), width=value_chars, anchor='w')
             value.grid(row=1, column=column, sticky='w', padx=padx)
             detail = ttk.Label(status, foreground=RTE_AUTO_GREY, width=1, wraplength=0, anchor='w')
             detail.grid(row=2, column=column, sticky='ew', padx=padx)
-            show_trimmed(detail, self.rte_auto_detail_vars[column])
-            status.columnconfigure(column, weight=1, uniform='rte_auto_steps')
-            self.rte_auto_value_labels.append(value)
-        line = ttk.Frame(status)
-        line.grid(row=3, column=0, columnspan=len(RTE_AUTO_SHOWN), sticky='ew', pady=(4, 0))
-        line.columnconfigure(5, weight=1)
-        self.rte_auto_whole, self.rte_auto_centre = tk.StringVar(value=''), tk.StringVar(value='')
-        for column, (title, variable) in enumerate((('Whole workflow:', self.rte_auto_whole), ('2ω maximum:', self.rte_auto_centre))):
-            ttk.Label(line, text=title, foreground=RTE_AUTO_GREY).grid(row=0, column=2 * column, padx=(0 if column == 0 else 12, 3))
-            ttk.Label(line, textvariable=variable).grid(row=0, column=2 * column + 1)
-        ttk.Label(line, text='Scan:', foreground=RTE_AUTO_GREY).grid(row=0, column=4, padx=(12, 3))
-        point = ttk.Label(line, width=1, wraplength=0)
-        point.grid(row=0, column=5, sticky='ew')
-        show_trimmed(point, self.ppms_field_scan_status_var)
+            show_trimmed(detail, details[column])
+            status.columnconfigure(column, weight=1, uniform='steps')
+            value_labels.append(value)
         right = ttk.Frame(panel)
         right.grid(row=0, column=1, sticky='nsew')
         right.columnconfigure(1, weight=1)
         right.rowconfigure(0, weight=1)
-        side = ttk.LabelFrame(right, text='Auto-SHHV', padding=4)
+        side = ttk.LabelFrame(right, text=title, padding=4)
         side.grid(row=0, column=0, sticky='nsew')
         side.columnconfigure(0, weight=1)
         stage = ttk.Frame(side)
@@ -11622,31 +11686,32 @@ class RTEPanel(PPMSPanel):
         entry.grid(row=0, column=1, sticky='ew')
         move = ttk.Button(stage, text='Move stage', width=11, style='Inline.TButton', command=self._rte_stage_move)
         move.grid(row=0, column=2, padx=2, sticky='ew')
-        self.rte_auto_stage_stop_button = ttk.Button(stage, text='Stop stage', width=11, style='Inline.TButton', command=self._rte_stage_stop)
-        self.rte_auto_stage_stop_button.grid(row=0, column=3, padx=2, sticky='ew')
+        stage_stop = ttk.Button(stage, text='Stop stage', width=11, style='Inline.TButton', command=self._rte_stage_stop)
+        stage_stop.grid(row=0, column=3, padx=2, sticky='ew')
         home = ttk.Button(stage, text='Go to 0°', width=11, style='Inline.TButton', command=self._rte_stage_go_to_zero)
         home.grid(row=0, column=4, padx=2, sticky='w')
         for widget in (safety, entry, move, home):
             self.rte_edit_widgets.append((widget, 'normal'))
-        top = ttk.Frame(side)
-        top.grid(row=2, column=0, sticky='w', pady=(4, 0))
-        self.rte_auto_panel, self.rte_auto_side = panel, side
-        # The readings of the instruments, in place of the commands console (user, 2026-12-19: "change the module of Instrument
-        # commands to Instruments readings:  LS643 current & temp, LS475 field, 6221 output current ,Stage angle, SR830 range
-        # & lock status. delete these status in other positions pls. to AutoSHHV & all other modules in transport-RT.").
-        self.rte_readings_boxes = []
-        readings = self._rte_build_readings(right, RTE_READINGS_AUTO_COLUMNS)
-        readings.grid(row=0, column=1, sticky='nsew', padx=(6, 0))
-        right.columnconfigure(1, weight=1)
-        self.rte_readings_strip = self._rte_build_readings(self.rte_page_frame, RTE_READINGS_STRIP_COLUMNS, boxed=False)       # the other tabs: under the tab bar
-        self.rte_readings_strip.grid(row=1, column=0, sticky='ew')
+        boxes = ttk.Frame(side)
+        boxes.grid(row=1, column=0, sticky='w', pady=(4, 0))
+        self._rte_build_readings(right).grid(row=0, column=1, sticky='nsew', padx=(6, 0))
         if isinstance(panel, tk.Widget):
-            panel.columnconfigure(0, weight=1)
+            right.bind('<Configure>', lambda event: right.columnconfigure(1, minsize=max(1, min(self._rte_readings_room()[0], event.width - side.winfo_reqwidth()))))
+            panel.columnconfigure(0, weight=3)      # the steps' lines need the spare width more than the readings
             panel.columnconfigure(1, weight=1)
             zero_px = tkfont.nametofont('TkDefaultFont', root=self.root).measure('0')
-            self._arrange_pair_by_width(panel, scan, right, gap=6, stack_gap=4, left_width=lambda: self._pair_inset(scan) + max(safety.winfo_reqwidth(), status.winfo_reqwidth(), len(RTE_AUTO_SHOWN) * (RTE_AUTO_DETAIL_CHARS * zero_px + 22)),
-                                        right_width=lambda: right.winfo_reqwidth())
-        return top
+            self._arrange_pair_by_width(panel, scan, right, gap=6, stack_gap=4, left_width=lambda: self._pair_inset(scan) + max(safety.winfo_reqwidth(), status.winfo_reqwidth(), len(steps) * (detail_chars * zero_px + step_gap)),
+                                        right_width=lambda: side.winfo_reqwidth() + self._rte_readings_room()[0])
+        return dict(panel=panel, side=side, boxes=boxes, button=button, bar=progress, now=now, status=status, values=values, details=details, value_labels=value_labels, stage_stop=stage_stop)
+    def _rte_tighten_settings(self):
+        # The Settings box no wider than its boxes need, so that the readings stand beside it: Apply <supply> over two columns
+        # (alone in its own it widened Compliance V's), the red buttons as wide as their longest text.
+        if not isinstance(self.rte_settings_side, tk.Widget):
+            return
+        self.rte_apply_button.grid_configure(columnspan=2)
+        text_px = tkfont.nametofont('TkDefaultFont', root=self.root).measure('KEPCO Zero / OFF') + 12
+        for button in self.rte_off_buttons:
+            button.master.configure(width=text_px)
     def _rte_auto_show_controls(self):
         state = self.__dict__
         panel, controls = state.get('rte_auto_panel'), state.get('rte_controls')
@@ -11660,19 +11725,22 @@ class RTEPanel(PPMSPanel):
         (panel.grid if auto else panel.grid_remove)()
         if other is not None:
             (other.grid if switch else other.grid_remove)()
-        strip = state.get('rte_readings_strip')
-        if strip is not None:
-            (strip.grid_remove if auto else strip.grid)()
     def _rte_readings_variables(self):
         lockins = self.__dict__.get('rte_lockin_readings')
         if lockins is None:
             lockins = self.rte_lockin_readings = {key: tk.StringVar(value=rte_lockin_reading_text(PPMS_SR830_LABELS[key], self.ppms_sr830_range_vars[key].get(), None)) for key in PPMS_SR830_KEYS}
             self.rte_lockin_lock = {key: None for key in PPMS_SR830_KEYS}
+            self.rte_readings_boxes, self.rte_zurich_reading = [], tk.StringVar(value='')
             for key in PPMS_SR830_KEYS:
                 if callable(getattr(self.ppms_sr830_range_vars[key], 'trace_add', None)):
                     self.ppms_sr830_range_vars[key].trace_add('write', lambda *_, k=key: self._rte_lockin_reading(k))
+            def zurich(*_):
+                self.rte_zurich_reading.set(f'Zurich: {self.zurich_range_var.get()}')
+            zurich()
+            if callable(getattr(self.zurich_range_var, 'trace_add', None)):
+                self.zurich_range_var.trace_add('write', zurich)
         return [('magnet', self.rte_drive_live), ('temperature', self.rte_magnet_temperature), ('field', self.rte_field_live), ('current', self.ppms_current_live_var),
-                ('stage', self.rte_stage_live.variable)] + [(key, lockins[key]) for key in PPMS_SR830_KEYS]
+                ('stage', self.rte_stage_live.variable), *((key, lockins[key]) for key in PPMS_SR830_KEYS), ('zurich', self.rte_zurich_reading)]
     def _rte_lockin_reading(self, key):
         lockins = self.__dict__.get('rte_lockin_readings')
         if lockins and key in lockins:
@@ -11684,23 +11752,25 @@ class RTEPanel(PPMSPanel):
             self._rte_lockin_reading(key[9:])
         elif key.startswith('ppms_') and key[5:] in (self.__dict__.get('rte_lockin_readings') or {}):        # connected or disconnected: the serial number comes or goes
             self._rte_lockin_reading(key[5:])
-    def _rte_build_readings(self, parent, columns, boxed=True):
-        # boxed: a titled box.  Not boxed (the strip of the other tabs): the title is the first cell of its two rows, so that
-        # the strip costs the plots two text lines and no more (GitHub's real window, 2026-12-19: a titled box left the Switch
-        # plots 51 px in the 1101 px window, under their 55 px floor).
-        box = ttk.LabelFrame(parent, text=RTE_READINGS_TITLE, padding=(6, 2)) if boxed else ttk.Frame(parent, padding=(6, 0))
-        first = 0 if boxed else 1
-        if not boxed:
-            ttk.Label(box, text=RTE_READINGS_TITLE, style='TLabelframe.Label').grid(row=0, column=0, sticky='w', padx=(0, 10))
+    def _rte_readings_room(self):
+        # The width of the readings box with its gap: for every line but a lock-in's serial number, and for that too.
+        if not isinstance(self.__dict__.get('rte_settings_side'), tk.Widget):
+            return 0, 0
+        font = tkfont.nametofont('TkDefaultFont', root=self.root)
+        line = rte_lockin_reading_text(PPMS_SR830_LABELS['830_a'], 'Autorange ON', 'NOT locked')
+        magnet = font.measure('LS643: not connected') + rte_temperature_chars(font) * font.measure('0') + 6
+        return tuple(max(magnet, font.measure(text)) + RTE_READINGS_MARGIN_PX for text in (line, line + ', s/n 41403'))
+    def _rte_build_readings(self, parent):
+        # Every reading on its own row; the supply's temperature right of its current (user, 2026-12-20: "one row pls."), in its full width.
+        box = ttk.LabelFrame(parent, text=RTE_READINGS_TITLE, padding=(4, 2))
+        box.columnconfigure(0, weight=1)
+        chars = rte_temperature_chars(tkfont.nametofont('TkDefaultFont', root=self.root)) if isinstance(box, tk.Widget) else LAKESHORE_TEMPERATURE_LABEL_CHARS
         labels = {}
-        for index, (key, variable) in enumerate(self._rte_readings_variables(), first):
-            row, column, span = (index // columns, index % columns, 1) if not boxed else (0, 1, 1) if key == 'temperature' else (max(index - 1, 0), 0, 1 if index == 0 else 2)
-            if not boxed or not column:
-                box.columnconfigure(column, weight=1, uniform='readings')
-            # Boxed: the supply's temperature right of its current, on one row (user, 2026-12-20: "one row pls."), in its full width.
-            label = ttk.Label(box, width=LAKESHORE_TEMPERATURE_LABEL_CHARS if boxed and column else 1, wraplength=0)
+        for index, (key, variable) in enumerate(self._rte_readings_variables()):
+            beside = key == 'temperature'
+            label = ttk.Label(box, width=chars if beside else 1, wraplength=0)
             show_trimmed(label, variable)
-            label.grid(row=row, column=column, columnspan=span, sticky='ew', padx=(0, 10))
+            label.grid(row=max(index - 1, 0), column=int(beside), columnspan=1 if index < 2 else 2, sticky='ew', padx=(0, 6))
             labels[key] = label
         self.rte_readings_boxes.append((box, labels))
         return box
@@ -11712,6 +11782,7 @@ class RTEPanel(PPMSPanel):
             return
         names = {str(variable): key for key, variable in self._rte_readings_variables()}
         names.update({str(self.ppms_sr830_range_vars[key]): key for key in PPMS_SR830_KEYS})
+        names[str(self.zurich_range_var)] = 'zurich'
         own = [box for box, _labels in self.rte_readings_boxes]
         self.rte_readings_taken = []
         def walk(widget):
@@ -11767,10 +11838,12 @@ class RTEPanel(PPMSPanel):
         tab = self.__dict__.get('rte_measurement')
         return tab in RTE_AUTO_TABS and self.ppms_simple_mode.get() in RTE_MEASUREMENTS.get(tab, ())
     def _rte_auto_layout(self) -> bool:
-        frame = self.__dict__.get('rte_auto_plot_frame')
+        return self._rte_workflow_plots(self.__dict__.get('rte_auto_plot_frame'), self._rte_auto_plots_shown(), self._rte_auto_redraw)
+    def _rte_workflow_plots(self, frame, shown, redraw) -> bool:
+        # A workflow's plots in the place of the page's own, or not; True when shown.
         if frame is None:
             return False
-        if not self._rte_auto_plots_shown():
+        if not shown:
             frame.grid_remove()
             return False
         for other in (*(self.__dict__.get('ppms_harmonic_plot_frames') or {}).values(), self.__dict__.get('rte_time_frame')):
@@ -11781,7 +11854,7 @@ class RTEPanel(PPMSPanel):
         frame.grid(row=0, column=0, columnspan=3, sticky='nsew')
         self.ppms_plot_frame.rowconfigure(0, weight=1)
         self.rte_time_row_on = False
-        self._rte_auto_redraw()
+        redraw()
         return True
     @staticmethod
     def _rte_auto_number(variable):
@@ -11927,6 +12000,19 @@ class RTEPanel(PPMSPanel):
                               self._rte_auto_number(self.__dict__.get('rte_auto_ms')), self._rte_auto_number(self.__dict__.get('rte_auto_py')), **self._rte_auto_stack_numbers())
     def _rte_auto_stage_range(self):        # the field sweeps' and the 1ω scan's, from the pre-scans on
         return (self.__dict__.get('rte_auto_data') or {}).get('stage_range') or tuple(sorted(float(v) for v in RTE_AUTO_PRE_RANGE))
+    def _rte_page_plots_hidden(self) -> bool:
+        state = self.__dict__
+        return (state.get('rte_auto_plot_frame') is not None and self._rte_auto_plots_shown()
+                or state.get('rte_asw_plot_frame') is not None and state.get('rte_measurement') in RTE_ASW_TABS)
+    def _rte_auto_request_redraw(self):     # once for a resized window (six canvases) or a chosen sample (eight boxes)
+        if self.__dict__.get('rte_auto_redraw_queued'):
+            return
+        self.rte_auto_redraw_queued = True
+        def run():
+            self.rte_auto_redraw_queued = False
+            if not self.closing and not self.rte_closed:
+                self._rte_auto_redraw()
+        self.root.after_idle(run)
     def _rte_auto_redraw(self):
         canvases, data = self.__dict__.get('rte_auto_canvases'), self.__dict__.get('rte_auto_data') or {}
         frame = self.__dict__.get('rte_auto_plot_frame')
@@ -12322,72 +12408,18 @@ class RTEPanel(PPMSPanel):
             self._rte_dialog('Auto-SHHV', f'The workflow {text}.\n\nThe pre-scan is saved; the other scans were not run.')
     # ---- Auto-Switch-IP-FF (see RTE_ASW_TABS below) ----------------------------------------------------------------------
     def _rte_asw_build(self):
-        page = self.__dict__.get('rte_page_frame')
-        panel = ttk.Frame(page if page is not None else self.ppms_plot_frame)
-        panel.grid(row=3, column=0, sticky='ew')
-        panel.grid_remove()
-        scan = ttk.LabelFrame(panel, text='Scan', padding=4)
-        scan.grid(row=0, column=0, sticky='nsew', padx=(0, 6))
-        safety = ttk.Checkbutton(scan, text='Safety confirmed: polarity, cooling, wiring, limits, sample; exclusive rack control', variable=self.ppms_control_safety_var, command=self._update_ppms_control_ui)
-        safety.grid(row=0, column=0, columnspan=3, sticky='w')
-        scan.columnconfigure(2, weight=1)
-        self.rte_asw_button = ttk.Button(scan, text='Start scan', width=11, command=self._rte_auto_button_pressed)
-        self.rte_asw_button.grid(row=1, column=0, sticky='w', pady=(4, 0))
-        self.rte_asw_bar = ttk.Progressbar(scan, mode='determinate', maximum=100, length=110)
-        self.rte_asw_bar.grid(row=1, column=1, padx=(10, 6), pady=(4, 0))
-        self.rte_asw_now = tk.StringVar(value=RTE_AUTO_START_TEXT)
-        now = ttk.Label(scan, width=1, wraplength=0)
-        now.grid(row=1, column=2, sticky='ew', pady=(4, 0))
-        show_trimmed(now, self.rte_asw_now)
-        status = ttk.LabelFrame(scan, text='Workflow status', padding=6)
-        status.grid(row=2, column=0, columnspan=3, sticky='ew', pady=(4, 0))
-        family = tkfont.nametofont('TkDefaultFont', root=self.root).actual('family') if isinstance(status, tk.Widget) else 'TkDefaultFont'
-        self.rte_asw_value_vars = [tk.StringVar(value='waiting') for _name in RTE_ASW_SHOWN]
-        self.rte_asw_detail_vars = [tk.StringVar(value='') for _name in RTE_ASW_SHOWN]
-        self.rte_asw_value_labels = []
-        for column, name in enumerate(RTE_ASW_SHOWN):
-            padx = (0 if column == 0 else 12, 0)
-            ttk.Label(status, text=f'{column + 1}  {name}').grid(row=0, column=column, sticky='w', padx=padx)
-            value = ttk.Label(status, textvariable=self.rte_asw_value_vars[column], font=(family, 15, 'bold'), width=7, anchor='w')
-            value.grid(row=1, column=column, sticky='w', padx=padx)
-            detail = ttk.Label(status, foreground=RTE_AUTO_GREY, width=1, wraplength=0, anchor='w')
-            detail.grid(row=2, column=column, sticky='ew', padx=padx)
-            show_trimmed(detail, self.rte_asw_detail_vars[column])
-            status.columnconfigure(column, weight=1, uniform='rte_asw_steps')
-            self.rte_asw_value_labels.append(value)
-        point = ttk.Label(status, width=1, wraplength=0)
+        made = self._rte_workflow_controls('Auto-Switch-IP-FF', RTE_ASW_SHOWN, step_gap=12, value_chars=7, detail_chars=RTE_ASW_DETAIL_CHARS)
+        self.rte_asw_panel, self.rte_asw_button, self.rte_asw_bar, self.rte_asw_now, self.rte_asw_stage_stop_button = (made[name] for name in ('panel', 'button', 'bar', 'now', 'stage_stop'))
+        self.rte_asw_value_vars, self.rte_asw_detail_vars, self.rte_asw_value_labels, top = made['values'], made['details'], made['value_labels'], made['boxes']
+        point = ttk.Label(made['status'], width=1, wraplength=0)
         point.grid(row=3, column=0, columnspan=len(RTE_ASW_SHOWN), sticky='ew', pady=(4, 0))
         show_trimmed(point, self.ppms_field_scan_status_var)
-        side = ttk.LabelFrame(panel, text='Auto-Switch-IP-FF', padding=4)
-        side.grid(row=0, column=1, sticky='nsew')
-        stage = ttk.Frame(side)
-        stage.grid(row=0, column=0, sticky='w')
-        ttk.Label(stage, text='Stage °').grid(row=0, column=0, sticky='e', padx=(2, 3))
-        entry = ttk.Entry(stage, textvariable=self.rte_stage_target, width=9)
-        entry.grid(row=0, column=1, sticky='ew')
-        move = ttk.Button(stage, text='Move stage', width=11, style='Inline.TButton', command=self._rte_stage_move)
-        move.grid(row=0, column=2, padx=2, sticky='ew')
-        self.rte_asw_stage_stop_button = ttk.Button(stage, text='Stop stage', width=11, style='Inline.TButton', command=self._rte_stage_stop)
-        self.rte_asw_stage_stop_button.grid(row=0, column=3, padx=2, sticky='ew')
-        home = ttk.Button(stage, text='Go to 0°', width=11, style='Inline.TButton', command=self._rte_stage_go_to_zero)
-        home.grid(row=0, column=4, padx=2, sticky='w')
-        for widget in (safety, entry, move, home):
-            self.rte_edit_widgets.append((widget, 'normal'))
-        top = ttk.Frame(side)
-        top.grid(row=1, column=0, sticky='w', pady=(4, 0))
         self.rte_asw_boxes = {key: tk.StringVar(value=value) for key, value in RTE_ASW_DEFAULTS.items()}
         for index, (key, text, unit) in enumerate(RTE_ASW_BOXES):
             row, column = divmod(index, 3)
             rte_subscript_label(top, text).grid(row=row, column=3 * column, padx=(8 if column else 2, 2), pady=1, sticky='e')
             ttk.Entry(top, textvariable=self.rte_asw_boxes[key], width=11 if key == 'pulses' else 7).grid(row=row, column=3 * column + 1, sticky='w')
             ttk.Label(top, text=unit).grid(row=row, column=3 * column + 2, padx=(2, 0), sticky='w')
-        self.rte_asw_panel = panel
-        if isinstance(panel, tk.Widget):
-            panel.columnconfigure(0, weight=1)
-            panel.columnconfigure(1, weight=1)
-            zero_px = tkfont.nametofont('TkDefaultFont', root=self.root).measure('0')
-            self._arrange_pair_by_width(panel, scan, side, gap=6, stack_gap=4, left_width=lambda: self._pair_inset(scan) + max(safety.winfo_reqwidth(), status.winfo_reqwidth(), len(RTE_ASW_SHOWN) * (RTE_ASW_DETAIL_CHARS * zero_px + 12)),
-                                        right_width=lambda: side.winfo_reqwidth())
         frame = ttk.Frame(self.ppms_plot_frame)
         self.rte_asw_canvases = []
         for index, title in enumerate((*RTE_ASW_PLOT_TITLES, 'Results')):
@@ -12410,22 +12442,7 @@ class RTEPanel(PPMSPanel):
         self._rte_asw_show()
         self._rte_auto_show_controls()
     def _rte_asw_layout(self) -> bool:
-        frame = self.__dict__.get('rte_asw_plot_frame')
-        if frame is None:
-            return False
-        if self.__dict__.get('rte_measurement') not in RTE_ASW_TABS:
-            frame.grid_remove()
-            return False
-        for other in (*(self.__dict__.get('ppms_harmonic_plot_frames') or {}).values(), self.__dict__.get('rte_time_frame')):
-            if other is not None:
-                other.grid_remove()
-        for row in range(len(PPMS_HARMONIC_ORDERS) + 3):
-            self.ppms_plot_frame.rowconfigure(row, weight=0, minsize=0, uniform='')
-        frame.grid(row=0, column=0, columnspan=3, sticky='nsew')
-        self.ppms_plot_frame.rowconfigure(0, weight=1)
-        self.rte_time_row_on = False
-        self._rte_asw_redraw()
-        return True
+        return self._rte_workflow_plots(self.__dict__.get('rte_asw_plot_frame'), self.__dict__.get('rte_measurement') in RTE_ASW_TABS, self._rte_asw_redraw)
     def _rte_asw_redraw(self, only=None):
         canvases, data = self.__dict__.get('rte_asw_canvases'), self.__dict__.get('rte_asw_data') or {}
         if not canvases or self.__dict__.get('rte_measurement') not in RTE_ASW_TABS:
@@ -13668,6 +13685,8 @@ class RTEPanel(PPMSPanel):
             self.ppms_field_scan_status_var.set(f'Stopping; completed CSV points kept; {avtech}{label} and 6221 zeroed next')
             self.ppms_field_scan_stop_button.configure(state='disabled')
     def _redraw_ppms_transport_plot(self):
+        if self._rte_page_plots_hidden():
+            return
         canvases = self.__dict__.get('ppms_harmonic_canvases', {})
         orders = self._ppms2_measured_orders()
         axis = self.__dict__.get('ppms_plot_axis', 'field')
@@ -13848,8 +13867,10 @@ RTE_MATRIX_TABS = ("Auto-SHHV",)
 RTE_RUN_NAMES = {"Auto-SHHV": "SHHV"}
 RTE_AUTO_FIELD_HELD = "held at the field for the next scan"
 RTE_READINGS_TITLE = "Instrument readings"
-RTE_READINGS_AUTO_COLUMNS = 1       # on the Auto-SHHV tab, right of the Auto-SHHV box
-RTE_READINGS_STRIP_COLUMNS = 4      # on the other tabs, a strip under the tab bar
+RTE_STATES_SHIFT = 20                # columns: the scan's rows right of the states' table
+RTE_READINGS_MARGIN_PX = 24          # round the longest line: the box's border and padding, its gap to the box on the left
+def rte_temperature_chars(font) -> int:
+    return math.ceil(font.measure(f"LS643 temp < {LAKESHORE_TEMPERATURE_HIGH_C} °C") / font.measure("0"))
 def rte_lockin_reading_text(label, range_text, lock, identity="") -> str:
     """ "SR830-1: Autorange ON, ref locked, s/n 41403": the lock-in's range line, what its reference lamp says (None: not read
     yet) and, while it is connected, the serial number of the *IDN? answer read at Connect (user, 2026-12-20: "can you add the
@@ -14289,14 +14310,18 @@ def rte_auto_draw_terms(canvas, fit) -> None:
     if canvas.winfo_width() <= 1 or height <= 1:
         return
     step = min(24.0, (height - 6) / 9.0)
-    # One row (user, 2026-12-20: "one-row for this formula"); a narrow column leaves out V_2ω / I.
+    # One row (user, 2026-12-20: "one-row for this formula"); a narrow column leaves out V_2ω / I, a low one what the terms mean.
+    explained = step >= 14
+    rows = 1.85 if explained else 1.0
+    step = step if explained else min(20.0, (height - 6) / 5.0)
     rte_draw_subscript_text(canvas, 10, step * 0.7, "R_2ω = " + ("V_2ω / I = " if canvas.winfo_width() >= 560 else "") + "A cos α + B cos 2α cos α + C cos 2α + D sin 2α + offset", anchor="w")
     for index, (name, shape, shade, dash, means) in enumerate(RTE_AUTO_TERMS):
-        y = step * (1.9 + 1.85 * index)
+        y = step * (1.9 + rows * index)
         canvas.create_line(10, y, 38, y, fill=shade, width=2, **({"dash": dash} if dash else {}))
         value = "" if fit is None else f"   {name} = {fit[name] * 1e6:+.1f} ± {fit[name + '_se'] * 1e6:.1f} µΩ"
         canvas.create_text(46, y, text=f"{name} {shape}{value}", anchor="w", fill=shade)
-        rte_draw_subscript_text(canvas, 14, y + step * 0.85, means, anchor="w", fill="#444444")
+        if explained:
+            rte_draw_subscript_text(canvas, 14, y + step * 0.85, means, anchor="w", fill="#444444")
 RTE_AUTO_STATE_COLOURS = {"done": "#2e7d32", "running": "#1565c0", "waiting": "#5f6670"}
 RTE_AUTO_GREY = "#5f6670"
 RTE_AUTO_DETAIL_CHARS = 38      # "1000 G, 0.5 mA, 360° about the maximum"
@@ -14609,7 +14634,7 @@ def rte_asw_draw_plot(canvas, series, x_label, y_name, grid, header=(), x_range=
         step = max(1, math.ceil((max(xs) - min(xs)) * 22 / plot_width))
         x_min, x_max, x_ticks, x_step = min(xs), max(xs), list(range(1, int(max(xs)) + 1, step)), 1.0
     else:
-        x_min, x_max, x_ticks, x_step = nice_linear_ticks(min(xs), max(xs), 6, expand_limits=not x_range)
+        x_min, x_max, x_ticks, x_step = nice_linear_ticks(min(xs), max(xs), max(2, min(6, int(plot_width / 80))), expand_limits=not x_range)
     to_x = lambda x: left + (x - x_min) / ((x_max - x_min) or 1.0) * plot_width
     for value in x_ticks:
         canvas.create_line(to_x(value), top + plot_height, to_x(value), top + plot_height + 4)
@@ -14619,7 +14644,7 @@ def rte_asw_draw_plot(canvas, series, x_label, y_name, grid, header=(), x_range=
         return
     values = [y for _x, y in every] + list(levels)
     unit, factor = ("mV", 1e3) if max(map(abs, values)) >= 1e-3 else ("µV", 1e6)
-    y_min, y_max, y_ticks, y_step = nice_linear_ticks(min(values) * factor, max(values) * factor)
+    y_min, y_max, y_ticks, y_step = nice_linear_ticks(min(values) * factor, max(values) * factor, max(1, min(4, int(plot_height / 24))))
     to_y = lambda value: top + (y_max - value * factor) / ((y_max - y_min) or 1.0) * plot_height
     canvas.create_text(14, top + plot_height / 2, text=f"{y_name} ({unit})", angle=90)
     for value in y_ticks:

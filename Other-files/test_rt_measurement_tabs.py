@@ -145,8 +145,8 @@ class TheTabs(unittest.TestCase):
             self.assertEqual((block._rte_stage_place, block._rte_stage_one_row), ("under params", True))
             self.assertEqual(int(panel.rte_stage_slot.grid_info()["row"]), 0)
             self.assertFalse(panel.rte_stage_zero_button.winfo_ismapped())
-            # Since 2026-12-19 the stage's line and the supply's two lines are in the "Instrument readings" strip under the
-            # tab bar (user: "delete these status in other positions pls."): not in the block, not in the instruments box.
+            # Since 2026-12-19 the stage's line and the supply's two lines are in the "Instrument readings", since 2026-12-23
+            # right of the Settings box (user: "delete these status in other positions pls."): not in the block, not in the instruments box.
             live = next(w for w in block.winfo_children() if isinstance(w, tk.ttk.Label) and str(w.cget("textvariable")) == str(panel.rte_stage_live))
             self.assertFalse(live.winfo_ismapped())
             settings = block.master.master
@@ -154,10 +154,11 @@ class TheTabs(unittest.TestCase):
             lines = [w for w in panel.rte_measurement_frame.winfo_children()
                      if isinstance(w, tk.ttk.Label) and str(w.cget("textvariable")) in (str(panel.rte_drive_live), str(panel.rte_field_live))]
             self.assertEqual([w.winfo_ismapped() for w in lines], [0, 0])
-            strip = panel.rte_readings_strip
-            self.assertTrue(strip.winfo_ismapped())
-            self.assertEqual(sum(1 for w in strip.winfo_children() if w.winfo_ismapped()), 8, "the title and the seven readings")
-            self.assertLessEqual(strip.winfo_height(), 2 * tk.font.nametofont("TkDefaultFont").metrics("linespace") + 20, "two text lines (56 px on Windows, where a line is 20)")
+            readings, labels = panel.rte_readings_boxes[1]
+            self.assertTrue(readings.winfo_ismapped())
+            self.assertEqual(sum(1 for w in labels.values() if w.winfo_ismapped()), len(labels))
+            self.assertGreaterEqual(readings.winfo_rootx(), settings.winfo_rootx() + settings.winfo_width())
+            self.assertEqual(readings.winfo_rooty(), settings.winfo_rooty())
         finally:
             self.choose("SHHV")
 
@@ -179,7 +180,7 @@ class TheTabs(unittest.TestCase):
         panel = self.a.rte_panel
         scan = panel.rte_start_button.master.master
         controls = scan.master
-        settings = next(w for w in controls.winfo_children()
+        settings = next(w for w in panel.rte_settings_side.winfo_children()
                         if isinstance(w, tk.ttk.LabelFrame) and str(w.cget("text")) == "Settings")
         self.assertEqual(str(scan.cget("text")), "Scan")
         self.assertTrue(controls._pair_side_by_side)

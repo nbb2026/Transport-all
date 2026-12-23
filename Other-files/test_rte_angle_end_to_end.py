@@ -1257,6 +1257,10 @@ class OuterScanTests(RunLogBase):
         self.assertEqual(events[-1]["outputs"], {"6221": "zeroed", "kepco": "zeroed"})
         self.assertEqual({entry[-1] for entry in h.log}, {h.worker}, "all on the worker")
         self.assert_closed(h)
+        # On the start-up tab, Auto-SHHV, these scans' plots are hidden behind the workflow's: not drawn until SHHV shows them.
+        self.assertFalse([c for c in h.draw.call_args_list if c.args[1]])
+        h.panel.rte_measurement = 'SHHV'
+        h.panel._redraw_ppms_transport_plot()
         drawn = next(c for c in reversed(h.draw.call_args_list) if c.args[1])
         self.assertEqual({" ".join(name.split(" ")[1:3]) for name in drawn.args[1]},
                          {"#1 +100", "#2 +20", "#3 +100"})
@@ -1490,6 +1494,10 @@ class OuterScanTests(RunLogBase):
         self.assertEqual((prepared["outer"]["values"], prepared["outer"]["unit"]), ([.5, 1., 1.5], "mA RMS (6221)"))
         self.assertEqual(prepared["kepco"], {"current_a": 1.5, "voltage_limit_v": 5.0, "held": True})
         self.assert_closed(h)
+        # On the start-up tab, Auto-SHHV, these scans' plots are hidden behind the workflow's: not drawn until SHHV shows them.
+        self.assertFalse([c for c in h.draw.call_args_list if c.args[1]])
+        h.panel.rte_measurement = 'SHHV'
+        h.panel._redraw_ppms_transport_plot()
         drawn = next(c for c in reversed(h.draw.call_args_list) if c.args[1])
         self.assertEqual({" ".join(name.split(" ")[1:3]) for name in drawn.args[1]}, {"0.5 mA", "1 mA", "1.5 mA"})
 

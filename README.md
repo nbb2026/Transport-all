@@ -297,8 +297,9 @@ switched parts. Tests: `Other-files/test_rt_auto_switch.py`. Not yet tried on th
     columns when the states have angles. `measured_field_g` is the field at the
     read, and `outer_target_field_g` is the 0 G every state is read at. The
     run's settings list the states under `pulse.states`.
-  - In a wide Scan box the table stands beside the scan's rows; in a narrow
-    one it is in the first row, beside the scan list.
+  - In a wide Scan box the scan list and the table stand at the left and the boxes, Start scan, Stop, the progress bar and
+    the status lines right of the table's "Pulse µs" column (user, 2026-12-23: "put left scan/stop, progress bar, etc on
+    the right of pulse us pls."); in a narrow one the table is in the first row, beside the scan list.
 - **SHHV** opens on Angle+Field 0 to -360 in 5, Loops 1, and every SHHV scan (Angle+Field,
   Single-Angle, Angle+Current) starts with **Settle s 1, Acquire s 3** (user's figure, 2026-12-04: "use settle 1s acquire 3s
   for all SHHV scan's default settings pls."; 0.5 and 2 from 2026-12-03, Angle+Current had 0.5 and 5).
@@ -341,6 +342,9 @@ switched parts. Tests: `Other-files/test_rt_auto_switch.py`. Not yet tried on th
     Settle s / Acquire s follow the scan until a value is typed.
 - While a scan runs, or the page is busy, the measurement cannot be changed:
   the page stays where it is and says so. The Log tab can always be opened.
+- **Instrument readings** is a box at the right of every measurement's tab (user, 2026-12-23: "put the status on the right
+  like auto-SHHV for all modules pls."): the supply's current and temperature state, the LS475 field, the 6221's output, the
+  stage angle, and each lock-in's range and reference lock (the Zurich's range line too, before in the Settings box).
 - The Scan box is on the left and the Settings box on the right (stacked, Scan
   first, in a narrow window).
 - Everything else is the SHHV & Switch page of Transport-all: Set field, the
@@ -348,9 +352,9 @@ switched parts. Tests: `Other-files/test_rt_auto_switch.py`. Not yet tried on th
   saved rows and the run's settings have one more entry, `measurement` (PHE,
   SHHV, SSE, Switch-IP, NLH, AHE or Switch-OOP); the `module` column still says SHHV.
 - **Magnet supply temperature** (2026-12-09, user: "add a temperature status show of LS643 & LS648 in RT & FMR
-  program correspondingly", then "warning if it exceed 35 degree"): under the **Field G … Set field** row is a line
-  for the Lake Shore supply's temperature state, e.g. `LS643 temp < 40 °C` (beside the 2400's row; in a window wide
-  enough for two columns of connections, beside the Avtech row, under the LS475's line).
+  program correspondingly", then "warning if it exceed 35 degree"): there is a line
+  for the Lake Shore supply's temperature state, e.g. `LS643 temp < 40 °C` (since 2026-12-23
+  in the Instrument readings box).
   - The 643 and the 648 send **no temperature over GPIB** (no such query in their manuals' command lists or in Lake
     Shore's own driver; the number is on the front panel only), so a warning at 35 °C cannot be made by the program.
   - What they report is two bits of `ERST?`, which the program reads already (every second while idle, and at every poll of a ramp): *temperature high*, cold plate above 40 °C, where the supply sets its output to 0 A and takes no

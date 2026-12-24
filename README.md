@@ -122,13 +122,15 @@ switch loop plot pls. five figure pls."). Start scan runs five ordinary scans wi
 
 Boxes: read currents for 1ω and 2ω (0.5 and 1.5 mA RMS), Field ± 500 G, Max pulse 6 mA (user, 2026-12-23; typing it fills Pulses ±
 in the loop's steps and Loop ±; no pulse above it is accepted at Start), Pulses ± 2, 4, 6 mA, Pulse 50 µs, Loop ± 6 mA in
-2 mA steps; settle and acquire times are the PHE, SSE and Switch-IP tabs'. They are read at Start. No pulse is sent when
+2 mA steps, **Delay** 10 s (user, 2026-12-24: "add a delay time with default 10s, which is delay after pulse applied": the whole wait from the
+pulse, or from the field preset where none is sent, to the read, never under 5 lock-in time constants; until then it was 10 s and the 5 time
+constants); the other settle and acquire times are the PHE, SSE and Switch-IP tabs'. They are read at Start. No pulse is sent when
 the PHE has no clear sin 2α, the two sweeps do not show clearly which one is H ∥ I, that loop has no centre within 150 G of
 zero, or it is open by less than 50 nV or twice its mismatch: the workflow ends with a dialog. It also ends when a scan is
 stopped or fails (Stop stage stops every scan of it), the stage is not within 0.1° of the angle, or an output is not
 confirmed at zero. Pulses at which the 6221 reached its compliance are named in red. The supply is zeroed after every scan. Five plots and the results' text take the
 place of the page's plots; `AutoSwitchIP-FF_summary_<date>_<time>.json` has the angles, the zero field, ΔV, the reads and the
-switched parts. Tests: `Other-files/test_rt_auto_switch.py`. Not yet tried on the instruments.
+switched parts. Tests: `Other-files/test_rt_auto_switch.py`. First complete run on the instruments: 2026-12-24, SRO16 135B.
 
 **Repeat switch** (user, 2026-12-23: "when do step 1 and 2, the data can be saved, then I can repeat step 3 to find the best
 condition for switching"): after the PHE and the two sweeps, the H ∥ I angle, the real zero field and ΔV are kept, and this button
@@ -138,6 +140,13 @@ ticked ones; with neither, Start scan takes and keeps the PHE and the SSE sweeps
 into the same folder, and the results' text lists the earlier repeats' switched parts. I_2ω and the frequency must be those ΔV was measured with.
 **Load PHE/SSE** takes the results back from a summary file, after a restart too. They hold only for the same sample, wiring and
 stage zero. A new Start scan, a new stage zero and a change of the 3706A's pads drop them.
+
+**Repeat SSE** (user, 2026-12-24: "add a line on the top of repeat switch: repeat SSE, give SSE-2 and SSE-3 two selections pls.")
+takes the ticked ones of the two sweeps again at the angles of the kept PHE and sends no pulse. The H ∥ I angle, the real zero field and
+ΔV are then found anew from the new sweeps (with SSE-2 or SSE-3 alone, from the new one and the kept other one, which must have the same
+I_2ω and frequency), and Repeat switch uses them. New sweeps that do not show them, or a Stop, leave the ΔV kept before as it
+was. It can be used as soon as the PHE is done, so also after a Start scan that ended in the sweeps. Runs and a summary go into the
+same folder. The two ticks do not change Start scan, which needs both sweeps.
 
 **Auto-Switch-OOP-FF** (user, 2026-12-23: "also add a similar module named Auto-switch-OOP-FF, it use AHE to read out.") is the same
 workflow for a sample whose M is out of the plane, read by the AHE: SR830-1 X, 1ω, one read current (0.5 mA RMS) for all scans. Start

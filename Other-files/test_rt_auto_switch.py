@@ -180,6 +180,25 @@ class ThePlots(unittest.TestCase):
     def texts(canvas):
         return [call.kwargs.get("text") for call in canvas.create_text.call_args_list]
 
+    def test_the_pulse_plots_y_range_follows_the_points_not_the_dv_lines(self):
+        """User, 2026-12-24: reads near 11 µV were flat because the ΔV levels (4.5 and -2.7 µV) set the range."""
+        def dashed(canvas):
+            return [call.args for call in canvas.create_line.call_args_list if call.kwargs.get("dash") == (6, 4)]
+        for levels, shown in (((4.5e-6, -2.7e-6), 0), ((11.05e-6, -2.7e-6), 1), ((11.1e-6, 10.95e-6), 2)):
+            for number in (4, 5):
+                with self.subTest(plot=number, levels=levels):
+                    data, canvas = self.data(), self.canvas()
+                    data["sweeps"]["parallel"].update(levels_v=levels, delta_v=levels[0] - levels[1])
+                    data["reads"] = [dict(state=n, pulse_ma=2.0 * (n % 3), preset_g=500.0, field_g=CENTRE, v=v * 1e-6) for n, v in enumerate((10.9, 11.0, 11.2), 1)]
+                    data["loop"] = [(6, 11.2e-6), (0, 11.0e-6), (-6, 10.9e-6), (0, 11.0e-6), (6, 11.2e-6)]
+                    app.rte_asw_draw(canvas, IP, number, data, Mock())
+                    ticks = [float(call.kwargs["text"]) for call in canvas.create_text.call_args_list if call.kwargs.get("anchor") == "e"]
+                    self.assertGreaterEqual(min(ticks), 10.5)
+                    self.assertLessEqual(max(ticks), 11.5)
+                    self.assertEqual(len(dashed(canvas)), shown)
+                    said = [text for text in self.texts(canvas) if "ΔV of the H ∥ I loop" in text]
+                    self.assertEqual(said, ["- - ΔV of the H ∥ I loop" if shown else "ΔV of the H ∥ I loop: 7.20 µV"])
+
     def test_each_plot_draws_its_points_and_says_its_result(self):
         data, wanted = self.data(), {1: ("H ∥ I at -89°", "H ⊥ I at -179°", "Stage angle (°)", "X (mV)"), 2: ("H ∥ I", "field down", "field up", "Field (G)", "Y (µV)"), 3: ("H ⊥ I", "Field (G)"),
                                      4: ("Read number", "△ +500 G  ▽ -500 G", "± 2"), 5: ("Pulse current (mA)", "open at 0 mA: 100 % of ΔV")}

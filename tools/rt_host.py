@@ -3990,7 +3990,7 @@ def rte_asw_status(flow, step: int, fraction: float, auto) -> dict:
 
 def rte_asw_draw(canvas, flow, number, data, grid) -> None:
     """Plot ``number`` of the tab (its scans in their order, then the results' text) from the workflow's data."""
-    role, y_name, loop_text = (*flow["roles"], "results")[number - 1], "XY"[flow["read_column"] == "y_v"], f"- - ΔV of the {flow['loop_name']}"
+    role, y_name, loop_text = (*flow["roles"], "results")[number - 1], "XY"[flow["read_column"] == "y_v"], f"ΔV of the {flow['loop_name']}"
     angles, sweeps = data.get("angles") or {}, data.get("sweeps") or {}
     judged = {sweeps.get("parallel_scan"): "parallel", 3 - sweeps["parallel_scan"]: "perpendicular"} if "parallel_scan" in sweeps else {}
     left_out = {} if number in (data.get("plan") or {}).get("switch", rte_asw_switch_steps(flow)) else dict(empty=f"Switch-{number} was not run")
@@ -4027,17 +4027,17 @@ def rte_asw_draw(canvas, flow, number, data, grid) -> None:
             series.append(dict(points=[(n, read["v"])], color=RTE_ASW_GREY if not pulse else RTE_ASW_RED if pulse > 0 else RTE_ASW_BLUE, marker=("^" if up else "v") if not pulse else "o", hollow=not pulse, size=6))
         count = max(3 * len((data.get("plan") or {}).get("pulses") or (1,)), len(reads))
         notes = [(entry["state"] + 1, f"±{entry['pulse_ma']:g} mA: {entry['percent']:.0f} %") for entry in (rte_asw_ratios(reads, rte_asw_read_loop(data).get("delta_v") or float("inf")))] if levels else []
-        rte_asw_draw_plot(canvas, series, "Read number", y_name, grid, [(f"△ +{preset:g} G  ▽ -{preset:g} G", RTE_ASW_GREY), ("● +pulse", RTE_ASW_RED), ("● -pulse", RTE_ASW_BLUE), (loop_text, "#555555")] if reads else [],
-                          x_range=(0.5, count + 0.5), whole_numbers=True, marks=[(3 * n + 0.5, "#b0b0b0") for n in range(1, count // 3)], levels=levels if reads else (), notes=notes, **left_out)
+        rte_asw_draw_plot(canvas, series, "Read number", y_name, grid, [(f"△ +{preset:g} G  ▽ -{preset:g} G", RTE_ASW_GREY), ("● +pulse", RTE_ASW_RED), ("● -pulse", RTE_ASW_BLUE)] if reads else [],
+                          x_range=(0.5, count + 0.5), whole_numbers=True, marks=[(3 * n + 0.5, "#b0b0b0") for n in range(1, count // 3)], levels=levels if reads else (), levels_text=loop_text, notes=notes, **left_out)
     elif role == "loop":
         loop, levels = data.get("loop") or [], rte_asw_read_loop(data).get("levels_v") or ()
         lowest = min(range(len(loop)), key=lambda index: loop[index][0]) if loop else 0
         reach = (data.get("plan") or {}).get("loop_max", 6.0)
-        header = [("+ to -", RTE_ASW_BLUE), ("- to +", RTE_ASW_RED), (loop_text, "#555555")] if loop else []
+        header = [("+ to -", RTE_ASW_BLUE), ("- to +", RTE_ASW_RED)] if loop else []
         if data.get("loop_opening") is not None:
             header.append((f"open at 0 mA: {data['loop_opening']:.0f} % of ΔV", "#222222"))
         rte_asw_draw_plot(canvas, [dict(points=loop[:lowest + 1], color=RTE_ASW_BLUE, line=True, marker="o", size=4), dict(points=loop[lowest:] if len(loop) > lowest + 1 else [], color=RTE_ASW_RED, line=True, marker="o", size=4)],
-                          "Pulse current (mA)", y_name, grid, header, x_range=(-1.08 * reach, 1.08 * reach), levels=levels if loop else (), **left_out)
+                          "Pulse current (mA)", y_name, grid, header, x_range=(-1.08 * reach, 1.08 * reach), levels=levels if loop else (), levels_text=loop_text, **left_out)
     else:
         rte_asw_draw_results(canvas, flow, data)
 
@@ -4084,9 +4084,10 @@ def rte_asw_draw_results(canvas, flow, data) -> None:
         canvas.create_text(12, 16 + number * spacing, text=text, fill=colour, anchor="w")
 
 
-def rte_asw_draw_plot(canvas, series, x_label, y_name, grid, header=(), x_range=None, angle=False, whole_numbers=False, marks=(), levels=(), bar=None, notes=(), empty="Waiting for this scan") -> None:
+def rte_asw_draw_plot(canvas, series, x_label, y_name, grid, header=(), x_range=None, angle=False, whole_numbers=False, marks=(), levels=(), levels_text="", bar=None, notes=(), empty="Waiting for this scan") -> None:
     """One plot.  ``series``: dicts of points (x, volts), color, line, marker ("o", "^" or "v"), hollow and size.  ``marks``: dashed
-    vertical lines (x, colour); ``levels``: dashed horizontal ones (volts); ``bar``: (x, volts, volts), ΔV; ``notes``: (x, text)
+    vertical lines (x, colour); ``levels``: dashed horizontal ones (volts), drawn only inside the points' own range,
+    with ``levels_text`` in the header (their distance as a number while neither is inside); ``bar``: (x, volts, volts), ΔV; ``notes``: (x, text)
     and ``header``: (text, colour), all above the frame, off the data."""
     if not callable(getattr(canvas, "create_line", None)) or not callable(getattr(canvas, "delete", None)):
         return
@@ -4094,7 +4095,7 @@ def rte_asw_draw_plot(canvas, series, x_label, y_name, grid, header=(), x_range=
     width, height = canvas.winfo_width(), canvas.winfo_height()
     if width <= 1 or height <= 1:
         return
-    left, right, top, bottom = 70, 18, 44 if notes else 28, 44
+    left, right, top, bottom = 78, 18, 44 if notes else 28, 44
     plot_width, plot_height = max(1, width - left - right), max(1, height - top - bottom)
     grid(canvas, left, top, plot_width, plot_height)
     canvas.create_rectangle(left, top, left + plot_width, top + plot_height, outline="#444444")
@@ -4118,9 +4119,10 @@ def rte_asw_draw_plot(canvas, series, x_label, y_name, grid, header=(), x_range=
     if not every:
         canvas.create_text(left + plot_width / 2, top + plot_height / 2, text=empty, fill="#666666")
         return
-    values = [y for _x, y in every] + list(levels)
+    values = [y for _x, y in every]
     unit, factor = ("mV", 1e3) if max(map(abs, values)) >= 1e-3 else ("µV", 1e6)
-    y_min, y_max, y_ticks, y_step = nice_linear_ticks(min(values) * factor, max(values) * factor, max(1, min(4, int(plot_height / 24))))
+    spare = 0.06 * (max(values) - min(values)) if levels_text else 0.0       # keeps the pulse plots' large markers off the frame
+    y_min, y_max, y_ticks, y_step = nice_linear_ticks((min(values) - spare) * factor, (max(values) + spare) * factor, max(1, min(4, int(plot_height / 24))))
     to_y = lambda value: top + (y_max - value * factor) / ((y_max - y_min) or 1.0) * plot_height
     canvas.create_text(14, top + plot_height / 2, text=f"{y_name} ({unit})", angle=90)
     for value in y_ticks:
@@ -4128,7 +4130,10 @@ def rte_asw_draw_plot(canvas, series, x_label, y_name, grid, header=(), x_range=
         canvas.create_text(left - 7, to_y(value / factor), text=format_nice_tick(value, y_step), anchor="e")
     for x, colour in marks:
         canvas.create_line(to_x(x), top, to_x(x), top + plot_height, fill=colour, dash=(4, 3))
-    for value in levels:
+    inside = [value for value in levels if y_min <= value * factor <= y_max]
+    if levels:
+        header = [*header, (f"- - {levels_text}" if inside else f"{levels_text}: {abs(levels[0] - levels[1]) * 1e6:.2f} µV", "#555555")]
+    for value in inside:
         canvas.create_line(left, to_y(value), left + plot_width, to_y(value), fill="#555555", dash=(6, 4))
     for entry in series:
         spots = [(to_x(x), to_y(y)) for x, y in entry["points"]]

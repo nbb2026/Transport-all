@@ -9814,7 +9814,7 @@ class RTEPanel(PPMSPanel):
         zurich = now.get('zurich_harmonic') != before.get('zurich_harmonic')
         if altered or zurich or any(now[key] != before.get(key) for key in now if key.startswith('ppms_lockin_selection/')):
             self._rte_apply_tab_harmonics(altered, zurich)
-        elif {was, name} & {*RTE_AUTO_TABS, *RTE_ASW_TABS}:       # the same lock-ins, but other plots
+        else:       # always: they were laid out above with the start-up harmonic, before the tab's own was in its box
             self._refresh_ppms2_plot_layout()
         return True
     def _rte_apply_tab_harmonics(self, keys, zurich):

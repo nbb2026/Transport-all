@@ -121,6 +121,26 @@ class ThePage(unittest.TestCase):
         self.assertEqual([w.grid_removed for w in panel.rte_pulse_widgets], [False, True, True, False, False], "Switch: the width is each state's")
         self.assertFalse(panel.rte_states_frame.grid_removed)
 
+    def test_the_plots_are_those_of_the_tabs_harmonic_whatever_tab_was_before(self):
+        """User, 2026-12-28, with a figure of a running Switch-loop: "the switch-OOP seem not correct because the UI show 2nd
+        harmonic and no results show in first row."  From AHE, on the 1st harmonic too, the plots stayed those of the start-up 2nd."""
+        workflows = {*app.RTE_AUTO_TABS, *app.RTE_ASW_TABS}
+        for first in MEASUREMENTS:
+            for name in MEASUREMENTS:
+                if name == first or name in workflows:
+                    continue
+                panel = self.page()
+                panel.rte_set_measurement(first)
+                for visit in ("the first", "with its kept boxes"):
+                    panel.rte_set_measurement(name)
+                    with self.subTest(first=first, name=name, visit=visit):
+                        order = int(panel.ppms_transport_harmonic_a_var.get())
+                        shown = {key[0] for key, frame in panel.ppms_harmonic_plot_frames.items() if not frame.grid_removed and key[1] == "x"}
+                        self.assertEqual(shown, {order})
+                        self.assertTrue(str(panel.ppms_harmonic_plot_frames[(order, "x")].options["text"]).startswith(app.PPMS_HARMONIC_LABELS[order]))
+                        self.assertEqual(panel._switch_time_order()[0], order)
+                    panel.rte_set_measurement(first)
+
     def test_a_measurement_keeps_the_scan_it_was_left_on(self):
         panel = self.page()
         panel.rte_set_measurement("Switch-OOP")

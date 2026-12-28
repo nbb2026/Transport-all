@@ -1659,8 +1659,7 @@ SOURCE_REPLACE = (
             own.load_button.configure(state='normal' if free else 'disabled')
             ready = free and own.kept and self.ppms_control_safety_var.get()
             own.repeat_button.configure(state='normal' if ready and 'zero_field_g' in own.kept else 'disabled')
-            if own.sse_button is not None:
-                own.sse_button.configure(state='normal' if ready else 'disabled')
+            own.sse_button.configure(state='normal' if ready else 'disabled')
     def _rte_auto_plots_shown(self) -> bool:
         # The tab's own scans only (the program offers no other there; the window-free tests put other scans on the start-up tab).
         tab = self.__dict__.get('rte_measurement')
@@ -2259,16 +2258,14 @@ SOURCE_REPLACE = (
         own.switch_vars = {step: tk.BooleanVar(value=True) for step in rte_asw_switch_steps(flow)}
         # The line above it (user, 2026-12-24: "add a line on the top of repeat switch: repeat SSE, give SSE-2 and SSE-3 two
         # selections pls."): its ticks are for Repeat SSE only, as Start scan needs both sweeps to tell H ∥ I from H ⊥ I.
-        own.sse_vars = {step: tk.BooleanVar(value=True) for step in rte_asw_sse_steps(flow)}
-        own.sse_button = ttk.Button(again, text='Repeat SSE', width=14, style='Inline.TButton', command=lambda: self._rte_asw_start(repeat='sse')) if own.sse_vars else None
-        for row, (name, variables, buttons) in enumerate((('SSE', own.sse_vars, (own.sse_button,)), ('Switch', own.switch_vars, (own.repeat_button, own.load_button)))):
-            if name == 'SSE' and not variables:       # the out-of-plane tab: its first scan, or the typed angle
-                own.normal_var = tk.BooleanVar(value=True)
-                ttk.Checkbutton(again, text='OOP/IP-1: find H ⊥ film (off: as typed)', variable=own.normal_var).grid(row=row, column=0, columnspan=4, padx=2, pady=(0, 2), sticky='w')
-            if variables:
-                ticks = [ttk.Checkbutton(again, text=f'{name}-{step}', variable=variable) for step, variable in variables.items()]
-                for column, button in enumerate((*ticks, *buttons)):
-                    button.grid(row=row, column=column, padx=2, pady=(0, 2 * (name == 'SSE')), sticky='w')
+        # AHE-2 and Repeat AHE in the same place of the out-of-plane tabs (user, 2026-12-28: "change this to AHE-2 pls."; before, the tick
+        # OOP/IP-1 there left the angle scan out: Start scan now always runs it).
+        own.sse_vars, sweep = {step: tk.BooleanVar(value=True) for step in rte_asw_sse_steps(flow)}, rte_asw_sweep_name(flow)
+        own.sse_button = ttk.Button(again, text=f'Repeat {sweep}', width=14, style='Inline.TButton', command=lambda: self._rte_asw_start(repeat='sse'))
+        for row, (name, variables, buttons) in enumerate(((sweep, own.sse_vars, (own.sse_button,)), ('Switch', own.switch_vars, (own.repeat_button, own.load_button)))):
+            ticks = [ttk.Checkbutton(again, text=f'{name}-{step}', variable=variable) for step, variable in variables.items()]
+            for column, button in enumerate((*ticks, *buttons)):
+                button.grid(row=row, column=column, padx=2, pady=(0, 2 * (name == sweep)), sticky='w')
         own.kept_text = tk.StringVar(value=rte_asw_kept_line(flow, None))
         kept = ttk.Label(made['side'], width=1, wraplength=0, foreground=RTE_AUTO_GREY)
         kept.grid(row=3, column=0, sticky='ew', padx=2)
@@ -2361,7 +2358,7 @@ SOURCE_REPLACE = (
         supply = self._rte_supply()
         for value in (numbers['preset_g'], -numbers['preset_g'], reach, -reach, *([float(flow['angle_field_g'])] if 'angle_field_g' in flow else ())):
             self._field_setting_inputs(value, self.rte_field_tolerance.get(), supply)
-        return dict(numbers, pulses=pulses, assist=assist, find_normal='normal' in flow['roles'] and bool(own.normal_var.get()), switch=tuple(step for step, variable in own.switch_vars.items() if variable.get()), loop_points=len(loop), loop_pulses=sum(abs(value) > 1e-9 for value in loop), texts=texts, compliance_v=float(self.ppms_transport_compliance_var.get()), tolerance_g=float(self.rte_field_tolerance.get()), frequency_hz=float(self.ppms_transport_frequency_var.get()))
+        return dict(numbers, pulses=pulses, assist=assist, find_normal='normal' in flow['roles'], switch=tuple(step for step, variable in own.switch_vars.items() if variable.get()), loop_points=len(loop), loop_pulses=sum(abs(value) > 1e-9 for value in loop), texts=texts, compliance_v=float(self.ppms_transport_compliance_var.get()), tolerance_g=float(self.rte_field_tolerance.get()), frequency_hz=float(self.ppms_transport_frequency_var.get()))
     @staticmethod
     def _rte_asw_keep(own, kept):
         own.kept = kept
@@ -2411,7 +2408,7 @@ SOURCE_REPLACE = (
         return folder
     def _rte_asw_start(self, repeat=''):
         # repeat: 'switch', the ticked ones of the two pulse scans only, from the kept results of the scans before them; 'sse', the
-        # ticked ones of the two SSE sweeps only, at the kept PHE's angles: no pulse.
+        # ticked ones of the two SSE sweeps only, at the kept PHE's angles, or the AHE at the kept angle: no pulse.
         own = self._rte_asw(self.__dict__.get('rte_measurement'))
         tab, flow, found = own.tab, own.flow, own.flow['found']
         kept = own.kept if repeat else None
@@ -2448,7 +2445,7 @@ SOURCE_REPLACE = (
                     raise ValueError(f"{tab}: the kept ΔV and real zero field were measured with the stage at {kept['angles']['stage_deg']:g}°, and the box says {plan['stage']:g}°: set it back, or run Start scan at the new angle")
                 currents = {key: kept[key] for key in flow['currents']}
                 plan = dict(plan, **currents, find_normal=bool(kept.get('normal')), texts=dict(plan['texts'], **{key: f'{value:g}' for key, value in currents.items()}))
-            scans = plan['sse'] if repeat == 'sse' else (() if repeat else tuple(step for step in range(1, pulsed) if flow['roles'][step - 1] != 'normal' or plan['find_normal'])) + plan['switch']
+            scans = plan['sse'] if repeat == 'sse' else (() if repeat else tuple(range(1, pulsed))) + plan['switch']
             seconds = [value if step in scans else 0.0 for step, value in enumerate(rte_asw_seconds(flow, plan), 1)]
         except Exception as error:
             messagebox.showerror(tab, str(error), parent=self.root)
@@ -2479,9 +2476,10 @@ SOURCE_REPLACE = (
                    + f'The stage turns the SAMPLE HOLDER with its wires attached {turns} of the stage zero: can the wires follow?')
         again = again_warning = ''
         if repeat == 'sse':
-            named = ' and '.join(f'SSE-{step}' for step in scans)
-            stages = ' and then '.join(f"{kept['angles'][flow['roles'][step - 1] + '_deg']:g}°" for step in scans)
-            again = again_warning = (f"Repeat SSE runs {named} with no further question, {supply.label} {flow['ranges']['first'][0]} A to {flow['ranges']['first'][1]} A and back, read with {plan['i_2w']:g} mA RMS; no pulse is sent. "
+            sweep, limits = rte_asw_sweep_name(flow), flow['ranges'][flow['roles'][scans[0] - 1]]
+            named = ' and '.join(f'{sweep}-{step}' for step in scans)
+            stages = ' and then '.join(f"{kept['angles'].get(flow['roles'][step - 1] + '_deg', kept['angles'].get('stage_deg')):g}°" for step in scans)
+            again = again_warning = (f"Repeat {sweep} runs {named} with no further question, {supply.label} {limits[0]} A to {limits[1]} A and back, read with {plan[flow['read_current']]:g} mA RMS; no pulse is sent. "
                                      f"The stage turns the SAMPLE HOLDER with its wires attached to {stages} of the stage zero: can the wires follow? Are the sample, its wiring and the stage zero the same as in {kept['name']}?")
         elif repeat:
             angle = rte_asw_pulse_angle(kept['angles'])
@@ -2515,17 +2513,23 @@ SOURCE_REPLACE = (
             zero = kept['zero_field_g']
             self.rte_auto.update(angles=dict(kept['angles']), zero_field_g=zero, delta_v=kept['delta_v'], states=rte_asw_states(plan, rte_asw_pulse_angle(kept['angles']), zero, rte_asw_switch_angle(flow, kept['angles'])), repeat_of=kept['name'])
         else:
-            if 'stage' in plan and not plan['find_normal']:
-                self.rte_auto['angles'] = own.data['angles'] = dict(stage_deg=plan['stage'])
             self._rte_asw_keep(own, None)
         self._rte_asw_redraw()
-        self.thread_log(f"{tab}, Repeat SSE: {named} at the PHE's angles of {kept['name']}; runs in {folder}" if repeat == 'sse' else (f"{tab}, Repeat switch: from the {found.replace('/', ' and ')} of {kept['name']}, " if repeat else f"{tab} started: {flow['first_scans']}, ")
+        self.thread_log(f"{tab}, Repeat {rte_asw_sweep_name(flow)}: {named} at the kept {'angle' if 'stage' in plan else 'PHE angles'} of {kept['name']}; runs in {folder}" if repeat == 'sse' else (f"{tab}, Repeat switch: from the {found.replace('/', ' and ')} of {kept['name']}, " if repeat else f"{tab} started: {flow['first_scans']}, ")
                         + ', '.join({pulsed: f"Switch ({pulses} mA after ±{plan['preset_g']:g} G)", looped: f"Switch loop (±{plan['loop_max']:g} mA)"}[step] for step in plan['switch']) + f' in the assist fields {fields} G from the real zero field' * bool(assist and plan['switch']) + f'; runs in {folder}')
         self._rte_asw_next()
     @staticmethod
     def _rte_asw_sse_plan(own, plan) -> dict:
         # Repeat SSE's plan: no pulse; a sweep that is not taken again must have been read as the new one will be.
         tab, roles, kept, steps = own.tab, own.flow['roles'], own.kept, tuple(step for step, variable in own.sse_vars.items() if variable.get())
+        if 'ahe' in roles:      # one sweep, taken anew at the kept angle: any read current
+            if not kept:
+                raise ValueError(f'{tab}: no angle is kept: run Start scan once, or load an earlier run with Load AHE')
+            if not steps:
+                raise ValueError(f'{tab}: tick AHE-2: Repeat AHE runs it')
+            if abs(plan['stage'] - kept['angles']['stage_deg']) > 1e-9:
+                raise ValueError(f"{tab}: the kept angle is stage {kept['angles']['stage_deg']:g}°, and the H ⊥ film box says {plan['stage']:g}°: set it back, or run Start scan")
+            return dict(plan, sse=steps, switch=(), find_normal=bool(kept.get('normal')))
         if not kept:
             raise ValueError(f'{tab}: no PHE is kept, so the two angles are not known: run Start scan once, or load an earlier run with Load PHE/SSE')
         if not steps:
@@ -2546,11 +2550,11 @@ SOURCE_REPLACE = (
         # The question's words for the scans before the pulses, where the stage turns, what keeps the pulses back, the runs' names.
         low, high, _step = flow['ranges'][flow['roles'][1]]
         if 'ahe' in flow['roles']:
-            turned, found = flow['ranges']['normal'], plan['find_normal']
-            first = f"1. OOP/IP angle: 1ω at {flow['angle_field_g']} G, {plan['i_ahe']:g} mA RMS, stage {turned[0]}° to {turned[1]}° in {turned[2]}° steps. The stage angles where the field is out of the plane (H ⊥ film) and in the plane are taken from its two levels.\n" if found else ''
-            place = f'the H ⊥ film angle found (the one nearest to {plan["stage"]:g}°, on the same side of the film)' if found else f"{plan['stage']:g}°"
-            return (first + f"2. AHE: the stage at {place} (the field out of the plane), 1ω, {plan['i_ahe']:g} mA RMS, {supply.label} {low} A to {high} A and back. The real zero field (the centre of the loop) and ΔV there (between its two branches) are taken from it.\n",
-                    f"from {turned[0]}° to {turned[1]}° and then to {place}" if found else f'to {place}', 'an angle scan that does not show the H ⊥ film angle, or ' * found + 'an AHE sweep that is not an open loop, closed at its ends, with its centre near zero', 'OOP-PHE_, ' * found + 'AHE_, Switch-OOP_')
+            turned = flow['ranges']['normal']
+            place = f'the H ⊥ film angle found (the one nearest to {plan["stage"]:g}°, on the same side of the film)'
+            return (f"1. OOP/IP angle: 1ω at {flow['angle_field_g']} G, {plan['i_ahe']:g} mA RMS, stage {turned[0]}° to {turned[1]}° in {turned[2]}° steps. The stage angles where the field is out of the plane (H ⊥ film) and in the plane are taken from its two levels.\n"
+                    f"2. AHE: the stage at {place} (the field out of the plane), 1ω, {plan['i_ahe']:g} mA RMS, {supply.label} {low} A to {high} A and back. The real zero field (the centre of the loop) and ΔV there (between its two branches) are taken from it.\n",
+                    f"from {turned[0]}° to {turned[1]}° and then to {place}", 'an angle scan that does not show the H ⊥ film angle, or an AHE sweep that is not an open loop, closed at its ends, with its centre near zero', 'OOP-PHE_, AHE_, Switch-OOP_')
         return (f"1. PHE: 1ω at {flow['angle_field_g']} G, {plan['i_phe']:g} mA RMS, stage 0° to -360°. The two angles where the field is along and across the current are taken from it (SR830-1 X, its sin 2α part).\n"
                     f"2. SSE at angle 1: 2ω, {plan['i_2w']:g} mA RMS, the stage at the first angle, {supply.label} {low} A to {high} A and back.\n"
                     '3. SSE at angle 2: the same with the stage 90° further. The two sweeps show which angle is H ∥ I (its loop is odd about its centre, that of H ⊥ I even); the real zero field (the centre of the H ∥ I loop) and ΔV there (between its two branches) are taken from it.\n',
@@ -2684,8 +2688,8 @@ SOURCE_REPLACE = (
                 angles = auto['angles'] = data['angles'] = rte_asw_normal_angles(rte_asw_normal(data['normal'], float(auto['flow']['angle_field_g'])), auto['plan']['stage'])
                 own.boxes['stage'].set(f"{angles['stage_deg']:g}")      # Repeat switch compares the box with the kept angle
                 self.thread_log(f"{tab}: the field is out of the plane (H ⊥ film) at stage {' and '.join(f'{angle:g}°' for angle in angles['out_of_plane_deg'])}, in the plane at {' and '.join(f'{angle:g}°' for angle in angles['in_plane_deg'])} (fit error {angles['error_deg']:.1f}°, H_k {angles['anisotropy_field_g']:.0f} G); the AHE{' and the pulses follow' if not auto['plan']['assist'] else ' follows'} at {angles['stage_deg']:g}° ({angles['typed_deg']:g}° was typed)")
-            if role in ('phe', 'first', 'second') and 'zero_field_g' not in (own.kept or {}):
-                self._rte_asw_keep(own, self._rte_asw_kept_now(auto, own))      # before the sweeps show ΔV: Repeat SSE can follow
+            if role in ('phe', 'normal', 'first', 'second') and 'zero_field_g' not in (own.kept or {}):
+                self._rte_asw_keep(own, self._rte_asw_kept_now(auto, own))      # before the sweeps show ΔV: Repeat SSE or Repeat AHE can follow
             if role in ('first', 'second') and not any(later in rte_asw_sse_steps(auto['flow']) for later in auto['scans'] if later > step):
                 found = data['sweeps'] = rte_asw_both_sweeps(data['first'], data['second'])
                 both = auto['angles']['first_deg'], auto['angles']['second_deg']
@@ -3694,8 +3698,8 @@ def rte_auto_status(step: int, stage_range, fields_count: int, fraction: float =
 # with no field but the one that makes the sample's own zero.
 # Auto-Switch-OOP-FF (user, later the same day: "also add a similar module named Auto-switch-OOP-FF, it use AHE to read out."): the
 # AHE loop with the field out of the plane in place of the PHE and the two SSE sweeps, and the same two pulse scans, read by the
-# AHE (SR830-1 X, 1st harmonic).  Its values are the AHE and Switch-OOP tabs': -3 to 3 A in 0.1 A at 0.5 mA, +/-600 G, 1000 us,
-# the stage at -360 deg; the pulses go to 16 mA, under the 17 mA of that tab's states.
+# AHE (SR830-1 X, 1st harmonic).  Its values are the AHE and Switch-OOP tabs': -3 to 3 A in 0.1 A at 0.5 mA,
+# +/-600 G, the stage at -360 deg.
 # Its first scan (user, 2026-12-28: "add the scan and find full OOP, IP direction step to auto-switch-OOP-FF") is rte_asw_normal's.
 # One entry a tab.  roles: what each scan is (phe, first, second or normal, ahe, then the two pulse scans states and loop); ranges: the
 # scans' Start, End, Step; currents: the read currents, and read_current the one V of the pulse scans is read with; found: the
@@ -3703,13 +3707,16 @@ def rte_auto_status(step: int, stage_range, fields_count: int, fraction: float =
 # Delay (user, 2026-12-24: "also add a delay time with default 10s, which is delay after pulse applied. After the delay time then to
 # read the SSE voltage."): from the pulse (or the field preset, where none is sent) to the read, at least the lock-ins' 5 time constants.
 RTE_ASW_PULSE_BOXES = (("preset_g", "Field ±:", "G"), ("max_ma", "Max pulse:", "mA"), ("pulses", "Pulses ±:", "mA"), ("pulse_us", "Pulse:", "µs"), ("loop_max", "Loop ±:", "mA"), ("loop_step", "Loop step:", "mA"), ("delay_s", "Delay:", "s"))
+# Every Auto-Switch tab starts with these (user, 2026-12-28, with a figure of the box: "default use this for all switch pls."; before,
+# 500 G and 50 us on the IP tab, pulses to 16 mA and 1000 us on the OOP ones).
+RTE_ASW_PULSE_DEFAULTS = dict(preset_g="600", max_ma="6", pulses="2, 4, 6", pulse_us="30", loop_max="6", loop_step="2", delay_s="10")
 RTE_ASW_OOP_FF = dict(
     roles=("normal", "ahe", "states", "loop"), shown=("OOP/IP angle", "AHE", "Switch", "Switch loop"), run_names=("OOP-PHE", "AHE", "Switch-OOP", "Switch-OOP"),
     scans=(dict(mode="Angle+Field", harmonic="1", settle_s="0.5", acquire_s="2"), dict(mode="Field", harmonic="1", settle_s="0.5", acquire_s="2"), dict(mode="Switch", harmonic="1", acquire_s="10"), dict(mode="Switch-loop", harmonic="1", acquire_s="10")),
     angle_field_g="1000", ranges=dict(normal=("0", "-360", "5"), ahe=("-3", "3", "0.1")), turns_deg=(360.0, 0.0, 0.0, 0.0),
     currents=("i_ahe",), read_current="i_ahe", read_current_name="I_AHE", read_column="x_v", reads="X, V_ω",
     boxes=(("i_ahe", "I_AHE:", "mA"), ("stage", "H ⊥ film:", "°"), *RTE_ASW_PULSE_BOXES),
-    defaults=dict(i_ahe="0.5", stage="-360", preset_g="600", max_ma="16", pulses="2, 4, 6, 8, 10, 12, 14, 16", pulse_us="1000", loop_max="16", loop_step="2", delay_s="10"),
+    defaults=dict(i_ahe="0.5", stage="-360", **RTE_ASW_PULSE_DEFAULTS),
     found="AHE", first_scans="OOP/IP angle, AHE", folder="AutoSwitchOOP-FF", setting="auto_switch_oop_ff", loop_name="AHE loop", angle_name="H ⊥ film at stage", pulse_place="at the AHE's stage angle", detail_chars=26,
     plot_titles=("1  OOP/IP angle: V_ω (SR830-1 X) vs stage angle", "2  AHE: V_ω (SR830-1 X) vs field", "3  Switch: V_ω after each field and pulse", "4  Switch loop: V_ω vs pulse current"))
 # Auto-Switch-OOP (user, 2026-12-28: "add a new module named Auto-Switch-OOP which is the same as FF. but when do step3 & 4 switch it
@@ -3733,7 +3740,7 @@ RTE_ASW_FLOWS = {
         angle_field_g="1000", ranges=dict(phe=("0", "-360", "5"), first=("-2", "2", "0.05"), second=("-2", "2", "0.05")), turns_deg=(360.0, 180.0, 90.0, 90.0, 0.0),
         currents=("i_phe", "i_2w"), read_current="i_2w", read_current_name="I_2ω", read_column="y_v", reads="X for the PHE, Y for V_2ω",
         boxes=(("i_phe", "I_PHE:", "mA"), ("i_2w", "I_2ω:", "mA"), *RTE_ASW_PULSE_BOXES),
-        defaults=dict(i_phe="0.5", i_2w="1.5", preset_g="500", max_ma="6", pulses="2, 4, 6", pulse_us="50", loop_max="6", loop_step="2", delay_s="10"),
+        defaults=dict(i_phe="0.5", i_2w="1.5", **RTE_ASW_PULSE_DEFAULTS),
         found="PHE/SSE", first_scans="PHE, SSE at two angles", folder="AutoSwitchIP-FF", setting="auto_switch_ip_ff", loop_name="H ∥ I loop", angle_name="H ∥ I at stage", pulse_place="at the H ∥ I angle", detail_chars=19,
         plot_titles=("1  PHE: V_ω (SR830-1 X) vs stage angle", "2  SSE at angle 1: V_2ω (SR830-1 Y) vs field", "3  SSE at angle 2: V_2ω (SR830-1 Y) vs field",
                      "4  Switch: V_2ω after each field and pulse", "5  Switch loop: V_2ω vs pulse current")),
@@ -3773,8 +3780,12 @@ def rte_asw_switch_steps(flow) -> tuple:
 
 
 def rte_asw_sse_steps(flow) -> tuple:
-    """The numbers of the two SSE sweeps, SSE-2 and SSE-3; none in the AHE workflow."""
-    return tuple(number for number, role in enumerate(flow["roles"], 1) if role in ("first", "second"))
+    """The numbers of the field sweeps before the pulses: the two SSE sweeps, SSE-2 and SSE-3, or the AHE, AHE-2."""
+    return tuple(number for number, role in enumerate(flow["roles"], 1) if role in ("first", "second", "ahe"))
+
+
+def rte_asw_sweep_name(flow) -> str:
+    return "AHE" if "ahe" in flow["roles"] else "SSE"
 
 
 def rte_asw_role(auto) -> str:
@@ -4147,6 +4158,8 @@ def rte_asw_new_data(flow, plan, kept=None) -> dict:
 def rte_asw_kept_line(flow, kept) -> str:
     if not kept:
         return f"No {flow['found']} results kept: run Start scan, or load a run"
+    if "zero_field_g" not in kept and "stage_deg" in kept["angles"]:
+        return f"Kept: stage {kept['angles']['stage_deg']:g}°, no ΔV yet ({kept['name']})"
     if "zero_field_g" not in kept:
         return f"Kept: PHE angles {kept['angles']['first_deg']:g}° and {kept['angles']['second_deg']:g}°, no ΔV yet ({kept['name']})"
     return f"Kept: {'stage' if 'stage_deg' in kept['angles'] else 'H ∥ I'} {rte_asw_pulse_angle(kept['angles']):g}°, zero {kept['zero_field_g']:g} G, ΔV {kept['delta_v'] * 1e6:+.3f} µV ({kept['name']})"
@@ -4271,7 +4284,7 @@ def rte_asw_draw(canvas, flow, number, data, grid) -> None:
             header = [(f"{name} at {', '.join(f'{angle:g}°' for angle in angles[key])}", colour) for key, name, colour in (("out_of_plane_deg", "OOP (H ⊥ film)", RTE_ASW_RED), ("in_plane_deg", "IP", RTE_ASW_BLUE))]
             marks = [(angle, colour) for key, colour in (("out_of_plane_deg", RTE_ASW_RED), ("in_plane_deg", RTE_ASW_BLUE)) for angle in angles[key]]
         rte_asw_draw_plot(canvas, [*(dict(points=piece, color="#222222", line=True) for piece in curve), dict(points=data.get("normal") or [], color=RTE_ASW_GREY, marker="o", hollow=True)], "Stage angle (°)", y_name, grid, header, x_range=(-360.0, 0.0), angle=True, marks=marks,
-                          **({} if (data.get("plan") or {}).get("find_normal", True) else dict(empty="OOP/IP-1 was not run: the angle as typed")))
+                          **({} if (data.get("plan") or {}).get("find_normal", True) else dict(empty="No angle scan was run: the angle as typed")))
     elif role in ("first", "second", "ahe"):
         name = "ahe" if role == "ahe" else judged.get(number - 1, "")
         points, found = data.get(role) or [], sweeps.get(name) or {}
@@ -4771,14 +4784,17 @@ RTE_TAB_SHOWN = ("rte_measurement_shown", "rte_acquisition_default_shown", "rte_
 # opens on Switch (was Switch-loop), Zero G -68 (read_field_g: the Zero G box, by the typed-value rule) and four states
 # at -90 deg, 50 us: 500 G / 0 mA, -68 G / -6 mA, -68 G / 6 mA, -500 G / 0 mA.  Settle s 10, Acquire s 10, Cycles 1,
 # Pulses 1 were the scan's already; the tab's Switch-loop values stay.
+# Switch-OOP since 2026-12-28 (user's figure of the Scan box: "use this parameter for default in switch-OOP"): the tab opens on Switch-loop
+# (was Switch), 8 to -8 mA in 1 mA and back (was 24 to -24 in 2), Outer field 0 G (was 500), Pulse us 30 (was 1000); Loops 1, Settle s 10,
+# Acquire s 10, Pulses 1 were its already.  The Switch scan's states keep the user's own figure, 1000 us each.
 RTE_MEASUREMENT_START = {
     "SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),
     "Auto-SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),
     "PHE": dict(scan="Angle+Field", current_ma="0.5", harmonic_a="1", angle_field_g="1000", acquire_s={"Angle+Field": "2"}),
     "AHE": dict(scan="Field", current_ma="0.5", harmonic_a="1", ranges={"Field": ("-3", "3", "0.1")}),
     "SSE": dict(scan="Field", current_ma="1.5", harmonic_a="2", ranges={"Field": ("-2", "2", "0.05")}),
-    "Switch-OOP": dict(scan="Switch", current_ma="0.5", harmonic_a="1", ranges={"Switch-loop": ("24", "-24", "2")},
-                       settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="500",
+    "Switch-OOP": dict(scan="Switch-loop", current_ma="0.5", harmonic_a="1", ranges={"Switch-loop": ("8", "-8", "1")}, pulse_width_us="30",
+                       settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="0",
                        states=(("-360", "600", "0", "1000"), ("-270", "100", "-17", "1000"), ("-270", "100", "17", "1000"), ("-360", "-600", "0", "1000"))),
     "Switch-IP": dict(scan="Switch", current_ma="1.5", harmonic_a="2", ranges={"Switch-loop": ("12", "-12", "2")}, pulse_width_us="50",
                       loops={"Switch-loop": "3"}, settle_s={"Switch-loop": "10"}, acquire_s={"Switch-loop": "10"}, loop_field_g="0", read_field_g="-68",

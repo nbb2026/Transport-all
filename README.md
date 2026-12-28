@@ -122,8 +122,8 @@ switch loop plot pls. five figure pls."). Start scan runs five ordinary scans wi
    +pulse and -pulse, both sent and read at the real zero field. Switched part = |V(+) - V(-)| / |ΔV|.
 5. `Switch-IP_…`: Switch-loop at the same angle and field, + Loop ± to - Loop ± and back.
 
-Boxes: read currents for 1ω and 2ω (0.5 and 1.5 mA RMS), Field ± 500 G, Max pulse 6 mA (user, 2026-12-23; typing it fills Pulses ±
-in the loop's steps and Loop ±; no pulse above it is accepted at Start), Pulses ± 2, 4, 6 mA, Pulse 50 µs, Loop ± 6 mA in
+Boxes: read currents for 1ω and 2ω (0.5 and 1.5 mA RMS), Field ± 600 G, Max pulse 6 mA (user, 2026-12-23; typing it fills Pulses ±
+in the loop's steps and Loop ±; no pulse above it is accepted at Start), Pulses ± 2, 4, 6 mA, Pulse 30 µs, Loop ± 6 mA in
 2 mA steps, **Delay** 10 s (user, 2026-12-24: "add a delay time with default 10s, which is delay after pulse applied": the whole wait from the
 pulse, or from the field preset where none is sent, to the read, never under 5 lock-in time constants; until then it was 10 s and the 5 time
 constants); the other settle and acquire times are the PHE, SSE and Switch-IP tabs'. They are read at Start. No pulse is sent when
@@ -161,15 +161,17 @@ scan runs, in one folder `AutoSwitchOOP-FF_<date>_<time>`:
    that day: OOP +3.4° ± 0.3° (fit error; about ±2° in all), the RT analysis has 3.8°. The scans after it run at the OOP angle on the same side of the film as
    the typed **H ⊥ film** angle (the other side would turn the AHE's sign), the nearest one within ±360°; it is written into that box. The IP
    angles are shown and saved (summary `angles`: `out_of_plane_deg`, `in_plane_deg`, `error_deg`). The workflow ends here, with a dialog, when
-   the scan does not show two flat levels half a turn apart, or the fit error is above 5°. With the tick **OOP/IP-1** off the scan is left out and
-   the typed angle is used (-360° at start, Switch-OOP's field angle). One angle scan sees only a turn about the stage's axis, not a sideways tilt.
+   the scan does not show two flat levels half a turn apart, or the fit error is above 5°. One angle scan sees only a turn about the stage's axis, not a sideways tilt.
 2. `AHE_…`: the stage at that angle, where it stays; Field scan -3 to 3 A in 0.1 A and back. The **real zero field** is the mean of the two branches' half-level crossings,
    **ΔV** the difference of the branches there. Checked on the AHE runs of B24B (-51 to -79 G).
 3. `Switch-OOP_…` (**Switch-3**): for each amplitude the field preset (±600 G in turn), then +pulse and -pulse, sent and read at the
    real zero field. Switched part = |V(+) - V(-)| / |ΔV|.
 4. `Switch-OOP_…` (**Switch-4**): Switch-loop at the real zero field.
 
-Max pulse 16 mA (Switch-OOP's states go to 17), pulses 2 to 16 mA in 2 mA steps, 1000 µs. No pulse is sent when the AHE sweep is not an open
+All Auto-Switch tabs start with the same pulse boxes since 2026-12-28 (user, with a figure: "default use this for all switch pls."): Field ± 600 G, Max
+pulse 6 mA, Pulses ± 2, 4, 6 mA, 30 µs, Loop ± 6 mA in 2 mA, Delay 10 s. **AHE-2** and **Repeat AHE** (user, the same day: "change this to AHE-2 pls."; in place of
+a tick that left the angle scan out) take the AHE again at the kept angle, with the read current in the box and no pulse; the real zero field and ΔV are then the
+new ones for Repeat switch, and a new sweep that does not show them leaves the kept ones. It can be used as soon as the angle scan is done. No pulse is sent when the AHE sweep is not an open
 loop, odd about its centre and closed at its ends (its branches there apart by less than a fifth of ΔV), or its centre is further than
 150 G from zero, or ΔV is under 5 times the noise, or the LS475 stands at the end of its range. Each AHE reading is taken as the median of
 three neighbours, so one bad reading does not move the zero field. **Repeat switch**, **Load AHE**, the ticks, the summary file (`AutoSwitchOOP-FF_summary_…json`, run logs' `auto_switch_oop_ff`)
@@ -283,13 +285,13 @@ The Auto-Switch tabs are one code with one description each (`RTE_ASW_FLOWS` in 
   mark (the trace CSV had none before). Save CSV as suggests
   `<name>_copy.csv` in the run folder; the program log `Transport_RT_log_<date>_<time>.txt`.
   The names of the CSV's columns and of the log's fields are unchanged.
-- **Switch-OOP** opens on the Switch scan with the states of the user's latest
-  figure of 2026-11-28 (below). Its Switch-loop scan is as the first figure of
-  that day: from 24
-  to -24 mA in 2 mA steps and back, 1 loop, Settle s 10, Acquire s 10, outer
-  field 500 G; and, from the figure of 2026-11-27, 1000 µs pulses, read
+- **Switch-OOP** opens on Switch-loop as the user's figure of 2026-12-28 ("use
+  this parameter for default in switch-OOP"): from 8 to -8 mA in 1 mA steps and
+  back, 1 loop, Settle s 10, Acquire s 10, outer field 0 G, 30 µs, 1 pulse (24 to
+  -24 mA in 2 mA, 500 G and 1000 µs before). Its Switch scan keeps the states of
+  the user's latest figure of 2026-11-28 (below), 1000 µs each. Read
   current 0.5 mA RMS, SR830-1 on the 1st harmonic. The SR830-1 harmonic
-  is 2 in SHHV and NLH; every box is each tab's own (below). The 10 s, 10 s and 500 G are this tab's
+  is 2 in SHHV and NLH; every box is each tab's own (below). The 10 s, 10 s and 0 G are this tab's
   Switch-loop scan's: its Switch2 scan keeps 30 s, and the Switch scan has its
   own 10 s (below). The safety tick is never set by the program.
 - **AHE** opens as the user's third figure of 2026-11-27: the Field scan from

@@ -157,6 +157,35 @@ class TabsTests(unittest.TestCase):
         self.assertEqual({key: bool(v.get()) for key, v in p.ppms_lockin_selection.items() if key in ("830_a", "830_b")}, {"830_a": True, "830_b": False},
                          "NLH keeps its own")
 
+    def test_the_plots_are_those_of_the_tabs_harmonics_whatever_tab_was_before(self):
+        # Found in Transport_RT, 2026-12-28: between two tabs both on harmonic 1 the plots stayed laid out for the page's
+        # start-up harmonic 2 (the row of SR830-1 empty in a scan; saved data right).  Every ordered pair of tabs, on a new page.
+        laid_out, layout = [], app.MagnonPanel._refresh_ppms2_plot_layout
+
+        def recorded(panel):
+            laid_out.append({order: list(meters) for order, meters in panel._ppms2_measured_orders().items() if meters})
+            return layout(panel)
+
+        def due(panel):
+            return {order: list(meters) for order, meters in panel._ppms2_measured_orders().items() if meters}
+
+        wrong = []
+        with patch.object(app.MagnonPanel, "_refresh_ppms2_plot_layout", recorded):
+            for first in ORDER:
+                for second in ORDER:
+                    laid_out.clear()
+                    shell, _link = support.attach_link(self)
+                    tabs = support.build_tabs(shell)
+                    self.addCleanup(tabs.panel.ppms_executor.shutdown, wait=True)
+                    if laid_out[-1] != due(tabs.panel):
+                        wrong.append(("start", laid_out[-1], due(tabs.panel)))
+                    for title in (first, second, first):
+                        shell.notebook.select(shell.notebook.names().index(title))
+                        tabs.tab_changed()
+                        if laid_out[-1] != due(tabs.panel):
+                            wrong.append((first, second, title, laid_out[-1], due(tabs.panel)))
+        self.assertEqual(wrong, [])
+
     def test_shhv_angle_w_field_is_gone_again(self):
         # User, 2026-12-07 night: "delete the Wfield scan again pls." (it was back for a few hours, 30000 → 1000 Oe).
         for table in (app.RTE_ANGLE_MODES, app.RTE_ANGLE_FIELD_MODES, app.RTE_ALTERNATING_MODES, app.RTE_STAGE_MODES, app.RTE_FIELD_OUTER_MODES,

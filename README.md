@@ -185,8 +185,9 @@ with the field in the plane: the stage +90° from the AHE's angle (-360° gives 
 - **Switch-4**: one Switch-loop in each assist field, pulsed and read in the field, as the Switch-loop scan does it.
 
 The switched parts have a sign here, (V(+) - V(-)) / |ΔV|: it turns over with the assist field's where the current switches M. The assist fields are
-LS475 readings, as every field of the program; the real zero field is not added to them. Summary: `assist_fields_g`, `switch_stage_deg`,
-`switch_ratios` with `assist_field_g`, and `loops` (one an assist field) in place of `loop`; run logs `auto_switch_oop`. Repeat switch can take
+counted from the real zero field that the AHE shows (user, the same day: "add the real zero field to the assist fields automatically pls"): with a real
+zero of -50.7 G, 100, -100 is set as 49.3 and -150.7 G on the LS475, and 0 is field-free. The ±600 G presets are LS475 readings. Summary: `assist_fields_g`
+(as typed), `assist_targets_g` (LS475), `switch_stage_deg`, `switch_ratios` with `assist_field_g`, and `loops` (one an assist field) in place of `loop`; run logs `auto_switch_oop`. Repeat switch can take
 other assist fields at the kept AHE.
 
 The Auto-Switch tabs are one code with one description each (`RTE_ASW_FLOWS` in `tools/rt_host.py`). Not yet tried on the instruments.

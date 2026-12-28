@@ -1093,8 +1093,8 @@ class TheOOPWorkflow(ete.EndToEnd):
             value = real_field()
             if abs(value["field"]) > 500.0:
                 h.presets.append(value["field"])
-            if self.TAB == "Auto-Switch-OOP" and 80.0 < abs(value["field"]) < 120.0:
-                h.assist = math.copysign(1.0, value["field"])       # the current switches M the other way round in the opposite field
+            if self.TAB == "Auto-Switch-OOP" and 80.0 < abs(value["field"] - CENTRE) < 120.0:
+                h.assist = math.copysign(1.0, value["field"] - CENTRE)       # the current switches M the other way round in the opposite field
             return value
         h.gauss.read_field = read_field
         panel._acquire_ppms_first_point = lambda frequency, lockins, duration: (sample(lockins), 2)
@@ -1360,23 +1360,24 @@ class TheAssistedWorkflow(ete.EndToEnd):
         column = lambda run, name: [float(row[name]) for row in runs[run][2]]
         zero = json.loads(next(made.glob("*.json")).read_text(encoding="utf-8"))["real_zero_field_g"]
         self.assertAlmostEqual(zero, CENTRE, delta=5.0)
+        up, down = round(100.0 + zero, 1), round(-100.0 + zero, 1)      # counted from the real zero field
         self.assertEqual(set(column(1, "stage_angle_deg")), {-86.0}, "the AHE out of the plane")
         self.assertEqual(column(2, "pulse_current_ma"), [0, 2, -2, 0, 4, -4, 0, 6, -6] * 2)
-        self.assertEqual(column(2, "write_target_field_g"), [600, 100, 100, -600, 100, 100, 600, 100, 100, 600, -100, -100, -600, -100, -100, 600, -100, -100])
+        self.assertEqual(column(2, "write_target_field_g"), [600, up, up, -600, up, up, 600, up, up, 600, down, down, -600, down, down, 600, down, down])
         self.assertEqual(column(2, "stage_angle_deg"), [-86, 4, 4] * 6, "the preset out of the plane, both pulses in the plane")
         for row in runs[2][2]:
             self.assertAlmostEqual(float(row["measured_field_g"]), zero, delta=2.0, msg="read with the assist field off")
             self.assertAlmostEqual(float(row["write_field_g"]), float(row["write_target_field_g"]), delta=2.0)
         self.assertEqual(set(column(3, "stage_angle_deg")), {4.0})
-        self.assertEqual(column(3, "outer_target_field_g"), [100.0] * 13 + [-100.0] * 13)
+        self.assertEqual(column(3, "outer_target_field_g"), [up] * 13 + [down] * 13)
         for row in runs[3][2]:
             self.assertAlmostEqual(float(row["measured_field_g"]), float(row["outer_target_field_g"]), delta=2.0)
         self.assertEqual(len(h.fake.trains), 2 * 17)
         for run in runs[2:]:
             details = run[1][0]["auto_switch_oop"]
-            self.assertEqual((details["switch_stage_deg"], details["assist_fields_g"], details["angles"]["stage_deg"]), (4.0, [100.0, -100.0], -86.0))
+            self.assertEqual((details["switch_stage_deg"], details["assist_fields_g"], details["assist_targets_g"], details["angles"]["stage_deg"]), (4.0, [100.0, -100.0], [up, down], -86.0))
         summary = json.loads(next(made.glob("AutoSwitchOOP_summary_*.json")).read_text(encoding="utf-8"))
-        self.assertEqual((summary["program"], summary["assist_fields_g"], summary["switch_stage_deg"], summary["settings"]["assist"]), ("Transport_RT, Auto-Switch-OOP", [100.0, -100.0], 4.0, "100, -100"))
+        self.assertEqual((summary["program"], summary["assist_fields_g"], summary["assist_targets_g"], summary["switch_stage_deg"], summary["settings"]["assist"]), ("Transport_RT, Auto-Switch-OOP", [100.0, -100.0], [up, down], 4.0, "100, -100"))
         found = [(entry["assist_field_g"], entry["pulse_ma"], round(entry["percent"])) for entry in summary["switch_ratios"]]
         sign = round(math.copysign(1.0, AHE_DV))
         self.assertEqual([(field, pulse, abs(percent)) for field, pulse, percent in found], [(field, pulse, round(pulse / 6 * 100)) for field in (100.0, -100.0) for pulse in (2.0, 4.0, 6.0)])
@@ -1392,7 +1393,7 @@ class TheAssistedWorkflow(ete.EndToEnd):
         self.press(h)
         _title, question, _expected, warning = h.asked[0]
         self.assertEqual(h.fake.trains, [])
-        for text in ("with the field in the plane, the stage 90° from the AHE's angle, in the assist fields +100, -100 G (±2 G)", "34 pulses in all, with the field set to ±600 G out of the plane between them", "to -90°, and for the pulses to 90° from there (6 times there and back), of the stage zero"):
+        for text in ("with the field in the plane, the stage 90° from the AHE's angle, in the assist fields +100, -100 G from the real zero field (±2 G)", "34 pulses in all, with the field set to ±600 G out of the plane between them", "to -90°, and for the pulses to 90° from there (6 times there and back), of the stage zero"):
             self.assertIn(text, warning)
         for text in ("3. Switch in the assist fields +100, -100 G", "All reads are made at the real zero field, the assist field off", "4. Switch loop with the field in the plane"):
             self.assertIn(text, question)
@@ -1410,7 +1411,7 @@ class TheAssistedWorkflow(ete.EndToEnd):
         own.boxes["assist"].set("90, 110, 90")
         self.again(h)
         self.assertEqual((h.said, h.showerror.call_count), ([], 0))
-        self.assertIn("at stage 0°, the field in the plane, in the assist fields +90, +110, +90 G", h.asked[-1][3])
+        self.assertIn("at stage 0°, the field in the plane, in the assist fields +90, +110, +90 G from the real zero field", h.asked[-1][3])
         self.assertIn("attached to 0° and -90° (9 times there and back) of the stage zero", h.asked[-1][3])
         self.assertEqual([(entry["assist_field_g"], len(entry["points"])) for entry in own.data["loops"]], [(90.0, 13), (110.0, 13), (90.0, 13)])
         self.assertEqual([field for field, entries in app.rte_asw_by_field(own.data["plan"], own.data["ratios"]) for _entry in entries], [90.0] * 3 + [110.0] * 3 + [90.0] * 3)
@@ -1420,9 +1421,16 @@ class TheAssistedWorkflow(ete.EndToEnd):
         self.assertIn("attached to 0° of the stage zero", h.asked[-1][3])
         self.assertEqual({row["stage_angle_deg"] for row in self.runs(h)[1][-1][2]}, {"0.0"})
 
+    def test_the_assist_fields_are_counted_from_the_real_zero_field(self):
+        """User, 2026-12-28: "add the real zero field to the assist fields automatically pls"  """
+        plan = dict(TheStates.PLAN, assist=(100.0, -100.0, 0.0))
+        self.assertEqual(app.rte_asw_assist_targets(plan, -50.7), (49.3, -150.7, -50.7))
+        fields = [state["field_g"] for state in app.rte_asw_states(plan, -360.0, -50.7, -270.0) if state["pulse_ma"]]
+        self.assertEqual(fields, [49.3] * 6 + [-150.7] * 6 + [-50.7] * 6)
+
     def test_wrong_assist_fields_start_nothing(self):
         h = self.make_switch()
-        for text, said in (("", "Assist field: type the fields"), ("100, x", '"x" is not a number'), ("9000", "within ±7300 G"), (", ".join(["10"] * 11), "at most 10 assist fields")):
+        for text, said in (("", "Assist field: type the fields"), ("100, x", '"x" is not a number'), ("7200", "within ±7150 G"), (", ".join(["10"] * 11), "at most 10 assist fields")):
             h.panel._rte_asw().boxes["assist"].set(text)
             h.panel._rte_asw_start()
             self.assertIn(said, h.showerror.call_args.args[1])
@@ -1442,7 +1450,7 @@ class TheAssistedWorkflow(ete.EndToEnd):
         reads = [dict(state=state["state"], pulse_ma=state["pulse_ma"], preset_g=state["field_g"], v=(-50 + 15 * state["pulse_ma"] * (1 if state["field_g"] > 0 else -1)) * 1e-6) for state in states]
         sweeps = dict(ahe=app.rte_asw_ahe(ahe_loop()))
         loops = [dict(step=n, assist_field_g=field, opening_percent=percent, points=[(6, 1e-4), (0, 1e-4), (-6, -1e-4), (0, -1e-4), (6, 1e-4)]) for n, (field, percent) in enumerate(((100.0, 97.0), (-100.0, -95.0)))]
-        data = dict(app.rte_asw_new_data(ASSISTED, plan), ahe=ahe_loop(), angles=dict(stage_deg=-360.0), sweeps=sweeps, reads=reads, loops=loops, ratios=app.rte_asw_ratios(reads, sweeps["ahe"]["delta_v"], True))
+        data = dict(app.rte_asw_new_data(ASSISTED, plan), ahe=ahe_loop(), angles=dict(stage_deg=-360.0), sweeps=sweeps, reads=reads, loops=loops, ratios=app.rte_asw_ratios(reads, sweeps["ahe"]["delta_v"], plan))
         for width, wanted in ((900, "±2 mA: +"), (600, "±2: +"), (420, "+30 %")):
             canvas = ThePlots.canvas(width=width)
             app.rte_asw_draw(canvas, ASSISTED, 3, data, Mock())

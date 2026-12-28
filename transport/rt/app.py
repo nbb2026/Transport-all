@@ -12436,6 +12436,9 @@ class RTEPanel(PPMSPanel):
         own.sse_vars = {step: tk.BooleanVar(value=True) for step in rte_asw_sse_steps(flow)}
         own.sse_button = ttk.Button(again, text='Repeat SSE', width=14, style='Inline.TButton', command=lambda: self._rte_asw_start(repeat='sse')) if own.sse_vars else None
         for row, (name, variables, buttons) in enumerate((('SSE', own.sse_vars, (own.sse_button,)), ('Switch', own.switch_vars, (own.repeat_button, own.load_button)))):
+            if name == 'SSE' and not variables:       # the out-of-plane tab: its first scan, or the typed angle
+                own.normal_var = tk.BooleanVar(value=True)
+                ttk.Checkbutton(again, text='OOP/IP-1: find H ⊥ film (off: as typed)', variable=own.normal_var).grid(row=row, column=0, columnspan=4, padx=2, pady=(0, 2), sticky='w')
             if variables:
                 ticks = [ttk.Checkbutton(again, text=f'{name}-{step}', variable=variable) for step, variable in variables.items()]
                 for column, button in enumerate((*ticks, *buttons)):
@@ -12524,9 +12527,9 @@ class RTEPanel(PPMSPanel):
         if twice:       # each harmonic is a pass over the whole scan, its pulses included
             raise ValueError(f'{tab}: choose one harmonic for the other SR830: every scan, and every pulse, would be run once for each of its harmonics')
         supply = self._rte_supply()
-        for value in (numbers['preset_g'], -numbers['preset_g'], *([float(flow['phe_field_g'])] if 'phe_field_g' in flow else ())):
+        for value in (numbers['preset_g'], -numbers['preset_g'], *([float(flow['angle_field_g'])] if 'angle_field_g' in flow else ())):
             self._field_setting_inputs(value, self.rte_field_tolerance.get(), supply)
-        return dict(numbers, pulses=pulses, switch=tuple(step for step, variable in own.switch_vars.items() if variable.get()), loop_points=len(loop), loop_pulses=sum(abs(value) > 1e-9 for value in loop), texts=texts, compliance_v=float(self.ppms_transport_compliance_var.get()), tolerance_g=float(self.rte_field_tolerance.get()), frequency_hz=float(self.ppms_transport_frequency_var.get()))
+        return dict(numbers, pulses=pulses, find_normal='normal' in flow['roles'] and bool(own.normal_var.get()), switch=tuple(step for step, variable in own.switch_vars.items() if variable.get()), loop_points=len(loop), loop_pulses=sum(abs(value) > 1e-9 for value in loop), texts=texts, compliance_v=float(self.ppms_transport_compliance_var.get()), tolerance_g=float(self.rte_field_tolerance.get()), frequency_hz=float(self.ppms_transport_frequency_var.get()))
     @staticmethod
     def _rte_asw_keep(own, kept):
         own.kept = kept
@@ -12555,6 +12558,8 @@ class RTEPanel(PPMSPanel):
             messagebox.showerror(own.tab, f'{Path(path).name} cannot be used: {error}', parent=self.root)
             return
         self._rte_asw_keep(own, kept)
+        if 'stage' in own.boxes:
+            own.boxes['stage'].set(f"{kept['angles']['stage_deg']:g}")
         own.data = rte_asw_new_data(flow, {key: kept[key] for key in flow['currents']}, kept)
         self._rte_asw_redraw()
         self.thread_log(f'{own.tab}: {own.kept_text.get()}, loaded from {path}')
@@ -12593,7 +12598,7 @@ class RTEPanel(PPMSPanel):
             if supply.lakeshore and supply.lakeshore_controller.arm_problem:        # before the stage turns, not after
                 raise ValueError(f'{tab}: the {supply.label} is not armed: {supply.lakeshore_controller.arm_problem}')
             for role, limits in flow['ranges'].items():
-                if role != 'phe' and max(abs(float(value)) for value in limits[:2]) > supply.max_current_a():
+                if role not in RTE_ASW_ANGLE_ROLES and max(abs(float(value)) for value in limits[:2]) > supply.max_current_a():
                     raise ValueError(f"{tab}: the {flow['shown'][flow['roles'].index(role)]} scan goes to {limits[1]} A, more than the {supply.label}'s ±{supply.max_current_a():g} A")
             if repeat == 'sse':
                 plan = self._rte_asw_sse_plan(own, plan)
@@ -12610,8 +12615,8 @@ class RTEPanel(PPMSPanel):
                 if 'stage' in plan and abs(plan['stage'] - kept['angles']['stage_deg']) > 1e-9:
                     raise ValueError(f"{tab}: the kept ΔV and real zero field were measured with the stage at {kept['angles']['stage_deg']:g}°, and the box says {plan['stage']:g}°: set it back, or run Start scan at the new angle")
                 currents = {key: kept[key] for key in flow['currents']}
-                plan = dict(plan, **currents, texts=dict(plan['texts'], **{key: f'{value:g}' for key, value in currents.items()}))
-            scans = plan['sse'] if repeat == 'sse' else (() if repeat else tuple(range(1, pulsed))) + plan['switch']
+                plan = dict(plan, **currents, find_normal=bool(kept.get('normal')), texts=dict(plan['texts'], **{key: f'{value:g}' for key, value in currents.items()}))
+            scans = plan['sse'] if repeat == 'sse' else (() if repeat else tuple(step for step in range(1, pulsed) if flow['roles'][step - 1] != 'normal' or plan['find_normal'])) + plan['switch']
             seconds = [value if step in scans else 0.0 for step, value in enumerate(rte_asw_seconds(flow, plan), 1)]
         except Exception as error:
             messagebox.showerror(tab, str(error), parent=self.root)
@@ -12666,7 +12671,7 @@ class RTEPanel(PPMSPanel):
             zero = kept['zero_field_g']
             self.rte_auto.update(angles=dict(kept['angles']), zero_field_g=zero, delta_v=kept['delta_v'], states=rte_asw_states(plan, rte_asw_pulse_angle(kept['angles']), zero), repeat_of=kept['name'])
         else:
-            if 'stage' in plan:
+            if 'stage' in plan and not plan['find_normal']:
                 self.rte_auto['angles'] = own.data['angles'] = dict(stage_deg=plan['stage'])
             self._rte_asw_keep(own, None)
         self._rte_asw_redraw()
@@ -12695,11 +12700,14 @@ class RTEPanel(PPMSPanel):
     @staticmethod
     def _rte_asw_said_first(flow, plan, supply):
         # The question's words for the scans before the pulses, where the stage turns, what keeps the pulses back, the runs' names.
-        low, high, _step = flow['ranges'][flow['roles'][1 if 'phe' in flow['roles'] else 0]]
+        low, high, _step = flow['ranges'][flow['roles'][1]]
         if 'ahe' in flow['roles']:
-            return (f"1. AHE: the stage at {plan['stage']:g}° (the field out of the plane), 1ω, {plan['i_ahe']:g} mA RMS, {supply.label} {low} A to {high} A and back. The real zero field (the centre of the loop) and ΔV there (between its two branches) are taken from it.\n",
-                    f"to {plan['stage']:g}°", 'an AHE sweep that is not an open loop, closed at its ends, with its centre near zero', 'AHE_, Switch-OOP_')
-        return (f"1. PHE: 1ω at {flow['phe_field_g']} G, {plan['i_phe']:g} mA RMS, stage 0° to -360°. The two angles where the field is along and across the current are taken from it (SR830-1 X, its sin 2α part).\n"
+            turned, found = flow['ranges']['normal'], plan['find_normal']
+            first = f"1. OOP/IP angle: 1ω at {flow['angle_field_g']} G, {plan['i_ahe']:g} mA RMS, stage {turned[0]}° to {turned[1]}° in {turned[2]}° steps. The stage angles where the field is out of the plane (H ⊥ film) and in the plane are taken from its two levels.\n" if found else ''
+            place = f'the H ⊥ film angle found (the one nearest to {plan["stage"]:g}°, on the same side of the film)' if found else f"{plan['stage']:g}°"
+            return (first + f"2. AHE: the stage at {place} (the field out of the plane), 1ω, {plan['i_ahe']:g} mA RMS, {supply.label} {low} A to {high} A and back. The real zero field (the centre of the loop) and ΔV there (between its two branches) are taken from it.\n",
+                    f"from {turned[0]}° to {turned[1]}° and then to {place}" if found else f'to {place}', 'an angle scan that does not show the H ⊥ film angle, or ' * found + 'an AHE sweep that is not an open loop, closed at its ends, with its centre near zero', 'OOP-PHE_, ' * found + 'AHE_, Switch-OOP_')
+        return (f"1. PHE: 1ω at {flow['angle_field_g']} G, {plan['i_phe']:g} mA RMS, stage 0° to -360°. The two angles where the field is along and across the current are taken from it (SR830-1 X, its sin 2α part).\n"
                     f"2. SSE at angle 1: 2ω, {plan['i_2w']:g} mA RMS, the stage at the first angle, {supply.label} {low} A to {high} A and back.\n"
                     '3. SSE at angle 2: the same with the stage 90° further. The two sweeps show which angle is H ∥ I (its loop is odd about its centre, that of H ⊥ I even); the real zero field (the centre of the H ∥ I loop) and ΔV there (between its two branches) are taken from it.\n',
                 f'between +{RTE_ASW_FIRST_HIGHEST_DEG:g}° and -360°', 'a PHE without a clear sin 2α, sweeps that do not show which angle is H ∥ I, or a loop whose centre is not found', 'PHE_, SSE_<stage angle>deg_, Switch-IP_')
@@ -12756,8 +12764,8 @@ class RTEPanel(PPMSPanel):
         self.ppms_acquisition_time_var.set(scan['acquire_s'])
         self.ppms_transport_current_var.set(f"{plan['i_phe' if role == 'phe' else flow['read_current']]:g}")
         self._ppms_harmonic_var('830_a').set(scan['harmonic'])
-        if role == 'phe':
-            self.rte_outer_ranges[scan['mode']][0].set(flow['phe_field_g'])
+        if role in RTE_ASW_ANGLE_ROLES:
+            self.rte_outer_ranges[scan['mode']][0].set(flow['angle_field_g'])
         if role == 'loop':
             self.rte_outer_ranges[scan['mode']][0].set(zero)
         if role == 'states':
@@ -12802,7 +12810,7 @@ class RTEPanel(PPMSPanel):
         reached = row.get('pulse_in_compliance') if role in ('states', 'loop') else None
         if data is not None and reached in (True, 'unknown'):
             data['compliance' if reached is True else 'compliance_unread'].append(row.get('pulse_current_ma'))
-        x, y = row.get({'phe': 'stage_angle_deg', 'states': 'pulse_current_ma', 'loop': 'pulse_current_ma'}.get(role, 'measured_field_g')), row.get(prefix + ('x_v' if role == 'phe' else auto['flow']['read_column']))
+        x, y = row.get({'phe': 'stage_angle_deg', 'normal': 'stage_angle_deg', 'states': 'pulse_current_ma', 'loop': 'pulse_current_ma'}.get(role, 'measured_field_g')), row.get(prefix + ('x_v' if role == 'phe' else auto['flow']['read_column']))
         if data is None or not all(isinstance(value, (int, float)) and math.isfinite(value) for value in (x, y)):
             return
         if role == 'states':
@@ -12821,6 +12829,10 @@ class RTEPanel(PPMSPanel):
                 current = auto['plan']['i_phe'] * 1e-3
                 auto['angles'] = data['angles'] = rte_asw_angles([p[0] for p in data['phe']], [p[1] / current for p in data['phe']])
                 self.thread_log(f"{tab}: the field is along or across the current at stage {auto['angles']['first_deg']:g}° and {auto['angles']['second_deg']:g}° (PHE, sin 2α amplitude {auto['angles']['amplitude_ohm'] * 1e3:.3g} mΩ); the two SSE sweeps show which is which")
+            elif role == 'normal':
+                angles = auto['angles'] = data['angles'] = rte_asw_normal_angles(rte_asw_normal(data['normal'], float(auto['flow']['angle_field_g'])), auto['plan']['stage'])
+                own.boxes['stage'].set(f"{angles['stage_deg']:g}")      # Repeat switch compares the box with the kept angle
+                self.thread_log(f"{tab}: the field is out of the plane (H ⊥ film) at stage {' and '.join(f'{angle:g}°' for angle in angles['out_of_plane_deg'])}, in the plane at {' and '.join(f'{angle:g}°' for angle in angles['in_plane_deg'])} (fit error {angles['error_deg']:.1f}°, H_k {angles['anisotropy_field_g']:.0f} G); the AHE and the pulses follow at {angles['stage_deg']:g}° ({angles['typed_deg']:g}° was typed)")
             if role in ('phe', 'first', 'second') and 'zero_field_g' not in (own.kept or {}):
                 self._rte_asw_keep(own, self._rte_asw_kept_now(auto, own))      # before the sweeps show ΔV: Repeat SSE can follow
             if role in ('first', 'second') and not any(later in rte_asw_sse_steps(auto['flow']) for later in auto['scans'] if later > step):
@@ -12838,7 +12850,7 @@ class RTEPanel(PPMSPanel):
                 self.thread_log(f'{tab}: switched part of ΔV: ' + (', '.join(f"±{entry['pulse_ma']:g} mA {entry['percent']:.0f} %" for entry in data['ratios']) or 'none'))
             elif role == 'loop':
                 data['loop_opening'] = rte_asw_loop_opening(data['loop'], auto['delta_v'])
-            if data.get('sweeps'):
+            if data.get('sweeps') or role == 'normal':
                 self._rte_asw_save(auto)
             self._rte_asw_redraw()
             self._rte_asw_show()
@@ -12866,7 +12878,7 @@ class RTEPanel(PPMSPanel):
                     frequency_hz=plan['frequency_hz'], folder=auto['folder'], name=Path(auto['folder']).name, results=[])
     def _rte_asw_save(self, auto):
         data, flow, plan = self._rte_asw(auto['tab']).data, auto['flow'], auto['plan']
-        taken = ({'phe_field_g': flow['phe_field_g'], 'sse_range_a': flow['ranges']['first']}, {'phe_points': data['phe'], 'sse_angle_1_points': data['first'], 'sse_angle_2_points': data['second']}) if 'phe' in data else ({'ahe_range_a': flow['ranges']['ahe']}, {'ahe_points': data['ahe']})
+        taken = ({'phe_field_g': flow['angle_field_g'], 'sse_range_a': flow['ranges']['first']}, {'phe_points': data['phe'], 'sse_angle_1_points': data['first'], 'sse_angle_2_points': data['second']}) if 'phe' in data else ({'angle_scan_field_g': flow['angle_field_g'], 'angle_scan_range_deg': flow['ranges']['normal'], 'angle_scan_taken': plan['find_normal'], 'ahe_range_a': flow['ranges']['ahe']}, {'oop_ip_points': data['normal'], 'ahe_points': data['ahe']})
         summary = dict(program=f"Transport_RT, {auto['tab']}", settings=dict(plan['texts'], frequency_hz=plan['frequency_hz'], **taken[0]), scans_done=auto['step'], switch_scans_chosen=list(plan['switch']), runs=data['runs'], angles=data.get('angles'),
                        real_zero_field_g=auto.get('zero_field_g'), delta_v_at_real_zero_field_v=auto.get('delta_v'), sweeps=data.get('sweeps'), switch_reads=data['reads'], switch_ratios=data.get('ratios'),
                        switch_ratio='|V(+pulse) - V(-pulse)| / |delta V|, both pulses after one field preset', pulses_in_compliance_ma=data['compliance'], pulses_compliance_not_read_ma=data['compliance_unread'], loop=data['loop'], loop_opening_percent=data.get('loop_opening'),
@@ -14634,7 +14646,7 @@ RTE_ASW_FLOWS = {
         run_names=("PHE", "SSE", "SSE", "Switch-IP", "Switch-IP"),       # the SSE runs with their stage angle: SSE_-89deg_<date>_<time>
         scans=(dict(mode="Angle+Field", harmonic="1", settle_s="0.5", acquire_s="2"), dict(mode="Field", harmonic="2", settle_s="0.5", acquire_s="2"), dict(mode="Field", harmonic="2", settle_s="0.5", acquire_s="2"),
                dict(mode="Switch", harmonic="2", acquire_s="10"), dict(mode="Switch-loop", harmonic="2", acquire_s="10")),
-        phe_field_g="1000", ranges=dict(phe=("0", "-360", "5"), first=("-2", "2", "0.05"), second=("-2", "2", "0.05")), turns_deg=(360.0, 180.0, 90.0, 90.0, 0.0),
+        angle_field_g="1000", ranges=dict(phe=("0", "-360", "5"), first=("-2", "2", "0.05"), second=("-2", "2", "0.05")), turns_deg=(360.0, 180.0, 90.0, 90.0, 0.0),
         currents=("i_phe", "i_2w"), read_current="i_2w", read_current_name="I_2ω", read_column="y_v", reads="X for the PHE, Y for V_2ω",
         boxes=(("i_phe", "I_PHE:", "mA"), ("i_2w", "I_2ω:", "mA"), *RTE_ASW_PULSE_BOXES),
         defaults=dict(i_phe="0.5", i_2w="1.5", preset_g="500", max_ma="6", pulses="2, 4, 6", pulse_us="50", loop_max="6", loop_step="2", delay_s="10"),
@@ -14642,16 +14654,17 @@ RTE_ASW_FLOWS = {
         plot_titles=("1  PHE: V_ω (SR830-1 X) vs stage angle", "2  SSE at angle 1: V_2ω (SR830-1 Y) vs field", "3  SSE at angle 2: V_2ω (SR830-1 Y) vs field",
                      "4  Switch: V_2ω after each field and pulse", "5  Switch loop: V_2ω vs pulse current")),
     "Auto-Switch-OOP-FF": dict(
-        roles=("ahe", "states", "loop"), shown=("AHE", "Switch", "Switch loop"), run_names=("AHE", "Switch-OOP", "Switch-OOP"),
-        scans=(dict(mode="Field", harmonic="1", settle_s="0.5", acquire_s="2"), dict(mode="Switch", harmonic="1", acquire_s="10"), dict(mode="Switch-loop", harmonic="1", acquire_s="10")),
-        ranges=dict(ahe=("-3", "3", "0.1")), turns_deg=(0.0, 0.0, 0.0),
+        roles=("normal", "ahe", "states", "loop"), shown=("OOP/IP angle", "AHE", "Switch", "Switch loop"), run_names=("OOP-PHE", "AHE", "Switch-OOP", "Switch-OOP"),
+        scans=(dict(mode="Angle+Field", harmonic="1", settle_s="0.5", acquire_s="2"), dict(mode="Field", harmonic="1", settle_s="0.5", acquire_s="2"), dict(mode="Switch", harmonic="1", acquire_s="10"), dict(mode="Switch-loop", harmonic="1", acquire_s="10")),
+        angle_field_g="1000", ranges=dict(normal=("0", "-360", "5"), ahe=("-3", "3", "0.1")), turns_deg=(360.0, 0.0, 0.0, 0.0),
         currents=("i_ahe",), read_current="i_ahe", read_current_name="I_AHE", read_column="x_v", reads="X, V_ω",
         boxes=(("i_ahe", "I_AHE:", "mA"), ("stage", "H ⊥ film:", "°"), *RTE_ASW_PULSE_BOXES),
         defaults=dict(i_ahe="0.5", stage="-360", preset_g="600", max_ma="16", pulses="2, 4, 6, 8, 10, 12, 14, 16", pulse_us="1000", loop_max="16", loop_step="2", delay_s="10"),
-        found="AHE", first_scans="AHE", folder="AutoSwitchOOP-FF", setting="auto_switch_oop_ff", loop_name="AHE loop", angle_name="H ⊥ film at stage", pulse_place="at the AHE's stage angle", detail_chars=30,
-        plot_titles=("1  AHE: V_ω (SR830-1 X) vs field", "2  Switch: V_ω after each field and pulse", "3  Switch loop: V_ω vs pulse current")),
+        found="AHE", first_scans="OOP/IP angle, AHE", folder="AutoSwitchOOP-FF", setting="auto_switch_oop_ff", loop_name="AHE loop", angle_name="H ⊥ film at stage", pulse_place="at the AHE's stage angle", detail_chars=26,
+        plot_titles=("1  OOP/IP angle: V_ω (SR830-1 X) vs stage angle", "2  AHE: V_ω (SR830-1 X) vs field", "3  Switch: V_ω after each field and pulse", "4  Switch loop: V_ω vs pulse current")),
 }
 RTE_ASW_TABS = tuple(RTE_ASW_FLOWS)
+RTE_ASW_ANGLE_ROLES = ("phe", "normal")       # the scans over the stage angle
 RTE_ASW_MAX_PULSES = 20
 RTE_ASW_MAX_DELAY_S = 3600.0
 RTE_ASW_STAGE_TOLERANCE_DEG = 0.1
@@ -14664,7 +14677,7 @@ RTE_ASW_GREY = "#7f8c8d"
 class RteAswTab:
     """What one Auto-Switch tab has of its own: its boxes, buttons, plots, results (data) and kept results."""
 def rte_asw_switch_steps(flow) -> tuple:
-    """The numbers of the two pulse scans, Switch-4 and Switch-5 or Switch-2 and Switch-3."""
+    """The numbers of the two pulse scans, Switch-4 and Switch-5 or Switch-3 and Switch-4."""
     return tuple(number for number, role in enumerate(flow["roles"], 1) if role in ("states", "loop"))
 def rte_asw_sse_steps(flow) -> tuple:
     """The numbers of the two SSE sweeps, SSE-2 and SSE-3; none in the AHE workflow."""
@@ -14692,6 +14705,136 @@ def rte_asw_angles(stages_deg, resistances) -> dict:
     alpha0 = math.degrees(math.atan2(found[3], -found[4])) / 2.0
     first = round(RTE_ASW_FIRST_HIGHEST_DEG - (RTE_ASW_FIRST_HIGHEST_DEG + alpha0) % 180.0, 1)
     return dict(first_deg=first, second_deg=round(first - 90.0, 1), amplitude_ohm=amplitude, residual_ohm=left, fit=found)
+RTE_ASW_NORMAL_CUTS_DEG = (30.0, 10.0)       # points nearer to the plane than this are left out: first widely (the lag is not known yet)
+RTE_ASW_NORMAL_MAX_ERROR_DEG = 5.0       # with 10, model films with hardly curved levels passed up to 50 deg wrong
+RTE_ASW_NORMAL_MAX_LAG_DEG = 60.0
+RTE_ASW_NORMAL_MAX_BAD = 4       # single bad readings left out, at most
+def rte_asw_tilt(away, ratio) -> float:
+    """The angle of M from its easy direction (the film's normal), radians, for a field ``away`` radians from that direction and
+    ``ratio`` = H / H_k: the least of -ratio cos(away - tilt) + sin² tilt / 2, between 0 and ``away``."""
+    low, high = min(0.0, away), max(0.0, away)
+    tilt = ratio * math.sin(away) / (1.0 + ratio)
+    for _ in range(12):
+        slope = ratio * math.cos(tilt - away) + math.cos(2.0 * tilt)
+        moved = tilt - (ratio * math.sin(tilt - away) + 0.5 * math.sin(2.0 * tilt)) / slope if slope > 1e-6 else (low + high) / 2.0
+        moved = min(max(moved, low), high)
+        if abs(moved - tilt) < 1e-10:
+            break
+        tilt = moved
+    return tilt
+def rte_asw_normal_row(stage, share, upper, normal, ratio) -> tuple:
+    """The fit's terms at one point: offset, M along the normal (AHE), the parts M's tilt adds (the second: the planar Hall effect), and a
+    drift in time (``share``: -1 to 1), straight and curved."""
+    tilt = rte_asw_tilt(math.radians((stage - normal - (0.0 if upper else 180.0) + 180.0) % 360.0 - 180.0), ratio)
+    return 1.0, (1.0 if upper else -1.0) * math.cos(tilt), 10.0 * math.sin(tilt) * math.cos(tilt), 10.0 * math.sin(tilt) ** 2, share, share * share
+def rte_asw_spikes(values, upper) -> set:
+    """The numbers of single readings far off the line between their neighbours on the same level."""
+    bad, ordered = set(), sorted(values)
+    apart = ordered[-1 - len(ordered) // 10] - ordered[len(ordered) // 10]
+    while len(bad) <= RTE_ASW_NORMAL_MAX_BAD:
+        off = {}
+        for side in (True, False):
+            kept = [n for n in range(len(values)) if upper[n] is side and n not in bad]
+            for before, n, after in zip(kept, kept[1:], kept[2:]):
+                if after - before <= 4:
+                    off[n] = abs(values[n] - values[before] - (values[after] - values[before]) * (n - before) / (after - before))
+        inside = {n: size for n, size in off.items() if all(upper[m] is upper[n] for m in range(max(0, n - 3), min(len(upper), n + 4)))}        # beside a jump M turns over in part
+        worst = max(inside, key=inside.get, default=None)
+        if worst is None or inside[worst] <= max(1e-3 * apart, 8.0 * 1.4826 * sorted(inside.values())[len(inside) // 2]):
+            break
+        bad.add(worst)
+    return bad
+def rte_asw_normal(points, field_g) -> dict:
+    """The stage angle of the film's normal (H ⊥ film, OOP; the high plateau's) from V_ω of a whole turn, with its standard error and
+    H_k.  ValueError where the turn is not two flat levels half a turn apart, or they do not show the normal."""
+    stages, values = [float(stage) for stage, _value in points], [float(value) for _stage, value in points]
+    if len(points) < 2 * RTE_AUTO_MIN_POINTS or max(stages) - min(stages) < RTE_AUTO_MIN_SPAN_DEG:
+        raise ValueError(f"the angle scan has {len(points)} points; {2 * RTE_AUTO_MIN_POINTS} over {RTE_AUTO_MIN_SPAN_DEG:g}° are needed")
+    count, ordered = len(points), sorted(values)
+    middle = (ordered[count // 10] + ordered[-1 - count // 10]) / 2.0
+    upper = [sorted(values[max(0, n - 1):n + 2])[1] > middle if 0 < n < count - 1 else values[n] > middle for n in range(count)]        # one bad reading is no jump
+    levels = [sorted(value for value, high in zip(values, upper) if high is side) for side in (True, False)]
+    top, bottom = (level[len(level) // 2] if level else middle for level in levels)
+    jumps = [n for n in range(1, count) if upper[n] != upper[n - 1]]
+    at = [(stages[n] + stages[n - 1]) / 2.0 for n in jumps]
+    between = sum(min(abs(value - top), abs(value - bottom)) > 0.25 * (top - bottom) for value in values)
+    ends = [abs(at[0] - stages[0]), abs(stages[-1] - at[-1])] if at else [360.0]        # one jump only where the scan starts just after the plane
+    if len(jumps) not in (1, 2, 3) or any(abs(abs(b - a) - 180.0) > 25.0 for a, b in zip(at, at[1:])) or max(ends) > 180.0 + RTE_ASW_NORMAL_MAX_LAG_DEG or between > 0.1 * count:
+        raise ValueError("the angle scan does not show two flat levels with a jump every half turn, so the film's normal is not known"
+                         + (f" (jumps near {', '.join(f'{angle:.0f}°' for angle in at)})" if 0 < len(jumps) < 6 else ""))
+    turn = [math.radians(stage + (0.0 if high else 180.0)) for stage, high in zip(stages, upper)]
+    normal, ratio = math.degrees(math.atan2(sum(map(math.sin, turn)), sum(map(math.cos, turn)))), 0.12
+    share = [2.0 * n / (count - 1) - 1.0 for n in range(count)]
+    beside = {n + side for n in jumps for side in (-1, 0, 1)}        # M may be turned over in part there
+    away = lambda n, normal: abs((stages[n] - normal - (0.0 if upper[n] else 180.0) + 180.0) % 360.0 - 180.0)
+
+    def left(used, normal, log_ratio):
+        rows = [rte_asw_normal_row(stages[n], share[n], upper[n], normal, math.exp(log_ratio)) for n in used]
+        fit = rte_auto_least_squares(rows, [values[n] for n in used])
+        return [values[n] - sum(c * b for c, b in zip(fit, row)) for n, row in zip(used, rows)], fit
+
+    cost = lambda used, normal, log_ratio: sum(value * value for value in left(used, normal, log_ratio)[0])
+    lowest, highest = math.log(0.005), math.log(0.8)
+    bad = rte_asw_spikes(values, upper)
+    if len(bad) > RTE_ASW_NORMAL_MAX_BAD:
+        raise ValueError(f"{len(bad)} readings of the angle scan are far off its two levels")
+    for cut in RTE_ASW_NORMAL_CUTS_DEG:
+        for _ in range(6):
+            used = [n for n in range(count) if n not in beside and n not in bad and away(n, normal) <= 90.0 - cut]
+            if len(used) < RTE_AUTO_MIN_POINTS:
+                raise ValueError("the angle scan has too few points on its two levels")
+            before, best = normal, None
+            for start in (math.log(ratio), math.log(0.05), math.log(0.3)):
+                here, steps = [normal, start], [4.0, 0.5]
+                least = cost(used, *here)
+                while steps[0] > 0.01:
+                    tries = [(here[0] + a * steps[0], min(max(here[1] + b * steps[1], lowest), highest)) for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1))]
+                    found, trial = min((cost(used, *trial), trial) for trial in tries)
+                    if found < least:
+                        least, here = found, list(trial)
+                    else:
+                        steps = [step / 2.0 for step in steps]
+                if best is None or least < best[0]:
+                    best = least, here
+            normal, ratio = best[1][0], math.exp(best[1][1])
+            if abs(normal - before) < 0.05:
+                break
+    residuals, fit = left(used, normal, math.log(ratio))
+    rms = math.sqrt(sum(value * value for value in residuals) / max(1, len(used) - 8))
+    slopes = []
+    for by in ((0.5, 0.0), (0.0, 0.05)):
+        ahead, behind = (left(used, normal + sign * by[0], math.log(ratio) + sign * by[1])[0] for sign in (1, -1))
+        slopes.append([(a - b) / (2.0 * sum(by)) for a, b in zip(ahead, behind)])
+    (a, b), (_b, c) = [[sum(x * y for x, y in zip(one, other)) for other in slopes] for one in slopes]
+    error = rms * math.sqrt(c / (a * c - b * b)) if a * c > b * b * (1.0 + 1e-9) else float("inf")
+    if not error <= RTE_ASW_NORMAL_MAX_ERROR_DEG:
+        raise ValueError(f"the two levels of the angle scan are too flat, or too noisy, to show the film's normal (its error would be {error:.0f}°)")
+    way = 1.0 if stages[-1] > stages[0] else -1.0
+    lags = [way * ((angle - normal + 90.0) % 180.0 - 90.0) + 90.0 for angle in at]        # how far after the plane M turned over
+    lags = [lag - 180.0 if lag > 120.0 else lag for lag in lags]
+    step = max(abs(b - a) for a, b in zip(stages, stages[1:]))
+    if not all(-step - RTE_ASW_NORMAL_MAX_ERROR_DEG <= lag <= RTE_ASW_NORMAL_MAX_LAG_DEG for lag in lags):
+        raise ValueError(f"the jumps of the angle scan do not fit the film's normal its levels show (stage {normal:.0f}°)")
+    return dict(normal_deg=normal, error_deg=error, anisotropy_field_g=float(field_g) / ratio, residual_v=rms, lag_deg=sum(lags) / len(lags), fit=fit, step_v=top - bottom, middle_v=middle, field_g=float(field_g))
+def rte_asw_normal_angles(found, typed) -> dict:
+    """What the workflow uses and shows: the stage angle with the field out of the plane on the typed angle's side of the film (the other
+    side would turn the AHE's sign), the nearest one the cable allows; and the angles with the field out of and in the plane."""
+    normal = found["normal_deg"]
+    sides = [round(normal + 180.0 * n, 1) for n in range(-5, 6)]
+    stage = min((angle for angle in sides if abs(angle) <= NEWMARK_CABLE_LIMIT_DEG and abs((angle - typed + 180.0) % 360.0 - 180.0) <= 90.0), key=lambda angle: abs(angle - typed))
+    within = lambda angles: [angle for angle in sorted(angles, reverse=True) if -360.0 <= angle <= 0.0]
+    return dict(found, stage_deg=stage, typed_deg=typed, out_of_plane_deg=within(sides), in_plane_deg=within(round(angle + 90.0, 1) for angle in sides))
+def rte_asw_normal_curve(points, found) -> list:
+    """The fit of rte_asw_normal between the scan's points, in pieces: one a level."""
+    pieces, side = [], None
+    for n, (stage, value) in enumerate(points):
+        upper = value > found["middle_v"]
+        if upper is not side:
+            pieces.append([])
+        side = upper
+        row = rte_asw_normal_row(stage, 2.0 * n / max(1, len(points) - 1) - 1.0, upper, found["normal_deg"], found["field_g"] / found["anisotropy_field_g"])
+        pieces[-1].append((stage, sum(c * b for c, b in zip(found["fit"], row))))
+    return pieces
 def rte_asw_branches(points):
     """The field-down and the field-up branch of a there-and-back sweep, each sorted by field."""
     if len(points) < 20:
@@ -14852,9 +14995,10 @@ def rte_asw_kept_from(tab, flow, summary, folder) -> dict:
     if not all(math.isfinite(value) and value > 0.0 for value in currents.values()):
         raise ValueError("the read currents of its scans are missing")
     first = rte_asw_switch_steps(flow)[0] - 1        # how many runs come before the pulses
+    runs = [""] * (ahe and "oop_ip_points" not in summary) + list(summary.get("runs") or [])        # before 2026-12-28 the AHE was the first scan
     return dict(currents, **{role: points(RTE_ASW_POINTS[role]) for role in flow["roles"][:first]}, frequency_hz=float(typed["frequency_hz"]) if "frequency_hz" in typed else None, angles=angles, sweeps=sweeps, zero_field_g=zero, delta_v=delta_v,
-                runs=list(summary.get("runs") or [])[:first], folder=str(folder), name=Path(folder).name, results=[])
-RTE_ASW_POINTS = dict(phe="phe_points", first="sse_angle_1_points", second="sse_angle_2_points", ahe="ahe_points")      # their names in the summary
+                runs=runs[:first], folder=str(folder), name=Path(folder).name, results=[])
+RTE_ASW_POINTS = dict(phe="phe_points", first="sse_angle_1_points", second="sse_angle_2_points", normal="oop_ip_points", ahe="ahe_points")      # their names in the summary
 def rte_asw_result_line(data) -> str:
     """One line for a switching run: its conditions and switched parts, to compare it with the next ones."""
     ratios, plan, opening = data.get("ratios") or [], data.get("plan") or {}, data.get("loop_opening")
@@ -14869,7 +15013,7 @@ def rte_asw_seconds(flow, plan) -> list:
     points = dict(states=3 * len(plan["pulses"]), loop=plan["loop_points"])
     for role, limits in flow["ranges"].items():
         start, end, step = map(float, limits)
-        points[role] = (1 if role == "phe" else 2) * abs(end - start) / step + 1
+        points[role] = (1 if role in RTE_ASW_ANGLE_ROLES else 2) * abs(end - start) / step + 1
     field_s = STFMR_FIELD_SETTLE_REQUIRED_SAMPLES * RTE_FIELD_SETTLE_POLL_S     # each step of a Field scan waits for steady LS475 readings
     return [points[role] * ((plan["delay_s"] if role in ("states", "loop") else float(scan["settle_s"])) + float(scan["acquire_s"]) + (field_s if scan["mode"] == "Field" else 0.0)) + turn / NEWMARK_SPEED_DEG_S for role, scan, turn in zip(flow["roles"], flow["scans"], flow["turns_deg"])]
 def rte_asw_status(flow, step: int, fraction: float, auto) -> dict:
@@ -14885,12 +15029,12 @@ def rte_asw_status(flow, step: int, fraction: float, auto) -> dict:
     zero = f"at {auto['zero_field_g']:g} G" if auto.get("zero_field_g") is not None else "at the real zero"
     said = dict(states=f"±{', '.join(f'{value:g}' for value in plan['pulses'])} mA {zero}" if plan else "pulses at the real zero", loop=f"±{plan['loop_max']:g} mA {zero}" if plan else "pulses at the real zero")
     if "phe" in flow["roles"]:
-        said.update(phe=f"{flow['phe_field_g']} G, {span('phe', '°')}", first=at("first_deg"), second=at("second_deg"))
+        said.update(phe=f"{flow['angle_field_g']} G, {span('phe', '°')}", first=at("first_deg"), second=at("second_deg"))
     else:
-        said["ahe"] = span("ahe", " A") + (f", stage {angles['stage_deg']:g}°" if angles else "")
+        said.update(normal=f"{flow['angle_field_g']} G, {span('normal', '°')}", ahe=span("ahe", " A") + (f", stage {angles['stage_deg']:g}°" if angles else ""))
     details = tuple(said[role] for role in flow["roles"])
     now = f"Scan {step}/{count}, {flow['shown'][step - 1]}: {100 * fraction:.0f} %; whole workflow {100 * whole:.0f} %" if 1 <= step <= count else RTE_AUTO_START_TEXT if step < 1 else "Finished"
-    left_out = [number for number in rte_asw_switch_steps(flow) if number not in plan.get("switch", rte_asw_switch_steps(flow))]
+    left_out = [number for number in rte_asw_switch_steps(flow) if number not in plan.get("switch", rte_asw_switch_steps(flow))] + [1] * (flow["roles"][0] == "normal" and not plan.get("find_normal", True))
     return dict(states=states, values=tuple("not run" if number in left_out else "kept" if number < rte_asw_switch_steps(flow)[0] and number not in auto.get("scans", (number,)) else f"{100 * fraction:.0f} %" if state == "running" else state for number, state in enumerate(states, 1)), details=details, whole=whole, now=now)
 def rte_asw_draw(canvas, flow, number, data, grid) -> None:
     """Plot ``number`` of the tab (its scans in their order, then the results' text) from the workflow's data."""
@@ -14909,6 +15053,14 @@ def rte_asw_draw(canvas, flow, number, data, grid) -> None:
         marks = [(angles[key], colour) for key, _name, colour in named] if angles else []
         header = [(f"{name} at {angles[key]:g}°", colour) for key, name, colour in named] if angles else []
         rte_asw_draw_plot(canvas, [dict(points=curve, color="#222222", line=True), dict(points=points, color=RTE_ASW_GREY, marker="o", hollow=True)], "Stage angle (°)", "X", grid, header, x_range=(-360.0, 0.0), angle=True, marks=marks)
+    elif role == "normal":
+        curve, header, marks = [], [], []
+        if "normal_deg" in angles:
+            curve = rte_asw_normal_curve(data.get("normal") or [], angles)
+            header = [(f"{name} at {', '.join(f'{angle:g}°' for angle in angles[key])}", colour) for key, name, colour in (("out_of_plane_deg", "OOP (H ⊥ film)", RTE_ASW_RED), ("in_plane_deg", "IP", RTE_ASW_BLUE))]
+            marks = [(angle, colour) for key, colour in (("out_of_plane_deg", RTE_ASW_RED), ("in_plane_deg", RTE_ASW_BLUE)) for angle in angles[key]]
+        rte_asw_draw_plot(canvas, [*(dict(points=piece, color="#222222", line=True) for piece in curve), dict(points=data.get("normal") or [], color=RTE_ASW_GREY, marker="o", hollow=True)], "Stage angle (°)", y_name, grid, header, x_range=(-360.0, 0.0), angle=True, marks=marks,
+                          **({} if (data.get("plan") or {}).get("find_normal", True) else dict(empty="OOP/IP-1 was not run: the angle as typed")))
     elif role in ("first", "second", "ahe"):
         name = "ahe" if role == "ahe" else judged.get(number - 1, "")
         points, found = data.get(role) or [], sweeps.get(name) or {}
@@ -14950,6 +15102,8 @@ def rte_asw_result_lines(flow, data) -> list:
     if "parallel_deg" in angles:
         lines += [(f"H ∥ I: stage {angles['parallel_deg']:g}° (odd loop, SSE angle {sweeps.get('parallel_scan', '?')})", "#222222"), (f"H ⊥ I: stage {angles['perpendicular_deg']:g}°", "#222222")]
     elif "stage_deg" in angles:
+        if "normal_deg" in angles:
+            lines += [(f"Field out of the plane (OOP): stage {' and '.join(f'{angle:g}°' for angle in angles['out_of_plane_deg'])}", "#222222"), (f"Field in the plane (IP): stage {' and '.join(f'{angle:g}°' for angle in angles['in_plane_deg'])}", "#222222"), (f"    fit error {angles['error_deg']:.1f}°, anisotropy field {angles['anisotropy_field_g'] / 1000:.1f} kG", "#666666")]
         lines.append((f"AHE and pulses: stage {angles['stage_deg']:g}°", "#222222"))
     elif angles:
         lines += [(f"From the PHE: angle 1 {angles['first_deg']:g}°, angle 2 {angles['second_deg']:g}°", "#222222"), ("Which one is H ∥ I: after the two SSE sweeps", "#666666")]
@@ -14977,7 +15131,7 @@ def rte_asw_draw_results(canvas, flow, data) -> None:
     if not callable(getattr(canvas, "create_text", None)) or not callable(getattr(canvas, "delete", None)):
         return
     canvas.delete("all")
-    lines = rte_asw_result_lines(flow, data) or [("The real zero field, ΔV and the switched part come here" if "ahe" in flow["roles"] else "The angles, the real zero field, ΔV and the switched part come here", "#666666")]
+    lines = rte_asw_result_lines(flow, data) or [("The angles, the real zero field, ΔV and the switched part come here", "#666666")]
     height = canvas.winfo_height()
     spacing = min(22, max(12, (height - 16) // len(lines))) if isinstance(height, int) and height > 1 else 22
     for number, (text, colour) in enumerate(lines):
@@ -15051,8 +15205,9 @@ def rte_asw_draw_plot(canvas, series, x_label, y_name, grid, header=(), x_range=
     for text, colour in header:
         box = canvas.bbox(canvas.create_text(at, 13, text=text, fill=colour, anchor="w"))
         at = box[2] + 12 if isinstance(box, tuple) else at + 7 * len(text) + 12
+    crowded = any(8 * len(text) > to_x(after) - to_x(x) for (x, text), (after, _next) in zip(notes, notes[1:]))
     for x, text in notes:
-        canvas.create_text(to_x(x), 32, text=text, fill="#222222")
+        canvas.create_text(to_x(x), 32, text=text.replace(" mA", "") if crowded else text, fill="#222222")
 K3706_DEFAULT_RESOURCE = "GPIB0::16::INSTR"
 K3706_SLOTS = range(1, 7)
 K3706_CARD = "3730"

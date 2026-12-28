@@ -248,7 +248,7 @@ class TheWorkflow(ete.EndToEnd):
     def make_switch(self, parallel=-89.0, exchanged=False, model=None):
         h = switch_page.SwitchScan.make_switch(self)
         panel = h.panel
-        for patcher in (patch.object(app, "RTE_FIELD_SETTLE_POLL_S", 1e-4), patch.dict(IP, phe_field_g="300", ranges=dict(phe=("0", "-360", "15"), first=("-2", "2", "0.1"), second=("-2", "2", "0.1")),
+        for patcher in (patch.object(app, "RTE_FIELD_SETTLE_POLL_S", 1e-4), patch.dict(IP, angle_field_g="300", ranges=dict(phe=("0", "-360", "15"), first=("-2", "2", "0.1"), second=("-2", "2", "0.1")),
                                                                                        scans=tuple(dict(scan, settle_s="0") for scan in IP["scans"]))):       # no real waits
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -975,24 +975,104 @@ class TheAHELoop(unittest.TestCase):
                 app.rte_asw_ahe(points)
 
 
+def turn(normal, size=593e-6, offset=277e-6, h_k=7300.0, coercive=100.0, step=5.0, noise=0.0, rng=random, field=1000.0, planar=5e-6):
+    """V_ω of a model film over a whole turn at 1000 G (#93-OOP-PHE's sizes): M turns over when the field is ``coercive`` G against it."""
+    up, points = None, []
+    for n in range(int(360 / step) + 1):
+        stage = -step * n
+        along = field * math.cos(math.radians(stage - normal))
+        up = along >= 0.0 if up is None else along > -coercive if up else along > coercive
+        tilt = app.rte_asw_tilt(math.radians((stage - normal - (0 if up else 180) + 180.0) % 360.0 - 180.0), field / h_k)
+        points.append((stage, offset + (1 if up else -1) * size * math.cos(tilt) + planar * math.sin(tilt) * math.cos(tilt) + 5e-7 * n * step / 360 + rng.gauss(0.0, noise)))
+    return points
+
+
+class TheFilmsNormal(unittest.TestCase):
+    """User, 2026-12-28: "add the scan and find full OOP, IP direction step to auto-switch-OOP-FF"."""
+
+    def test_a_film_like_the_users(self):
+        """The run they made by hand (2026-12-28) has these sizes; there this gives +3.4° ± 0.3°, the RT analysis 3.8°."""
+        found = app.rte_asw_normal(turn(3.76, noise=1.4e-7, rng=random.Random(2)), 1000.0)
+        self.assertAlmostEqual(found["normal_deg"], 3.76, delta=2.0)
+        self.assertLess(found["error_deg"], 1.5)
+        self.assertAlmostEqual(found["anisotropy_field_g"], 7300.0, delta=1500.0)
+        angles = app.rte_asw_normal_angles(dict(found, normal_deg=3.76), -360.0)
+        self.assertEqual((angles["stage_deg"], angles["in_plane_deg"], angles["out_of_plane_deg"]), (-356.2, [-86.2, -266.2], [-176.2, -356.2]))
+
+    def test_the_tilt_is_the_energys_minimum(self):
+        for ratio in (0.02, 0.14, 0.7):
+            for away in (-80.0, -30.0, 0.0, 10.0, 60.0, 85.0):
+                found, energy = app.rte_asw_tilt(math.radians(away), ratio), lambda x: -ratio * math.cos(math.radians(away) - x) + 0.5 * math.sin(x) ** 2
+                self.assertLessEqual(energy(found), min(energy(found - 1e-3), energy(found + 1e-3)), (ratio, away))
+
+    def test_films_mounted_at_any_angle(self):
+        """The jumps come late by asin(H_c / H); the normal found does not."""
+        rng = random.Random(3)
+        for normal, options in ((-170.0, {}), (-95.0, {}), (-88.0, {}), (-30.0, dict(coercive=500.0)), (12.0, dict(coercive=0.0)), (60.0, dict(h_k=2500.0)), (88.0, {}), (130.0, dict(step=10.0)), (179.0, dict(planar=0.0))):
+            with self.subTest(normal=normal, **options):
+                found = app.rte_asw_normal(turn(normal, noise=1e-7, rng=rng, **options), 1000.0)
+                self.assertAlmostEqual((found["normal_deg"] - normal + 180.0) % 360.0 - 180.0, 0.0, delta=max(1.5, 3.0 * found["error_deg"]))
+                self.assertLess(found["error_deg"], 2.0)
+        found = app.rte_asw_normal(turn(20.0, size=-593e-6, noise=1e-7, rng=rng), 1000.0)
+        self.assertAlmostEqual((found["normal_deg"] - 20.0 + 90.0) % 180.0 - 90.0, 0.0, delta=1.5)
+
+    def test_many_pulses_shares_are_written_without_their_unit(self):
+        """Eight of them overlapped above the plot (2026-12-28)."""
+        for count, wanted in ((2, "±2 mA: 10 %"), (8, "±2: 10 %")):
+            canvas = ThePlots.canvas(width=690)
+            app.rte_asw_draw_plot(canvas, [dict(points=[(n, n * 1e-6) for n in range(1, 3 * count + 1)], color="#000000", marker="o")], "Read number", "X", Mock(), x_range=(0.5, 3 * count + 0.5), whole_numbers=True, notes=[(3 * n + 2, f"±{2 * n + 2} mA: 10 %") for n in range(count)])
+            self.assertIn(wanted, ThePlots.texts(canvas))
+
+    def test_a_drift_a_planar_hall_part_and_a_bad_reading_do_not_move_it(self):
+        for name, change in (("curved drift", lambda n, s, v: v + 5e-6 * (n / 36.0 - 1.0) ** 2), ("planar Hall", lambda n, s, v: v + 1e-4 * (math.sin(math.radians(s - 25.0)) / 7.3) ** 2),
+                             *((f"bad reading {k}, {size:g} V", lambda n, s, v, k=k, size=size: v + size * (n == k)) for k in (10, 40, 65) for size in (2e-5, -5e-4, 5e-3))):
+            with self.subTest(name):
+                points = [(s, change(n, s, v)) for n, (s, v) in enumerate(turn(25.0, noise=1e-7, rng=random.Random(6)))]
+                self.assertAlmostEqual(app.rte_asw_normal(points, 1000.0)["normal_deg"], 25.0, delta=2.5)
+
+    def test_a_scan_that_does_not_show_it_is_refused(self):
+        rng = random.Random(4)
+        curve = lambda f: [(-5.0 * n, f(-5.0 * n) + rng.gauss(0.0, 1e-7)) for n in range(73)]
+        for name, points in (("in-plane film", curve(lambda s: 1e-4 * math.cos(math.radians(s - 20)))), ("PHE", curve(lambda s: 1e-4 * math.sin(2 * math.radians(s)))), ("noise", curve(lambda s: 0.0)), ("a line", curve(lambda s: 1e-7 * s)),
+                             ("one step", curve(lambda s: 1e-5 * (s < -60))), ("all the same", [(-5.0 * n, 1e-5) for n in range(73)]), ("too small", turn(4.0, size=1e-6, planar=0.0, noise=1e-7, rng=rng)), ("half a turn", turn(4.0)[:37]), ("nothing", [])):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "angle scan"):
+                app.rte_asw_normal(points, 1000.0)
+
+    def test_the_angle_taken_is_on_the_typed_side_and_within_the_cable(self):
+        """The other side of the film would turn the AHE's sign."""
+        for normal, typed, wanted in ((3.76, -360.0, -356.2), (3.76, 0.0, 3.8), (3.76, -180.0, -176.2), (-4.0, -360.0, -4.0), (-4.0, 0.0, -4.0), (176.0, -360.0, -4.0), (-90.0, -90.0, -90.0), (3.76, 360.0, 3.8)):
+            self.assertEqual(app.rte_asw_normal_angles(dict(normal_deg=normal), typed)["stage_deg"], wanted, (normal, typed))
+        for normal in range(-180, 181, 3):
+            for typed in range(-360, 361, 15):
+                angles = app.rte_asw_normal_angles(dict(normal_deg=normal + 0.04), typed)
+                self.assertLessEqual(abs(angles["stage_deg"]), 360.0)
+                self.assertLessEqual(abs((angles["stage_deg"] - typed + 180.0) % 360.0 - 180.0), 90.1)
+                for angle in angles["in_plane_deg"]:
+                    self.assertAlmostEqual((angle - angles["stage_deg"]) % 180.0, 90.0, delta=0.11)
+
+
 class TheOOPWorkflow(ete.EndToEnd):
     """User, 2026-12-23: "also add a similar module named Auto-switch-OOP-FF, it use AHE to read out."  """
     press, again = TheWorkflow.press, TheWorkflow.again
 
-    def make_switch(self, model=None):
+    def make_switch(self, model=None, find=False):
         h = switch_page.SwitchScan.make_switch(self)
         panel = h.panel
-        for patcher in (patch.object(app, "RTE_FIELD_SETTLE_POLL_S", 1e-4), patch.dict(OOP, ranges=dict(ahe=("-6", "6", "0.4")), scans=tuple(dict(scan, settle_s="0") for scan in OOP["scans"]))):
+        for patcher in (patch.object(app, "RTE_FIELD_SETTLE_POLL_S", 1e-4), patch.dict(OOP, angle_field_g="300", ranges=dict(normal=("0", "-360", "10"), ahe=("-6", "6", "0.4")), scans=tuple(dict(scan, settle_s="0") for scan in OOP["scans"]))):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.assertTrue(panel.rte_set_measurement("Auto-Switch-OOP-FF"))
         for key, value in dict(stage="-90", max_ma="6", pulses="2, 4, 6", loop_max="6", loop_step="2", delay_s="0.001").items():
             panel._rte_asw().boxes[key].set(value)
+        panel._rte_asw().normal_var.set(find)
         h.pulses, h.last, h.down, h.state, h.presets = 0, None, False, 1.0, []
+        h.film = dict(turn(-86.0, step=10.0, field=300.0, h_k=2000.0))
 
         def sample(_lockins):
             role, field = app.rte_asw_role(panel.rte_auto), h.gauss.field_g()
-            if role == "ahe":
+            if role == "normal":
+                x = h.film[h.stage.last_state["angle_deg"]]
+            elif role == "ahe":
                 if h.last is None or abs(field - h.last) > 1e-6:
                     h.down = h.last is not None and field < h.last
                 h.last = field
@@ -1040,41 +1120,98 @@ class TheOOPWorkflow(ete.EndToEnd):
                 found.append((folder, events, list(csv.DictReader(handle))))
         return made, sorted(found, key=lambda run: run[1][0]["auto_switch_oop_ff"]["step"])
 
-    def test_start_runs_the_ahe_and_the_two_pulse_scans(self):
-        h = self.make_switch()
+    def test_start_finds_the_angle_and_runs_the_ahe_and_the_two_pulse_scans(self):
+        h = self.make_switch(find=True)
         panel, own = h.panel, h.panel._rte_asw()
         before, mode, other = panel._rte_tab_snapshot(), panel.ppms_simple_mode.get(), panel._rte_asw("Auto-Switch-IP-FF")
         self.press(h)
         h.showerror.assert_not_called()
         self.assertEqual((h.said, len(h.asked), app.filedialog.askdirectory.call_count), ([], 1, 1), h.logged[-6:])
         made, runs = self.runs(h)
-        self.assertEqual([re.sub(r"_\d{8}_\d{6}(_\d+)?$", "", folder.name) for folder, _e, _r in runs], ["AHE", "Switch-OOP", "Switch-OOP"])
-        self.assertEqual([events[0]["mode"] for _f, events, _r in runs], ["Field", "Switch", "Switch-loop"])
-        self.assertEqual([events[-1]["outcome"] for _f, events, _r in runs], ["completed"] * 3)
-        self.assertEqual({row["stage_angle_deg"] for run in runs for row in run[2]}, {"-90.0"}, "the typed angle, in every scan")
+        self.assertEqual([re.sub(r"_\d{8}_\d{6}(_\d+)?$", "", folder.name) for folder, _e, _r in runs], ["OOP-PHE", "AHE", "Switch-OOP", "Switch-OOP"])
+        self.assertEqual([events[0]["mode"] for _f, events, _r in runs], ["Angle+Field", "Field", "Switch", "Switch-loop"])
+        self.assertEqual([events[-1]["outcome"] for _f, events, _r in runs], ["completed"] * 4)
+        self.assertEqual({row["stage_angle_deg"] for run in runs[1:] for row in run[2]}, {"-86.0"}, "the angle found, in every scan after it")
+        self.assertEqual([float(row["stage_angle_deg"]) for row in runs[0][2]], [-10.0 * n for n in range(37)])
+        self.assertEqual({row["outer_target_field_g"] for row in runs[0][2]}, {"300.0"})
+        self.assertEqual(own.boxes["stage"].get(), "-86")
+        for run in runs[1:]:
+            self.assertEqual(run[1][0]["auto_switch_oop_ff"]["angles"]["in_plane_deg"], [4.0 - 180.0, 4.0 - 360.0])
         self.assertEqual({(row["6221_current_rms_ma"], row["sr830_8_harmonic"]) for run in runs for row in run[2]}, {("0.5", "1")})
         column = lambda run, name: [float(row[name]) for row in runs[run][2]]
-        zero = runs[1][1][0]["auto_switch_oop_ff"]["zero_field_g"]
+        zero = runs[2][1][0]["auto_switch_oop_ff"]["zero_field_g"]
         self.assertAlmostEqual(zero, CENTRE, delta=5.0)
-        self.assertEqual(len(runs[0][2]), 61)
-        self.assertEqual(column(1, "pulse_current_ma"), [0, 2, -2, 0, 4, -4, 0, 6, -6])
-        self.assertEqual(column(1, "write_target_field_g"), [600, zero, zero, -600, zero, zero, 600, zero, zero])
-        self.assertEqual({round(value * 1e6) for run in (1, 2) for value, pulse in zip(column(run, "pulse_width_s"), column(run, "pulse_current_ma")) if pulse}, {1000})
-        for value in column(1, "measured_field_g") + column(2, "measured_field_g"):
+        self.assertEqual(len(runs[1][2]), 61)
+        self.assertEqual(column(2, "pulse_current_ma"), [0, 2, -2, 0, 4, -4, 0, 6, -6])
+        self.assertEqual(column(2, "write_target_field_g"), [600, zero, zero, -600, zero, zero, 600, zero, zero])
+        self.assertEqual({round(value * 1e6) for run in (2, 3) for value, pulse in zip(column(run, "pulse_width_s"), column(run, "pulse_current_ma")) if pulse}, {1000})
+        for value in column(2, "measured_field_g") + column(3, "measured_field_g"):
             self.assertAlmostEqual(value, zero, delta=2.0)
         self.assertEqual([round(2e3 * train["SOUR:WAVE:OFFS"], 6) for train in h.fake.trains], [2, -2, 4, -4, 6, -6, 6, 4, 2, -2, -4, -6, -4, -2, 2, 4, 6])
         summary, = made.glob("AutoSwitchOOP-FF_summary_*.json")
         summary = json.loads(summary.read_text(encoding="utf-8"))
-        self.assertEqual((summary["program"], summary["scans_done"], summary["angles"], len(summary["ahe_points"])), ("Transport_RT, Auto-Switch-OOP-FF", 3, {"stage_deg": -90.0}, 61))
+        self.assertEqual((summary["program"], summary["scans_done"], summary["angles"]["stage_deg"], summary["angles"]["typed_deg"], summary["angles"]["out_of_plane_deg"], len(summary["oop_ip_points"]), len(summary["ahe_points"])), ("Transport_RT, Auto-Switch-OOP-FF", 4, -86.0, -90.0, [-86.0, -266.0], 37, 61))
         self.assertAlmostEqual(summary["delta_v_at_real_zero_field_v"], AHE_DV, delta=0.02 * abs(AHE_DV))
         self.assertEqual([round(entry["percent"]) for entry in summary["switch_ratios"]], [33, 67, 100])
         self.assertAlmostEqual(summary["loop_opening_percent"], 100.0 / 3.0, delta=1.0)
         self.assertEqual((panel._rte_tab_snapshot(), panel.ppms_simple_mode.get()), (before, mode))
-        self.assertEqual([variable.get() for variable in own.value_vars], ["done"] * 3)
-        self.assertRegex(own.kept_text.get(), r"^Kept: stage -90°, zero -\d+(\.\d)? G, ΔV -\d+\.\d+ µV \(AutoSwitchOOP-FF_")
+        self.assertEqual([variable.get() for variable in own.value_vars], ["done"] * 4)
+        self.assertRegex(own.kept_text.get(), r"^Kept: stage -86°, zero -\d+(\.\d)? G, ΔV -\d+\.\d+ µV \(AutoSwitchOOP-FF_")
         self.assertEqual((other.kept, other.data), (None, None), "the other tab's results are its own")
         self.assertFalse(h.fake.output)
         self.assertEqual(h.gauss.field_g(), 0.0)
+
+    def test_with_its_tick_off_the_typed_angle_is_used(self):
+        h = self.make_switch()
+        self.press(h)
+        self.assertEqual((h.said, h.showerror.call_count), ([], 0), h.logged[-6:])
+        made, runs = self.runs(h)
+        self.assertEqual([folder.name.split("_")[0] for folder, _e, _r in runs], ["AHE", "Switch-OOP", "Switch-OOP"])
+        self.assertEqual({row["stage_angle_deg"] for run in runs for row in run[2]}, {"-90.0"})
+        self.assertEqual([variable.get() for variable in h.panel._rte_asw().value_vars], ["not run"] + ["done"] * 3)
+        summary = json.loads(next(made.glob("*.json")).read_text(encoding="utf-8"))
+        self.assertEqual((summary["angles"], summary["oop_ip_points"], summary["runs"][0], len(summary["runs"])), ({"stage_deg": -90.0}, [], "", 4))
+
+    def test_no_ahe_and_no_pulse_at_an_angle_that_is_not_known(self):
+        h = self.make_switch(find=True)
+        h.film = {stage: 1e-4 * math.cos(math.radians(stage)) for stage in h.film}
+        self.press(h)
+        self.assertEqual((h.fake.trains, len(h.said), len(self.runs(h)[1])), ([], 1, 1))
+        self.assertIn("ended after scan 1 of 4: the angle scan does not show two flat levels", h.said[0][1])
+        self.assertEqual((h.panel._rte_asw().kept, h.panel._rte_asw().boxes["stage"].get()), (None, "-90"))
+        self.assertFalse(h.fake.output)
+
+    def test_repeat_switch_after_the_angle_scan_and_after_a_load(self):
+        h = self.make_switch(find=True)
+        panel, own = h.panel, h.panel._rte_asw()
+        self.press(h)
+        path, = self.runs(h)[0].glob("*.json")
+        kept = dict(own.kept)
+        panel._rte_asw_keep(own, None)
+        own.boxes["stage"].set("-360")
+        with patch.object(app.filedialog, "askopenfilename", Mock(return_value=str(path))):
+            panel._rte_asw_load()
+        self.assertEqual(own.boxes["stage"].get(), "-86")
+        for key in ("zero_field_g", "delta_v", "angles", "runs", "ahe", "normal"):
+            self.assertEqual(own.kept[key], kept[key], key)
+        own.switch_vars[3].set(False)
+        own.normal_var.set(False)
+        self.again(h)
+        self.assertEqual(h.said, [])
+        self.assertIn("Repeat switch runs Switch-4 with no further question", h.asked[-1][3])
+        self.assertEqual({row["stage_angle_deg"] for row in self.runs(h)[1][-1][2]}, {"-86.0"})
+        self.assertEqual([variable.get() for variable in own.value_vars], ["kept", "kept", "not run", "done"])
+
+    def test_a_summary_from_before_the_angle_scan_is_taken(self):
+        h = self.make_switch()
+        self.press(h)
+        made, _runs = self.runs(h)
+        old = json.loads(next(made.glob("*.json")).read_text(encoding="utf-8"))
+        del old["oop_ip_points"]
+        old["runs"] = old["runs"][1:]
+        kept = app.rte_asw_kept_from("Auto-Switch-OOP-FF", OOP, old, made)
+        self.assertEqual((kept["runs"], kept["normal"], kept["angles"]), (["", old["runs"][0]], [], {"stage_deg": -90.0}))
+        self.assertIn("AHE_", kept["runs"][1])
 
     def test_the_question_says_what_will_be_done(self):
         h = self.make_switch()
@@ -1082,11 +1219,19 @@ class TheOOPWorkflow(ete.EndToEnd):
         self.press(h)
         title, question, _expected, warning = h.asked[0]
         self.assertEqual((title, h.fake.trains, list(Path(h.folder.name).iterdir())), ("Auto-Switch-OOP-FF", [], []))
-        for text in ("runs 3 scans", "Switch-2 and Switch-3 send 6221 PULSES up to ±6 mA, 1000 µs, compliance 100 V", "the real zero field (±2 G)", "17 pulses in all, with the field set to ±600 G between them; read 0.001 s after each (at least 5 lock-in time constants) with 0.5 mA RMS", "takes the KEPCO to ±6 A", "SAMPLE HOLDER with its wires attached to -90° of the stage zero"):
+        for text in ("runs 3 scans", "Switch-3 and Switch-4 send 6221 PULSES up to ±6 mA, 1000 µs, compliance 100 V", "the real zero field (±2 G)", "17 pulses in all, with the field set to ±600 G between them; read 0.001 s after each (at least 5 lock-in time constants) with 0.5 mA RMS", "takes the KEPCO to ±6 A", "SAMPLE HOLDER with its wires attached to -90° of the stage zero"):
             self.assertIn(text, warning, "the window shows this text only")
-        for text in ("1. AHE: the stage at -90°", "2. Switch", "3. Switch loop", "±600 G", "AutoSwitchOOP-FF_<date>_<time>"):
+        for text in ("2. AHE: the stage at -90°", "3. Switch", "4. Switch loop", "±600 G", "AutoSwitchOOP-FF_<date>_<time>"):
             self.assertIn(text, question)
         self.assertNotIn("SSE", question + warning)
+        self.assertNotIn("1. OOP", question)
+        h.panel._rte_asw().normal_var.set(True)
+        self.press(h)
+        _title, question, _expected, warning = h.asked[1]
+        for text in ("runs 4 scans", "from 0° to -360° and then to the H ⊥ film angle found (the one nearest to -90°"):
+            self.assertIn(text, warning)
+        for text in ("1. OOP/IP angle: 1ω at 300 G, 0.5 mA RMS, stage 0° to -360° in 10° steps", "2. AHE: the stage at the H ⊥ film angle found", "OOP-PHE_, AHE_, Switch-OOP_", "an angle scan that does not show the H ⊥ film angle"):
+            self.assertIn(text, question)
 
     def test_repeat_switch_and_load_ahe(self):
         h = self.make_switch()
@@ -1109,11 +1254,11 @@ class TheOOPWorkflow(ete.EndToEnd):
         self.assertEqual(chosen.call_args.kwargs["filetypes"][0], ("Auto-Switch-OOP-FF summary", "AutoSwitchOOP*_summary_*.json"))
         for key in ("zero_field_g", "delta_v", "i_ahe", "angles", "folder", "name", "runs", "ahe"):
             self.assertEqual(own.kept[key], kept[key], key)
-        own.switch_vars[2].set(False)
+        own.switch_vars[3].set(False)
         trains = len(h.fake.trains)
         self.again(h)
         self.assertEqual((h.said, len(h.fake.trains) - trains), ([], 11), "the loop only")
-        self.assertIn("Repeat switch runs Switch-3 with no further question", h.asked[-1][3])
+        self.assertIn("Repeat switch runs Switch-4 with no further question", h.asked[-1][3])
         self.assertIn("H ⊥ film at stage -90° and", h.asked[-1][3])
         self.assertEqual({row["stage_angle_deg"] for row in self.runs(h)[1][-1][2]}, {"-90.0"})
         with self.assertRaisesRegex(ValueError, "not a summary of Auto-Switch-IP-FF"):
@@ -1127,7 +1272,7 @@ class TheOOPWorkflow(ete.EndToEnd):
         h = self.make_switch(model=lambda role, values: dict(values, sr830_8_x_v=1e-8 * h.gauss.field_g()) if role == "ahe" else values)
         self.press(h)
         self.assertEqual((h.fake.trains, len(h.said)), ([], 1))
-        self.assertIn("ended after scan 1 of 3: the AHE", h.said[0][1])
+        self.assertIn("ended after scan 2 of 4: the AHE", h.said[0][1])
         self.assertIsNone(h.panel._rte_asw().kept)
         self.assertEqual(len(self.runs(h)[1]), 1)
 
@@ -1136,7 +1281,7 @@ class TheOOPWorkflow(ete.EndToEnd):
         real = h.panel._rte_stage_move
         h.panel._rte_stage_move = lambda target: real(target + 5.0)
         self.press(h)
-        self.assertIn("the stage did not reach -90° for scan 1 of 3", h.panel._rte_asw().now.get())
+        self.assertIn("the stage did not reach -90° for scan 2 of 4", h.panel._rte_asw().now.get())
         self.assertEqual(h.fake.trains, [])
 
     def test_wrong_boxes_are_refused(self):
@@ -1153,7 +1298,7 @@ class TheOOPWorkflow(ete.EndToEnd):
 
     def test_a_supply_that_cannot_give_the_ahe_field_is_refused_before_the_stage_turns(self):
         h = self.make_switch()
-        with patch.dict(OOP, ranges=dict(ahe=("-60", "60", "1"))):
+        with patch.dict(OOP, ranges=dict(OOP["ranges"], ahe=("-60", "60", "1"))):
             h.panel._rte_start_pressed()
         self.assertIn("the AHE scan goes to 60 A, more than", h.showerror.call_args.args[1])
         self.assertEqual(h.asked, [])
@@ -1166,21 +1311,23 @@ class TheOOPWorkflow(ete.EndToEnd):
     def test_the_plots_and_the_results(self):
         plan = dict(TheStates.PLAN, i_ahe=0.5, stage=-360.0, preset_g=600.0)
         reads = [dict(state=n, pulse_ma=p, preset_g=f, field_g=CENTRE, v=v * 1e-6) for n, (f, p, v) in enumerate(((600.0, 0.0, -150), (-61.5, 2.0, -150), (-61.5, -2.0, -130)), 1)]
-        data = dict(plan=plan, ahe=ahe_loop(), reads=reads, loop=[(6, -1e-4), (0, -1e-4), (-6, 5e-5), (0, 5e-5), (6, -1e-4)], angles=dict(stage_deg=-360.0), sweeps=dict(ahe=app.rte_asw_ahe(ahe_loop())), ratios=app.rte_asw_ratios(reads, AHE_DV), loop_opening=75.0)
-        for number, words in {1: ("field down", "Field (G)", "X (µV)"), 2: ("Read number", "- - ΔV of the AHE loop", "±2 mA: 10 %", "X (µV)"), 3: ("Pulse current (mA)", "open at 0 mA: 75 % of ΔV", "X (µV)")}.items():
+        points = turn(3.76)
+        angles = app.rte_asw_normal_angles(app.rte_asw_normal(points, 1000.0), -360.0)
+        data = dict(plan=plan, normal=points, ahe=ahe_loop(), reads=reads, loop=[(6, -1e-4), (0, -1e-4), (-6, 5e-5), (0, 5e-5), (6, -1e-4)], angles=angles, sweeps=dict(ahe=app.rte_asw_ahe(ahe_loop())), ratios=app.rte_asw_ratios(reads, AHE_DV), loop_opening=75.0)
+        for number, words in {1: ("OOP (H ⊥ film) at -176.2°, -356.2°", "IP at -86.2°, -266.2°", "Stage angle (°)", "X (µV)"), 2: ("field down", "Field (G)", "X (µV)"), 3: ("Read number", "- - ΔV of the AHE loop", "±2 mA: 10 %", "X (µV)"), 4: ("Pulse current (mA)", "open at 0 mA: 75 % of ΔV", "X (µV)")}.items():
             canvas = ThePlots.canvas()
             app.rte_asw_draw(canvas, OOP, number, data, Mock())
             for word in words:
                 self.assertIn(word, ThePlots.texts(canvas))
         lines = [text for text, _colour in app.rte_asw_result_lines(OOP, data)]
-        self.assertEqual(lines[0], "AHE and pulses: stage -360°")
-        self.assertRegex(lines[1], r"^Real zero field: -(59|60|61)\.\d G$")
+        self.assertEqual(lines[:2] + lines[3:4], ["Field out of the plane (OOP): stage -176.2° and -356.2°", "Field in the plane (IP): stage -86.2° and -266.2°", "AHE and pulses: stage -356.2°"])
+        self.assertRegex(lines[4], r"^Real zero field: -(59|60|61)\.\d G$")
         self.assertFalse(any("H ∥ I" in line or "PHE" in line for line in lines))
-        for number in range(1, 5):
-            for part in ({}, dict(plan=plan), data):
+        for number in range(1, 6):
+            for part in ({}, dict(plan=plan), dict(plan=dict(plan, find_normal=False), angles=dict(stage_deg=-360.0)), data):
                 app.rte_asw_draw(ThePlots.canvas(), OOP, number, part, Mock())
-        said = app.rte_asw_status(OOP, 1, 0.5, dict(plan=plan, seconds=app.rte_asw_seconds(OOP, plan), angles=dict(stage_deg=-360.0)))
-        self.assertEqual(said["details"], ("-3 A to 3 A, stage -360°", "±2, 4, 6 mA at the real zero", "±6 mA at the real zero"))
+        said = app.rte_asw_status(OOP, 2, 0.5, dict(plan=plan, seconds=app.rte_asw_seconds(OOP, plan), angles=dict(stage_deg=-360.0)))
+        self.assertEqual(said["details"], ("1000 G, 0° to -360°", "-3 A to 3 A, stage -360°", "±2, 4, 6 mA at the real zero", "±6 mA at the real zero"))
 
     def test_the_start_values_stay_under_the_switch_oop_tabs_pulses(self):
         """The user's states there: ±17 mA, 1000 µs, after ±600 G with the stage at -360°."""

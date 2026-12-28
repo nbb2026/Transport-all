@@ -150,13 +150,22 @@ same folder. The two ticks do not change Start scan, which needs both sweeps.
 
 **Auto-Switch-OOP-FF** (user, 2026-12-23: "also add a similar module named Auto-switch-OOP-FF, it use AHE to read out.") is the same
 workflow for a sample whose M is out of the plane, read by the AHE: SR830-1 X, 1ω, one read current (0.5 mA RMS) for all scans. Start
-scan turns the stage to **H ⊥ film** (-360° at start, Switch-OOP's field angle; the stage stays there) and runs, in one folder
-`AutoSwitchOOP-FF_<date>_<time>`:
-1. `AHE_…`: Field scan -3 to 3 A in 0.1 A and back. The **real zero field** is the mean of the two branches' half-level crossings,
+scan runs, in one folder `AutoSwitchOOP-FF_<date>_<time>`:
+1. `OOP-PHE_…` (user, 2026-12-28: "add the scan and find full OOP, IP direction step to auto-switch-OOP-FF"): Angle+Field at 1000 G, 0° to
+   -360° in 5°, 1ω, to find the stage angles with the field out of the plane (OOP, H ⊥ film) and in the plane (IP). V_ω is two flat levels.
+   Their jumps come late (M turns over only after the field has passed the plane), so they are not used; M tilts a little towards the field,
+   evenly about the film's normal, and that curvature of the levels gives the normal (`rte_asw_normal`: a fit with the Stoner-Wohlfarth tilt,
+   H_k free, the planar Hall part, and a straight and curved drift; points within 10° of the plane or next to a jump, and up to 4 single bad readings, left out). IP is 90° from it. On the user's run of
+   that day: OOP +3.4° ± 0.3° (fit error; about ±2° in all), the RT analysis has 3.8°. The scans after it run at the OOP angle on the same side of the film as
+   the typed **H ⊥ film** angle (the other side would turn the AHE's sign), the nearest one within ±360°; it is written into that box. The IP
+   angles are shown and saved (summary `angles`: `out_of_plane_deg`, `in_plane_deg`, `error_deg`). The workflow ends here, with a dialog, when
+   the scan does not show two flat levels half a turn apart, or the fit error is above 5°. With the tick **OOP/IP-1** off the scan is left out and
+   the typed angle is used (-360° at start, Switch-OOP's field angle). One angle scan sees only a turn about the stage's axis, not a sideways tilt.
+2. `AHE_…`: the stage at that angle, where it stays; Field scan -3 to 3 A in 0.1 A and back. The **real zero field** is the mean of the two branches' half-level crossings,
    **ΔV** the difference of the branches there. Checked on the AHE runs of B24B (-51 to -79 G).
-2. `Switch-OOP_…` (**Switch-2**): for each amplitude the field preset (±600 G in turn), then +pulse and -pulse, sent and read at the
+3. `Switch-OOP_…` (**Switch-3**): for each amplitude the field preset (±600 G in turn), then +pulse and -pulse, sent and read at the
    real zero field. Switched part = |V(+) - V(-)| / |ΔV|.
-3. `Switch-OOP_…` (**Switch-3**): Switch-loop at the real zero field.
+4. `Switch-OOP_…` (**Switch-4**): Switch-loop at the real zero field.
 
 Max pulse 16 mA (Switch-OOP's states go to 17), pulses 2 to 16 mA in 2 mA steps, 1000 µs. No pulse is sent when the AHE sweep is not an open
 loop, odd about its centre and closed at its ends (its branches there apart by less than a fifth of ΔV), or its centre is further than

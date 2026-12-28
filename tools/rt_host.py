@@ -4650,18 +4650,20 @@ APPLICATION_ICON_BASENAME = "Transport_RT"
 # remains the same like SHHV"): the tab after SHHV, with SHHV's scans and start-up values, and the 3706A matrix rows
 # shown whatever the window's width (RTE_MATRIX_TABS).  Its runs are named as SHHV's (RTE_RUN_NAMES), so the files
 # are SHHV_... as before and the analysis scripts read them; the rows' measurement column says Auto-SHHV.
+# The order since 2026-12-28 (user: "put Auto-SHHV, Auto-Switch-IP-FF, Auto-Switch-OOP, Auto-Switch-OOP-FF in this order together on
+# the left of log pls."): the four workflows after the single measurements.
 RTE_MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
     "SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
-    "Auto-SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
     "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
-    "Auto-Switch-IP-FF": ("Angle+Field", "Field", "Switch", "Switch-loop"),
     "NLH": ("Current",),
     "AHE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
-    "Auto-Switch-OOP-FF": ("Field", "Switch", "Switch-loop"),
+    "Auto-SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
+    "Auto-Switch-IP-FF": ("Angle+Field", "Field", "Switch", "Switch-loop"),
     "Auto-Switch-OOP": ("Field", "Switch", "Switch-loop"),
+    "Auto-Switch-OOP-FF": ("Field", "Switch", "Switch-loop"),
 }
 # The program starts on Auto-SHHV since 2026-12-19 (user: "when open the Tranport-RT program, default to auto-SHHV module
 # pls."); before, on SHHV.  Both have the page's start-up settings (2nd harmonic, Angle+Field).

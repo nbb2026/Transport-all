@@ -69,21 +69,22 @@ beside the exe. Tests: `test_update_bat.py`.
 ## What is in the window
 
 The first nine tabs are the measurements; each offers its own scans in the
-Scan box (user, 2026-11-27; SSE since 2026-12-02; in this order since 2026-12-02):
+Scan box (user, 2026-11-27; SSE since 2026-12-02; in this order since 2026-12-28, the four Auto tabs
+together left of Log; user):
 
 | Tab | Scans |
 |---|---|
 | **PHE** | Angle+Field, Angle+Current |
 | **SHHV** | Angle+Field, Single-Angle, Angle+Current |
-| **Auto-SHHV** | one button: the SHHV workflow (below) |
 | **SSE** | Field, Field+Angle, Field+Current |
 | **Switch-IP** | Switch, Switch-loop, Switch2 |
-| **Auto-Switch-IP-FF** | one button: PHE, two SSE sweeps, Switch, Switch-loop (below) |
 | **NLH** | Current |
 | **AHE** | Field, Field+Angle, Field+Current |
 | **Switch-OOP** | Switch, Switch-loop, Switch2 |
+| **Auto-SHHV** | one button: the SHHV workflow (below) |
+| **Auto-Switch-IP-FF** | one button: PHE, two SSE sweeps, Switch, Switch-loop (below) |
+| **Auto-Switch-OOP** | as Auto-Switch-OOP-FF, with the pulses sent in assist fields in the plane (below) |
 | **Auto-Switch-OOP-FF** | one button: OOP/IP angle, AHE, Switch, Switch-loop (below) |
-| **Auto-Switch-OOP** | the same with the pulses sent in assist fields in the plane (below) |
 
 **Switch-IP's Switch-loop** (user's figure, 2026-12-02: "default use the setting in figure for Switch-IP
 switch-loop") starts at 12 to -12 mA in 2 mA and back, Loops 3, Settle s 10, Acquire s 10, Outer field 0 G,

@@ -31,22 +31,22 @@ setUpModule, tearDownModule = ete.setUpModule, ete.tearDownModule
 MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
     "SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
-    "Auto-SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
     "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
-    "Auto-Switch-IP-FF": ("Angle+Field", "Field", "Switch", "Switch-loop"),
     "NLH": ("Current",),
     "AHE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
-    "Auto-Switch-OOP-FF": ("Field", "Switch", "Switch-loop"),
+    "Auto-SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
+    "Auto-Switch-IP-FF": ("Angle+Field", "Field", "Switch", "Switch-loop"),
     "Auto-Switch-OOP": ("Field", "Switch", "Switch-loop"),
+    "Auto-Switch-OOP-FF": ("Field", "Switch", "Switch-loop"),
 }
 
 
 class TheTable(unittest.TestCase):
     def test_the_measurements_their_order_and_their_scans_are_the_users(self):
         self.assertEqual(dict(app.RTE_MEASUREMENTS), MEASUREMENTS)
-        self.assertEqual(tuple(app.RTE_MEASUREMENTS), ("PHE", "SHHV", "Auto-SHHV", "SSE", "Switch-IP", "Auto-Switch-IP-FF", "NLH", "AHE", "Switch-OOP", "Auto-Switch-OOP-FF", "Auto-Switch-OOP"))
+        self.assertEqual(tuple(app.RTE_MEASUREMENTS), ("PHE", "SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP", "Auto-SHHV", "Auto-Switch-IP-FF", "Auto-Switch-OOP", "Auto-Switch-OOP-FF"))
 
     def test_every_scan_is_one_the_page_has(self):
         for name, scans in app.RTE_MEASUREMENTS.items():
@@ -572,7 +572,7 @@ class ThePage(unittest.TestCase):
         Switch-IP pls.".  Then, with a figure of the Scan box ("default use
         the settings for SSE module in RT in the figure pls."): Field from -2
         to 2 A in 0.05 A, Loops 1, Settle s 0.5, Acquire s 2, Round trip."""
-        self.assertEqual(tuple(app.RTE_MEASUREMENTS).index("SSE"), 3, "PHE, SHHV, Auto-SHHV (2026-12-06), SSE, ... since the user's order of 2026-12-02")
+        self.assertEqual(tuple(app.RTE_MEASUREMENTS).index("SSE"), 2, "PHE, SHHV, SSE, ...: the Auto tabs are left of Log since 2026-12-28")
         self.assertEqual(app.RTE_MEASUREMENTS["SSE"], app.RTE_MEASUREMENTS["AHE"])
         self.assertEqual(app.RTE_MEASUREMENT_START["SSE"], dict(scan="Field", current_ma="1.5", harmonic_a="2", ranges={"Field": ("-2", "2", "0.05")}))
         panel = self.page()

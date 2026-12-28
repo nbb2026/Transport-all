@@ -1871,15 +1871,15 @@ SWITCH_LOOP_DEFAULT_RANGE = ("22", "-22", "2")
 RTE_MEASUREMENTS = {
     "PHE": ("Angle+Field", "Angle+Current"),
     "SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
-    "Auto-SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
     "SSE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-IP": ("Switch", "Switch-loop", "Switch2"),
-    "Auto-Switch-IP-FF": ("Angle+Field", "Field", "Switch", "Switch-loop"),
     "NLH": ("Current",),
     "AHE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
-    "Auto-Switch-OOP-FF": ("Field", "Switch", "Switch-loop"),
+    "Auto-SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
+    "Auto-Switch-IP-FF": ("Angle+Field", "Field", "Switch", "Switch-loop"),
     "Auto-Switch-OOP": ("Field", "Switch", "Switch-loop"),
+    "Auto-Switch-OOP-FF": ("Field", "Switch", "Switch-loop"),
 }
 RTE_MEASUREMENT_START = {
     "SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),

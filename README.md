@@ -82,7 +82,8 @@ Scan box (user, 2026-11-27; SSE since 2026-12-02; in this order since 2026-12-02
 | **NLH** | Current |
 | **AHE** | Field, Field+Angle, Field+Current |
 | **Switch-OOP** | Switch, Switch-loop, Switch2 |
-| **Auto-Switch-OOP-FF** | one button: AHE, Switch, Switch-loop (below) |
+| **Auto-Switch-OOP-FF** | one button: OOP/IP angle, AHE, Switch, Switch-loop (below) |
+| **Auto-Switch-OOP** | the same with the pulses sent in assist fields in the plane (below) |
 
 **Switch-IP's Switch-loop** (user's figure, 2026-12-02: "default use the setting in figure for Switch-IP
 switch-loop") starts at 12 to -12 mA in 2 mA and back, Loops 3, Settle s 10, Acquire s 10, Outer field 0 G,
@@ -172,7 +173,22 @@ loop, odd about its centre and closed at its ends (its branches there apart by l
 150 G from zero, or ΔV is under 5 times the noise, or the LS475 stands at the end of its range. Each AHE reading is taken as the median of
 three neighbours, so one bad reading does not move the zero field. **Repeat switch**, **Load AHE**, the ticks, the summary file (`AutoSwitchOOP-FF_summary_…json`, run logs' `auto_switch_oop_ff`)
 and what drops the kept results are as in Auto-Switch-IP-FF; a repeat also needs the stage angle and the read current of the kept AHE.
-Both tabs are one code with one description each (`RTE_ASW_FLOWS` in `tools/rt_host.py`). Not yet tried on the instruments.
+
+**Auto-Switch-OOP** (user, 2026-12-28: "add a new module named Auto-Switch-OOP which is the same as FF. but when do step3 & 4 switch it
+should be switched to the full in-plane angle and add a input asisted field sequence.") is Auto-Switch-OOP-FF with one more box, **Assist
+field** (G; a list in the order to run, up to 10, start value 100, -100), in the folder `AutoSwitchOOP_<date>_<time>`. Scans 1 and 2 are the same. The pulses are sent
+with the field in the plane: the stage +90° from the AHE's angle (-360° gives -270°, as in Switch-OOP's states), always the same side.
+- **Switch-3**, for each assist field and in it for each amplitude: the preset ±600 G with the stage at the AHE's angle (only a field out of
+  the plane sets M), then the stage in the plane, +pulse and -pulse in the assist field. Every read is made at the real zero field with
+  the assist field off, as the Switch-OOP tab's states are (Delay counts from when the field is back). The stage goes there and back once for each amplitude and field.
+- **Switch-4**: one Switch-loop in each assist field, pulsed and read in the field, as the Switch-loop scan does it.
+
+The switched parts have a sign here, (V(+) - V(-)) / |ΔV|: it turns over with the assist field's where the current switches M. The assist fields are
+LS475 readings, as every field of the program; the real zero field is not added to them. Summary: `assist_fields_g`, `switch_stage_deg`,
+`switch_ratios` with `assist_field_g`, and `loops` (one an assist field) in place of `loop`; run logs `auto_switch_oop`. Repeat switch can take
+other assist fields at the kept AHE.
+
+The Auto-Switch tabs are one code with one description each (`RTE_ASW_FLOWS` in `tools/rt_host.py`). Not yet tried on the instruments.
 
 - They are one page: the instruments stay connected, and the settings stay as
   they are, when another measurement's tab is chosen. Only the list of scans

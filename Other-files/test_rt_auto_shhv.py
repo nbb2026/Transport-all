@@ -1014,7 +1014,7 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIs(lines["field"], panel.rte_field_live)
         self.assertIs(lines["current"], panel.ppms_current_live_var)
         self.assertIs(lines["stage"], panel.rte_stage_live.variable)
-        self.assertEqual(len(panel.rte_readings_boxes), 4)
+        self.assertEqual(len(panel.rte_readings_boxes), 5)
         for (box, labels), row in zip(panel.rte_readings_boxes, (panel.rte_auto_panel, panel.rte_controls, *(own.panel for own in panel.rte_asw_tabs.values()))):
             self.assertEqual((box.options["text"], box.grid_options["column"]), ("Instrument readings", 1))
             self.assertIs(box.parent.parent, row)

@@ -126,11 +126,11 @@ class TheSweeps(unittest.TestCase):
 
 
 class TheStates(unittest.TestCase):
-    PLAN = dict(preset_g=500.0, pulses=(2.0, 4.0, 6.0), pulse_us=50.0, loop_max=6.0, loop_step=2.0, loop_points=13, delay_s=10.0)
+    PLAN = dict(assist=(), preset_g=500.0, pulses=(2.0, 4.0, 6.0), pulse_us=50.0, loop_max=6.0, loop_step=2.0, loop_points=13, delay_s=10.0)
 
     def test_the_users_sequence(self):
         """"+500G, +-2mA, -500G, +-4mA,+500G, +-6mA", the pulses at the real zero field."""
-        states = app.rte_asw_states(self.PLAN, -89.0, -61.5)
+        states = app.rte_asw_states(self.PLAN, -89.0, -61.5, -89.0)
         self.assertEqual([(s["field_g"], s["pulse_ma"]) for s in states],
                          [(500.0, 0.0), (-61.5, 2.0), (-61.5, -2.0), (-500.0, 0.0), (-61.5, 4.0), (-61.5, -4.0), (500.0, 0.0), (-61.5, 6.0), (-61.5, -6.0)])
         self.assertEqual([s["state"] for s in states], list(range(1, 10)))
@@ -912,7 +912,7 @@ class TheWorkflow(ete.EndToEnd):
         panel = h.panel
         shown = lambda widget: not widget.grid_removed
         workflows = {"Auto-SHHV": (panel.rte_auto_panel, panel.rte_auto_plot_frame), **{tab: (own.panel, own.plot_frame) for tab, own in panel.rte_asw_tabs.items()}}
-        self.assertEqual(len(workflows), 3)
+        self.assertEqual(len(workflows), 4)
         for name in ("Auto-Switch-IP-FF", "Auto-Switch-OOP-FF", "Auto-SHHV", "SSE", "Auto-Switch-OOP-FF", "Auto-Switch-IP-FF"):
             self.assertTrue(panel.rte_set_measurement(name))
             self.pump(h)
@@ -921,6 +921,7 @@ class TheWorkflow(ete.EndToEnd):
 
 
 OOP = app.RTE_ASW_FLOWS["Auto-Switch-OOP-FF"]
+ASSISTED = app.RTE_ASW_FLOWS["Auto-Switch-OOP"]
 AHE_DV, WIDE = -200e-6, 280.0       # B24B's size (2026-11-28): V_ω down minus up, half the loop's width in G
 
 
@@ -1019,7 +1020,7 @@ class TheFilmsNormal(unittest.TestCase):
     def test_many_pulses_shares_are_written_without_their_unit(self):
         """Eight of them overlapped above the plot (2026-12-28)."""
         for count, wanted in ((2, "±2 mA: 10 %"), (8, "±2: 10 %")):
-            canvas = ThePlots.canvas(width=690)
+            canvas = ThePlots.canvas(width=790)
             app.rte_asw_draw_plot(canvas, [dict(points=[(n, n * 1e-6) for n in range(1, 3 * count + 1)], color="#000000", marker="o")], "Read number", "X", Mock(), x_range=(0.5, 3 * count + 0.5), whole_numbers=True, notes=[(3 * n + 2, f"±{2 * n + 2} mA: 10 %") for n in range(count)])
             self.assertIn(wanted, ThePlots.texts(canvas))
 
@@ -1054,18 +1055,19 @@ class TheFilmsNormal(unittest.TestCase):
 class TheOOPWorkflow(ete.EndToEnd):
     """User, 2026-12-23: "also add a similar module named Auto-switch-OOP-FF, it use AHE to read out."  """
     press, again = TheWorkflow.press, TheWorkflow.again
+    TAB = "Auto-Switch-OOP-FF"
 
     def make_switch(self, model=None, find=False):
         h = switch_page.SwitchScan.make_switch(self)
         panel = h.panel
-        for patcher in (patch.object(app, "RTE_FIELD_SETTLE_POLL_S", 1e-4), patch.dict(OOP, angle_field_g="300", ranges=dict(normal=("0", "-360", "10"), ahe=("-6", "6", "0.4")), scans=tuple(dict(scan, settle_s="0") for scan in OOP["scans"]))):
+        for patcher in (patch.object(app, "RTE_FIELD_SETTLE_POLL_S", 1e-4), patch.dict(app.RTE_ASW_FLOWS[self.TAB], angle_field_g="300", ranges=dict(normal=("0", "-360", "10"), ahe=("-6", "6", "0.4")), scans=tuple(dict(scan, settle_s="0") for scan in OOP["scans"]))):
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.assertTrue(panel.rte_set_measurement("Auto-Switch-OOP-FF"))
+        self.assertTrue(panel.rte_set_measurement(self.TAB))
         for key, value in dict(stage="-90", max_ma="6", pulses="2, 4, 6", loop_max="6", loop_step="2", delay_s="0.001").items():
             panel._rte_asw().boxes[key].set(value)
         panel._rte_asw().normal_var.set(find)
-        h.pulses, h.last, h.down, h.state, h.presets = 0, None, False, 1.0, []
+        h.pulses, h.last, h.down, h.state, h.presets, h.assist = 0, None, False, 1.0, [], 1.0
         h.film = dict(turn(-86.0, step=10.0, field=300.0, h_k=2000.0))
 
         def sample(_lockins):
@@ -1079,7 +1081,7 @@ class TheOOPWorkflow(ete.EndToEnd):
                 x = ahe_value(field, h.down)
             else:
                 if len(h.fake.trains) > h.pulses:
-                    h.pulses, h.state = len(h.fake.trains), 2e3 * h.fake.trains[-1]["SOUR:WAVE:OFFS"] / 6.0
+                    h.pulses, h.state = len(h.fake.trains), h.assist * 2e3 * h.fake.trains[-1]["SOUR:WAVE:OFFS"] / 6.0
                 elif role == "states":
                     h.state = 1.0 if h.presets[-1] > 0 else -1.0
                 x = -50e-6 + AHE_DV / 2.0 * h.state
@@ -1091,6 +1093,8 @@ class TheOOPWorkflow(ete.EndToEnd):
             value = real_field()
             if abs(value["field"]) > 500.0:
                 h.presets.append(value["field"])
+            if self.TAB == "Auto-Switch-OOP" and 80.0 < abs(value["field"]) < 120.0:
+                h.assist = math.copysign(1.0, value["field"])       # the current switches M the other way round in the opposite field
             return value
         h.gauss.read_field = read_field
         panel._acquire_ppms_first_point = lambda frequency, lockins, duration: (sample(lockins), 2)
@@ -1111,14 +1115,15 @@ class TheOOPWorkflow(ete.EndToEnd):
     @staticmethod
     def runs(h):
         made, = Path(h.folder.name).iterdir()
-        assert re.fullmatch(r"AutoSwitchOOP-FF_\d{8}_\d{6}", made.name), made
+        flow = h.panel._rte_asw().flow
+        assert re.fullmatch(flow["folder"] + r"_\d{8}_\d{6}", made.name), made
         found = []
         for folder in (path for path in made.iterdir() if path.is_dir()):
             with (folder / f"{folder.name}.log").open(encoding="utf-8") as handle:
                 events = [json.loads(line) for line in handle]
             with (folder / f"{folder.name}.csv").open(encoding="utf-8-sig", newline="") as handle:
                 found.append((folder, events, list(csv.DictReader(handle))))
-        return made, sorted(found, key=lambda run: run[1][0]["auto_switch_oop_ff"]["step"])
+        return made, sorted(found, key=lambda run: run[1][0][flow["setting"]]["step"])
 
     def test_start_finds_the_angle_and_runs_the_ahe_and_the_two_pulse_scans(self):
         h = self.make_switch(find=True)
@@ -1335,6 +1340,131 @@ class TheOOPWorkflow(ete.EndToEnd):
         self.assertEqual((values["stage"], values["preset_g"], values["pulse_us"]), (states[0][0], states[0][1], states[1][3]))
         self.assertLessEqual(max(map(float, values["pulses"].split(", "))), abs(float(states[1][2])))
         self.assertEqual([float(v) for v in values["pulses"].split(", ")], app.rte_asw_pulses_to(values["max_ma"], values["loop_step"]))
+
+
+
+class TheAssistedWorkflow(ete.EndToEnd):
+    """User, 2026-12-28: "add a new module named Auto-Switch-OOP which is the same as FF. but when do step3 & 4 switch it should be
+    switched to the full in-plane angle and add a input asisted field sequence."  """
+    press, again, make_switch, runs, TAB = TheWorkflow.press, TheWorkflow.again, TheOOPWorkflow.make_switch, staticmethod(TheOOPWorkflow.runs), "Auto-Switch-OOP"
+
+    def test_the_pulses_are_sent_with_the_field_in_the_plane_in_each_assist_field(self):
+        h = self.make_switch(find=True)
+        panel, own = h.panel, h.panel._rte_asw()
+        self.assertEqual(own.boxes["assist"].get(), "100, -100")
+        self.press(h)
+        self.assertEqual((h.said, h.showerror.call_count, len(h.asked)), ([], 0, 1), h.logged[-6:])
+        made, runs = self.runs(h)
+        self.assertEqual([events[0]["mode"] for _f, events, _r in runs], ["Angle+Field", "Field", "Switch", "Switch-loop"])
+        self.assertEqual([events[-1]["outcome"] for _f, events, _r in runs], ["completed"] * 4)
+        column = lambda run, name: [float(row[name]) for row in runs[run][2]]
+        zero = json.loads(next(made.glob("*.json")).read_text(encoding="utf-8"))["real_zero_field_g"]
+        self.assertAlmostEqual(zero, CENTRE, delta=5.0)
+        self.assertEqual(set(column(1, "stage_angle_deg")), {-86.0}, "the AHE out of the plane")
+        self.assertEqual(column(2, "pulse_current_ma"), [0, 2, -2, 0, 4, -4, 0, 6, -6] * 2)
+        self.assertEqual(column(2, "write_target_field_g"), [600, 100, 100, -600, 100, 100, 600, 100, 100, 600, -100, -100, -600, -100, -100, 600, -100, -100])
+        self.assertEqual(column(2, "stage_angle_deg"), [-86, 4, 4] * 6, "the preset out of the plane, both pulses in the plane")
+        for row in runs[2][2]:
+            self.assertAlmostEqual(float(row["measured_field_g"]), zero, delta=2.0, msg="read with the assist field off")
+            self.assertAlmostEqual(float(row["write_field_g"]), float(row["write_target_field_g"]), delta=2.0)
+        self.assertEqual(set(column(3, "stage_angle_deg")), {4.0})
+        self.assertEqual(column(3, "outer_target_field_g"), [100.0] * 13 + [-100.0] * 13)
+        for row in runs[3][2]:
+            self.assertAlmostEqual(float(row["measured_field_g"]), float(row["outer_target_field_g"]), delta=2.0)
+        self.assertEqual(len(h.fake.trains), 2 * 17)
+        for run in runs[2:]:
+            details = run[1][0]["auto_switch_oop"]
+            self.assertEqual((details["switch_stage_deg"], details["assist_fields_g"], details["angles"]["stage_deg"]), (4.0, [100.0, -100.0], -86.0))
+        summary = json.loads(next(made.glob("AutoSwitchOOP_summary_*.json")).read_text(encoding="utf-8"))
+        self.assertEqual((summary["program"], summary["assist_fields_g"], summary["switch_stage_deg"], summary["settings"]["assist"]), ("Transport_RT, Auto-Switch-OOP", [100.0, -100.0], 4.0, "100, -100"))
+        found = [(entry["assist_field_g"], entry["pulse_ma"], round(entry["percent"])) for entry in summary["switch_ratios"]]
+        sign = round(math.copysign(1.0, AHE_DV))
+        self.assertEqual([(field, pulse, abs(percent)) for field, pulse, percent in found], [(field, pulse, round(pulse / 6 * 100)) for field in (100.0, -100.0) for pulse in (2.0, 4.0, 6.0)])
+        self.assertEqual([math.copysign(1.0, percent) for _f, _p, percent in found], [sign] * 3 + [-sign] * 3, "the sign turns over with the field's")
+        self.assertEqual([(entry["assist_field_g"], len(entry["points"]), round(entry["opening_percent"])) for entry in summary["loops"]], [(100.0, 13, 33 * sign), (-100.0, 13, -33 * sign)])
+        self.assertNotIn("loop", summary)
+        self.assertEqual([variable.get() for variable in own.value_vars], ["done"] * 4)
+        self.assertEqual((h.fake.output, h.gauss.field_g(), panel._rte_asw("Auto-Switch-OOP-FF").kept), (False, 0.0, None))
+
+    def test_the_question_says_where_the_pulses_are_sent(self):
+        h = self.make_switch()
+        h.askyesno.return_value = False
+        self.press(h)
+        _title, question, _expected, warning = h.asked[0]
+        self.assertEqual(h.fake.trains, [])
+        for text in ("with the field in the plane, the stage 90° from the AHE's angle, in the assist fields +100, -100 G (±2 G)", "34 pulses in all, with the field set to ±600 G out of the plane between them", "to -90°, and for the pulses to 90° from there (6 times there and back), of the stage zero"):
+            self.assertIn(text, warning)
+        for text in ("3. Switch in the assist fields +100, -100 G", "All reads are made at the real zero field, the assist field off", "4. Switch loop with the field in the plane"):
+            self.assertIn(text, question)
+        self.assertNotIn("into the sample at the AHE's stage angle", question + warning)
+
+    def test_repeat_switch_takes_other_assist_fields_at_the_kept_angles(self):
+        h = self.make_switch()
+        panel, own = h.panel, h.panel._rte_asw()
+        self.press(h)
+        path, = self.runs(h)[0].glob("*.json")
+        panel._rte_asw_keep(own, None)
+        with patch.object(app.filedialog, "askopenfilename", Mock(return_value=str(path))) as chosen:
+            panel._rte_asw_load()
+        self.assertEqual(chosen.call_args.kwargs["filetypes"][0], ("Auto-Switch-OOP summary", "AutoSwitchOOP_summary_*.json"))
+        own.boxes["assist"].set("90, 110, 90")
+        self.again(h)
+        self.assertEqual((h.said, h.showerror.call_count), ([], 0))
+        self.assertIn("at stage 0°, the field in the plane, in the assist fields +90, +110, +90 G", h.asked[-1][3])
+        self.assertIn("attached to 0° and -90° (9 times there and back) of the stage zero", h.asked[-1][3])
+        self.assertEqual([(entry["assist_field_g"], len(entry["points"])) for entry in own.data["loops"]], [(90.0, 13), (110.0, 13), (90.0, 13)])
+        self.assertEqual([field for field, entries in app.rte_asw_by_field(own.data["plan"], own.data["ratios"]) for _entry in entries], [90.0] * 3 + [110.0] * 3 + [90.0] * 3)
+        self.assertRegex(own.kept["results"][-1], r"^1000 µs, delay 0.001 s: \+90 G -\d+ % at 6 mA, ")
+        own.switch_vars[3].set(False)
+        self.again(h)
+        self.assertIn("attached to 0° of the stage zero", h.asked[-1][3])
+        self.assertEqual({row["stage_angle_deg"] for row in self.runs(h)[1][-1][2]}, {"0.0"})
+
+    def test_wrong_assist_fields_start_nothing(self):
+        h = self.make_switch()
+        for text, said in (("", "Assist field: type the fields"), ("100, x", '"x" is not a number'), ("9000", "within ±7300 G"), (", ".join(["10"] * 11), "at most 10 assist fields")):
+            h.panel._rte_asw().boxes["assist"].set(text)
+            h.panel._rte_asw_start()
+            self.assertIn(said, h.showerror.call_args.args[1])
+        self.assertEqual((h.asked, h.fake.trains), ([], []))
+
+    def test_the_in_plane_angle_is_always_on_the_same_side(self):
+        for angle in range(-360, 361, 5):
+            found = app.rte_asw_switch_angle(ASSISTED, dict(stage_deg=float(angle)))
+            self.assertLessEqual(abs(found), 360.0)
+            self.assertEqual((found - angle) % 360.0, 90.0)
+            self.assertEqual(app.rte_asw_switch_angle(OOP, dict(stage_deg=float(angle))), angle)
+        self.assertEqual(app.rte_asw_switch_angle(ASSISTED, dict(stage_deg=-360.0)), -270.0, "as the Switch-OOP tab's states")
+
+    def test_the_plots_the_results_and_the_time(self):
+        plan = dict(TheStates.PLAN, i_ahe=0.5, stage=-360.0, preset_g=600.0, assist=(100.0, -100.0), loop_points=5)
+        states = app.rte_asw_states(plan, -360.0, -61.5, -270.0)
+        reads = [dict(state=state["state"], pulse_ma=state["pulse_ma"], preset_g=state["field_g"], v=(-50 + 15 * state["pulse_ma"] * (1 if state["field_g"] > 0 else -1)) * 1e-6) for state in states]
+        sweeps = dict(ahe=app.rte_asw_ahe(ahe_loop()))
+        loops = [dict(step=n, assist_field_g=field, opening_percent=percent, points=[(6, 1e-4), (0, 1e-4), (-6, -1e-4), (0, -1e-4), (6, 1e-4)]) for n, (field, percent) in enumerate(((100.0, 97.0), (-100.0, -95.0)))]
+        data = dict(app.rte_asw_new_data(ASSISTED, plan), ahe=ahe_loop(), angles=dict(stage_deg=-360.0), sweeps=sweeps, reads=reads, loops=loops, ratios=app.rte_asw_ratios(reads, sweeps["ahe"]["delta_v"], True))
+        for width, wanted in ((900, "±2 mA: +"), (600, "±2: +"), (420, "+30 %")):
+            canvas = ThePlots.canvas(width=width)
+            app.rte_asw_draw(canvas, ASSISTED, 3, data, Mock())
+            texts = ThePlots.texts(canvas)
+            self.assertIn("+100 G", texts)
+            self.assertIn("-100 G", texts)
+            self.assertTrue(any(wanted in text for text in texts), texts)
+        canvas = ThePlots.canvas()
+        app.rte_asw_draw(canvas, ASSISTED, 4, data, Mock())
+        self.assertIn("+100 G: +97 %", ThePlots.texts(canvas))
+        self.assertIn("-100 G: -95 %", ThePlots.texts(canvas))
+        lines = [text for text, _colour in app.rte_asw_result_lines(ASSISTED, data)]
+        self.assertIn("AHE: stage -360°; pulses: stage -270°, field in the plane", lines)
+        self.assertIn("Switch loop at 0 mA, part of |ΔV|: +100 G +97 %, -100 G -95 %", lines)
+        self.assertEqual(len([line for line in lines if re.fullmatch(r"    ±[246] mA: \+\d+ %, -\d+ %", line)]), 3, lines)
+        for number in range(1, 6):
+            for part in ({}, dict(plan=plan), dict(data, reads=reads[:7], ratios=None, loops=loops[:1], sweeps=None)):
+                app.rte_asw_draw(ThePlots.canvas(), ASSISTED, number, part, Mock())
+        one, two = (app.rte_asw_seconds(ASSISTED, dict(plan, assist=fields)) for fields in ((100.0,), (100.0, -100.0)))
+        self.assertEqual((2 * one[2], 2 * one[3]), (two[2], two[3]))
+        self.assertGreater(one[2], 9 * (20.0 + 16.0) + 3 * 36.0 - 1.0, "each read, two field settings a state, a half turn an amplitude")
+        self.assertEqual(app.rte_asw_status(ASSISTED, 3, 0.5, dict(plan=plan, angles=dict(stage_deg=-360.0)))["details"][2:], ("+100, -100 G, ±6 mA", "+100, -100 G, ±6 mA"))
 
 
 if __name__ == "__main__":

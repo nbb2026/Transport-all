@@ -1169,7 +1169,7 @@ SOURCE_REPLACE = (
         ttk.Label(pads, text='Pads').grid(row=0, column=0, sticky='w', padx=(0, 4))
         self.rte_matrix_pad_vars, self.rte_matrix_widgets = [], []
         for index, (name, _row) in enumerate(K3706_LINES):
-            variable = tk.StringVar(value='')
+            variable = tk.StringVar(value=K3706_DEFAULT_PADS[index])
             ttk.Label(pads, text=name).grid(row=0, column=1 + 2 * index, padx=(6 if index else 0, 2))
             box = ttk.Entry(pads, textvariable=variable, width=3)
             box.grid(row=0, column=2 + 2 * index)
@@ -1210,15 +1210,17 @@ SOURCE_REPLACE = (
             matrix.connect(resource)
             return matrix.pads()
         def connected(result):
-            self.rte_connections['matrix'].set('Connected')
-            self._rte_matrix_show_pads(result[0])
+            closed = any(result[0].values()) or bool(result[1])
+            self.rte_connections['matrix'].set('Connected' if closed else 'All pads open')
+            if closed:      # with all pads open the boxes keep what is to be applied
+                self._rte_matrix_show_pads(result[0])
             self.thread_log(f'{self.ppms_page_name} {matrix.label}: card {matrix.card}; {self._rte_matrix_text(*result)} (as the 3706A reports, nothing switched)')
         self._rte_submit(connect_matrix, connected)
     def _rte_matrix_disconnect(self):
         def disconnected(_result):
             self.rte_connections['matrix'].set('Not connected')
-            for variable in self.rte_matrix_pad_vars:
-                variable.set('')
+            for variable, pad in zip(self.rte_matrix_pad_vars, K3706_DEFAULT_PADS):
+                variable.set(pad)
         self._rte_submit(self.rte_controllers['matrix'].disconnect, disconnected)
     def _rte_matrix_sources_off(self):
         for key in ('6221', '2400'):
@@ -4500,6 +4502,9 @@ K3706_SLOTS = range(1, 7)
 K3706_CARD = "3730"
 K3706_COLUMNS = 16
 K3706_LINES = (("I+", 1), ("I-", 2), ("V+", 3), ("V-", 4))
+# What the four pad boxes start with, in the order of K3706_LINES (user, 2026-12-29: "default use 11-14"): the assignment their runs on pads
+# 11 to 14 have, 11I+_12V-_13I-_14V+.  Only typed values: nothing is closed before Apply pads.
+K3706_DEFAULT_PADS = ("11", "13", "14", "12")
 K3706_PAD_COLUMNS = ("pad_i_plus", "pad_i_minus", "pad_v_plus", "pad_v_minus")
 
 

@@ -326,13 +326,14 @@ class ThePage(unittest.TestCase):
         panel._ppms_query_numbers = numbers
         return asked
 
-    def test_the_page_has_the_matrix_its_row_and_four_empty_pad_boxes(self):
+    def test_the_page_has_the_matrix_its_row_and_four_pad_boxes(self):
+        """The boxes start with the user's pads 11 to 14, as in 11I+_12V-_13I-_14V+ (2026-12-29: "default use 11-14")."""
         panel, _ = self.page()
         self.assertIsInstance(panel.rte_controllers["matrix"], app.Keithley3706Matrix)
         self.assertEqual(panel.rte_controllers["matrix"].owner_scope, panel.ppms_page_name)
         self.assertEqual(panel.rte_resources["matrix"].get(), "GPIB0::16::INSTR")
         self.assertIn("matrix", panel.rte_connection_widgets)
-        self.assertEqual([v.get() for v in panel.rte_matrix_pad_vars], ["", "", "", ""])
+        self.assertEqual({name: v.get() for (name, _row), v in zip(app.K3706_LINES, panel.rte_matrix_pad_vars)}, {"I+": "11", "V-": "12", "I-": "13", "V+": "14"})
         boxes = [widget for widget, _state in panel.rte_matrix_widgets]
         self.assertEqual(len(boxes), 6, "four boxes, Apply pads, Open all")
         self.assertTrue(all(any(widget is w for w, _s in panel.rte_edit_widgets) for widget in boxes), "locked with the other boxes while the page is busy")
@@ -408,6 +409,22 @@ class ThePage(unittest.TestCase):
         panel._rte_matrix_apply()
         self.assertIn("both on pad 5", self.box["showerror"].call_args[0][1])
         self.assertEqual(mainframe.sent, [])
+
+    def test_connect_with_all_pads_open_keeps_the_pads_to_apply(self):
+        panel, mainframe = self.page()
+        self.source(panel, 0)
+        matrix = panel.rte_controllers["matrix"]
+        matrix.instrument = None
+
+        def connect(resource):
+            matrix.instrument, matrix.card = mainframe, "3730"
+            return "MODEL 3706A"
+        with patch.object(matrix, "connect", connect):
+            panel._rte_matrix_connect()
+        self.assertEqual(([v.get() for v in panel.rte_matrix_pad_vars], panel.rte_connections["matrix"].get()), (["11", "13", "14", "12"], "All pads open"))
+        self.assertEqual((mainframe.commands(), mainframe.closed), ([], set()), "Connect switches nothing")
+        panel._rte_matrix_apply()
+        self.assertEqual((mainframe.closed, panel.rte_connections["matrix"].get()), ({"1111", "1213", "1314", "1412"}, "Pads set"))
 
     def test_open_all_opens_everything_and_leaves_the_boxes(self):
         panel, mainframe = self.page(closed=("1101", "1202", "1303", "1404"))
@@ -536,7 +553,7 @@ class ThePage(unittest.TestCase):
         self.type_pads(panel, "1", "2", "", "")
         with patch.object(app, "release_shared_visa_manager"), patch.object(app, "release_instrument_lease"):
             panel._rte_matrix_disconnect()
-        self.assertEqual(([v.get() for v in panel.rte_matrix_pad_vars], panel.rte_connections["matrix"].get()), (["", "", "", ""], "Not connected"))
+        self.assertEqual(([v.get() for v in panel.rte_matrix_pad_vars], panel.rte_connections["matrix"].get()), (["11", "13", "14", "12"], "Not connected"))
         self.assertEqual(mainframe.commands(), [])
         self.assertEqual(mainframe.closed, {"1101", "1202"})
 

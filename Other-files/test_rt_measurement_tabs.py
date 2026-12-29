@@ -63,18 +63,18 @@ class TheTabs(unittest.TestCase):
             self.root.update()
 
     def test_1_the_tabs_are_the_measurements_then_the_log_and_it_starts_on_shhv(self):
-        self.assertEqual(self.titles(), ("PHE", "SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP", "Auto-SHHV", "Auto-Switch-IP-FF", "Auto-Switch-OOP", "Auto-Switch-OOP-FF", "Log"))
+        self.assertEqual(self.titles(), ("Wiring", "PHE", "SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP", "Auto-SHHV", "Auto-Switch-IP-FF", "Auto-Switch-OOP", "Auto-Switch-OOP-FF", "Log"))
         notebook = self.a.notebook
-        self.assertEqual(notebook.select(), str(self.a.rte_panel_tab))
-        # User, 2026-12-19: "when open the Tranport-RT program, default to auto-SHHV module pls." (was SHHV).
-        self.assertEqual(notebook.tab("current", "text"), "Auto-SHHV")
+        # The wiring first (user, 2026-12-29); Transport_RT opens on Auto-SHHV, the measurement chosen here too.
+        self.assertEqual(notebook.select(), str(self.a.rte_wiring_tab))
+        self.assertEqual(notebook.tab("current", "text"), "Wiring")
         self.assertEqual(self.a.rte_panel.rte_measurement, "Auto-SHHV")
 
     def test_2_choosing_a_tab_brings_the_one_page_there_with_its_scans(self):
         notebook, panel = self.a.notebook, self.a.rte_panel
         for name in ("PHE", "Switch-OOP", "AHE", "Switch-IP", "SSE", "NLH", "SHHV"):
             self.choose(name)
-            self.assertEqual(self.titles(), ("PHE", "SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP", "Auto-SHHV", "Auto-Switch-IP-FF", "Auto-Switch-OOP", "Auto-Switch-OOP-FF", "Log"), name)
+            self.assertEqual(self.titles(), ("Wiring", "PHE", "SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP", "Auto-SHHV", "Auto-Switch-IP-FF", "Auto-Switch-OOP", "Auto-Switch-OOP-FF", "Log"), name)
             self.assertEqual(notebook.select(), str(self.a.rte_panel_tab), name)
             self.assertEqual(notebook.tab("current", "text"), name)
             self.assertEqual(panel.rte_measurement, name)
@@ -82,7 +82,7 @@ class TheTabs(unittest.TestCase):
             self.assertEqual(panel.ppms_simple_mode.get(), panel.rte_scan_mode_combo.get())
             self.assertIn(panel.ppms_simple_mode.get(), MEASUREMENTS[name])
             self.assertTrue(panel.rte_start_button.winfo_ismapped(), name)
-            self.assertEqual(len(notebook.tabs()), len(MEASUREMENTS) + 1, "the measurements and the Log")
+            self.assertEqual(len(notebook.tabs()), len(MEASUREMENTS) + 2, "the wiring, the measurements and the Log")
 
     def test_3_the_log_tab_shows_the_log_and_the_measurement_is_kept(self):
         self.choose("Switch-OOP")

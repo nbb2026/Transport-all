@@ -23,6 +23,8 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE.parent) not in sys.path:
     sys.path.insert(0, str(_HERE.parent))
 import transport.rt.app as app
+# The tests taken over from Transport_RT start scans without a 3706A: this program's gate is off for them (test_switch_box.py switches it on).
+app.RTE_WIRING_REQUIRED = False
 
 BOM = "﻿".encode("utf-8")
 
@@ -66,7 +68,7 @@ class RecorderFileTests(Folder):
         (prepared,) = self.lines(recorder)
         self.assertEqual(prepared["event"], "run_prepared")
         datetime.datetime.fromisoformat(prepared["timestamp"])
-        self.assertEqual((prepared["program"], prepared["app_version"]), ("Transport_RT.py", app.APP_VERSION))
+        self.assertEqual((prepared["program"], prepared["app_version"]), ("Transport_RT_Switch_box.py", app.APP_VERSION))
         self.assertTrue(prepared["python_version"])
         self.assertEqual((prepared["file_name"], prepared["run_folder"], prepared["csv_path"], prepared["log_path"]),
                          ("B1", str(recorder.directory), str(recorder.csv_path), str(recorder.log_path)))

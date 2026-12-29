@@ -49,7 +49,7 @@ MEASUREMENTS = {  # the tabs in the user's order (2026-12-02), each with its sca
     'Auto-Switch-OOP': ('Field', 'Switch', 'Switch-loop'),
     'Auto-Switch-OOP-FF': ('Field', 'Switch', 'Switch-loop'),
 }
-PAGES = (*MEASUREMENTS, 'Log')
+PAGES = ('Wiring', *MEASUREMENTS, 'Log')
 
 
 def build(module, screen_w, screen_h, window_w):
@@ -214,7 +214,7 @@ def main():
                 failed.append(f"measurements {module.RTE_MEASUREMENTS}")
             app.append_log("SHHV & Switch checks: the log page shows this line")
             panel = app.rte_panel
-            if titles[notebook.index("current")] != module.RTE_DEFAULT_MEASUREMENT or panel.rte_measurement != module.RTE_DEFAULT_MEASUREMENT:
+            if titles[notebook.index("current")] != module.RTE_WIRING_TAB or panel.rte_measurement != module.RTE_DEFAULT_MEASUREMENT:
                 failed.append(f"starts on {titles[notebook.index('current')]} / {panel.rte_measurement}")
             # The default measurement last, so the window is left as it starts.
             order = [name for name in PAGES if name != module.RTE_DEFAULT_MEASUREMENT] + [module.RTE_DEFAULT_MEASUREMENT]

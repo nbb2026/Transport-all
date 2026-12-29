@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PROGRAMS = ("transport/rt/app.py", "Transport_RT.py")
+PROGRAMS = ("transport/rt/app.py", "Transport_RT_Switch_box.py")
 
 
 def undefined_constants(source):

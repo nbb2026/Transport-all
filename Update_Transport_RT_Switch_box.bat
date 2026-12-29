@@ -1,26 +1,26 @@
 @echo off
 rem ===========================================================================
-rem  Update_Transport_RT.bat
+rem  Update_Transport_RT_Switch_box.bat
 rem
-rem  Puts the newest Transport_RT.exe into the folder this file is in.
+rem  Puts the newest Transport_RT_Switch_box.exe into the folder this file is in.
 rem  Double-click it.  It needs the internet and nothing else: it uses
 rem  curl, certutil and tasklist, which are parts of Windows 10 and 11.
 rem
 rem  What it does:
-rem    1. reads the program's version from GitHub (branch Transport-RT of
+rem    1. reads the program's version from GitHub (branch Transport-RT-Switch-box of
 rem       nbb2026/Transport-all) and the SHA-256 of that version's exe;
-rem    2. if the Transport_RT.exe here already has that SHA-256: nothing;
-rem    3. if Transport_RT.exe is running: nothing (a measurement may be
+rem    2. if the Transport_RT_Switch_box.exe here already has that SHA-256: nothing;
+rem    3. if Transport_RT_Switch_box.exe is running: nothing (a measurement may be
 rem       running; close the program and run this again);
 rem    4. otherwise downloads the exe, checks its SHA-256, puts it in
-rem       place and deletes the old one (also a Transport_RT_previous.exe
+rem       place and deletes the old one (also a Transport_RT_Switch_box_previous.exe
 rem       that the first version of this file left behind).
 rem  A download that fails or does not match its SHA-256 changes nothing:
 rem  the old exe stays.
 rem
 rem  Options (type them after the file name, or edit the line below):
 rem    quiet   do not wait for a key at the end
-rem    start   start Transport_RT.exe afterwards
+rem    start   start Transport_RT_Switch_box.exe afterwards
 rem
 rem  Exit code: 0 the newest exe is here; 1 not updated; 2 it is running.
 rem ===========================================================================
@@ -29,10 +29,10 @@ setlocal EnableExtensions DisableDelayedExpansion
 rem 1 = always start the program afterwards (use this file as the shortcut)
 set "START_AFTER=0"
 
-set "NAME=Transport_RT"
-set "VERSION_URL=https://raw.githubusercontent.com/nbb2026/Transport-all/Transport-RT/pyproject.toml"
+set "NAME=Transport_RT_Switch_box"
+set "VERSION_URL=https://raw.githubusercontent.com/nbb2026/Transport-all/Transport-RT-Switch-box/pyproject.toml"
 set "RELEASE_URL=https://github.com/nbb2026/Transport-all/releases/download"
-set "TAG_PREFIX=rt-v"
+set "TAG_PREFIX=rt-switch-box-v"
 
 set "EXE=%NAME%.exe"
 rem The old exe's name while the new one is put in place; deleted afterwards.

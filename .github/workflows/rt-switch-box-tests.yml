@@ -6,9 +6,9 @@ name: SHHV & Switch tests
 
 on:
   push:
-    branches: [Transport-RT, "ci/**"]
+    branches: [Transport-RT-Switch-box, "ci/**"]
   pull_request:
-    branches: [Transport-RT]
+    branches: [Transport-RT-Switch-box]
     types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
 
@@ -54,8 +54,8 @@ jobs:
           python -m venv "$RUNNER_TEMP/pkg"
           "$RUNNER_TEMP/pkg/bin/python" -m pip install dist/*.whl
           cd "$RUNNER_TEMP"
-          xvfb-run -a "$RUNNER_TEMP/pkg/bin/python" -c "import Transport_RT, transport.rt.app as a, transport.core.scan_recording as r; print(a.APP_VERSION, a.run, r.__file__)"
-          test -x "$RUNNER_TEMP/pkg/bin/transport-rt"
+          xvfb-run -a "$RUNNER_TEMP/pkg/bin/python" -c "import Transport_RT_Switch_box, transport.rt.app as a, transport.core.scan_recording as r; print(a.APP_VERSION, a.run, r.__file__)"
+          test -x "$RUNNER_TEMP/pkg/bin/transport-rt-switch-box"
       - uses: actions/upload-artifact@v4
         if: success() || failure()
         with:

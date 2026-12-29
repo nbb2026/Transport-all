@@ -1,6 +1,6 @@
-"""Transport_RT: the SHHV & Switch page of Transport_all as a program of its own.
+"""Transport_RT_Switch_box: the SHHV & Switch page of Transport_all as a program of its own.
 
-    python Transport_RT.py
+    python Transport_RT_Switch_box.py
 
 The application is the ``transport`` package beside this file
 (``transport/rt/app.py`` and the shared modules it imports).  It does not

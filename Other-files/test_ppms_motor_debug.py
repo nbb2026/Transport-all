@@ -17,6 +17,8 @@ spec = importlib.util.spec_from_file_location("transport_motor_test", source)
 app = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = app
 spec.loader.exec_module(app)
+# The tests taken over from Transport_RT start scans without a 3706A: this program's gate is off for them (test_switch_box.py switches it on).
+app.RTE_WIRING_REQUIRED = False
 
 # The scan-start window (user, 2026-11-23: only the expected time, bold red)
 # is a modal Toplevel; the tests answer it through messagebox.askyesno, as

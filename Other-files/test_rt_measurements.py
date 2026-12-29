@@ -1004,7 +1004,7 @@ class SavedWithTheScan(ete.EndToEnd):
         self.assertNotIn("ppms_live_csv_fields", text)
         self.assertNotIn("live CSV folder", text)
         # The program log's suggested name is this program's.
-        self.assertIn("Transport_RT_log_%Y%m%d_%H%M%S.txt", text)
+        self.assertIn("Transport_RT_Switch_box_log_%Y%m%d_%H%M%S.txt", text)
         self.assertNotIn('"Transport_log_', text)
 
     def test_every_measurements_name_is_a_valid_file_name(self):

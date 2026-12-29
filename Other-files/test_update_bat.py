@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT, = ROOT.glob("Update_Transport_*.bat")
 NAME = SCRIPT.stem[len("Update_"):]          # Transport_RT
 BRANCH = NAME.replace("_", "-")              # Transport-RT
-KEY = NAME[len("Transport_"):].lower()       # rt
+KEY = NAME[len("Transport_"):].lower().replace("_", "-")   # rt-switch-box
 EXE = f"{NAME}.exe"
 WINDOWS = sys.platform == "win32"
 

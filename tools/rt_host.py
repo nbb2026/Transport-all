@@ -15,7 +15,7 @@ APP_NAME = "the SHHV & Switch page"
 # ("Transport_RT v1.0"): raise it here, and in pyproject.toml, and push the tag rt-v<version>, to start a new release.
 APP_VERSION = "1.1"
 OUTPUT = "transport/rt/app.py"
-GLUE_FILES = ("ppms_package_glue.py",)
+GLUE_FILES = ("ppms_package_glue.py", "switch_box_host.py")      # the second: what makes this Transport_RT the program Transport-RT-Switch box
 # Everything named after the page is kept, used by kept code or not.
 KEEP_PATTERNS = ("(?i)(^|_)rte(_|$)", "(?i)shhv")
 

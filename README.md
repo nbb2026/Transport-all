@@ -1,4 +1,4 @@
-# Transport-RT
+# Transport-RT-Switch-box
 
 The SHHV & Switch page of [Transport-all](https://github.com/nbb2026/Transport-all) as
 a program of its own: room-temperature harmonic Hall measurements (SHHV) and
@@ -7,27 +7,45 @@ or a Zurich MFLI, a KEPCO or Lake Shore 643 magnet supply, an LS475 gaussmeter
 and the Newmark rotation stage.
 
 It runs without `Transport_all.py`. Everything it needs is in this branch:
-the entry script [`Transport_RT.py`](Transport_RT.py) and the [`transport`](transport) package
+the entry script [`Transport_RT_Switch_box.py`](Transport_RT_Switch_box.py) and the [`transport`](transport) package
 beside it.
 
-This is the `Transport-RT` branch. The whole program, with its MOKE, CIDWM, Non-local, PPMS, FMR and ST-FMR pages,
+This is the `Transport-RT-Switch-box` branch. The whole program, with its MOKE, CIDWM, Non-local, PPMS, FMR and ST-FMR pages,
 stays on `main`.
+
+## The Wiring tab
+
+This program is Transport_RT with one more tab, `Wiring`, left of the measurements; it opens on it. Everything else is
+Transport_RT's (branch `Transport-RT`).
+
+- **Choose the wiring:** I+ on pad 11, 12, 13 or 14, with I-, V+ and V- turned along, or any other pads from 3 to 14 typed
+  in the four boxes. **Apply wiring** closes them on the Keithley 3706A (3730 card); it is refused while the 6221's output
+  is on.
+- **Current wiring:** a drawing of the crosspoints the 3706A reports as closed, with the pads, the card's columns and the
+  connector pins.
+- **No scan starts without it:** the 3706A must be connected, a wiring applied since Connect with I+, I-, V+ and V- each on
+  a pad of its own, and the chosen pads must be the applied ones. The pads are read again at the start of every scan.
+- **Soldering:** pad 12 is on column 1 (COLUMNS pin 34) and pad 14 on column 16 (pin 45); every other pad is on the column of
+  its number. The table is `K3706_COLUMN_OF_PAD` in [`tools/switch_box_host.py`](tools/switch_box_host.py). Transport_RT itself
+  takes the pad number as the column.
+
+Not yet tried on the real 3706A.
 
 ## Running it
 
 **Windows .exe (no Python needed).** Download from the release
-[Transport_RT v1.1](https://github.com/nbb2026/Transport-all/releases/tag/rt-v1.1):
+[Transport_RT_Switch_box v1.0](https://github.com/nbb2026/Transport-all/releases/tag/rt-switch-box-v1.0):
 
-- `Transport_RT.exe`: one file. Put it in a folder you keep and double-click it.
-- `Transport_RT-folder.zip`: the same program as one folder, which starts faster.
-  Unzip it and double-click `Transport_RT\Transport_RT.exe`; keep the `_internal` folder
+- `Transport_RT_Switch_box.exe`: one file. Put it in a folder you keep and double-click it.
+- `Transport_RT_Switch_box-folder.zip`: the same program as one folder, which starts faster.
+  Unzip it and double-click `Transport_RT_Switch_box\Transport_RT_Switch_box.exe`; keep the `_internal` folder
   beside it.
 
 Both are rebuilt from this branch after every push that passes its checks; the
 release notes give the commit and the SHA-256 of each file. The version is this
-program's own (`APP_VERSION` in [`tools/rt_host.py`](tools/rt_host.py)), not the main
+program's own (`APP_VERSION` in [`tools/switch_box_host.py`](tools/switch_box_host.py)), not the main
 program's. Raising it starts a new release, once the owner has pushed the tag
-`rt-v<version>` (only the owner can make tags in this repository).
+`rt-switch-box-v<version>` (only the owner can make tags in this repository).
 
 **From the source (64-bit Python 3.11):**
 
@@ -36,11 +54,11 @@ python -m pip install -r requirements.txt
 ```
 
 ```bash
-python Transport_RT.py
+python Transport_RT_Switch_box.py
 ```
 
 **As a package:** `pip install` the wheel built from `pyproject.toml`, then
-start it with the `transport-rt` command.
+start it with the `transport-rt-switch-box` command.
 
 Still needed on the measuring PC, outside the program: NI-VISA and the GPIB driver, and LabOne for the Zurich MFLI. The Newmark
 stage's `PerformaxCom.dll` and `SiUSBXp.dll`, kept beside the main program, go
@@ -48,20 +66,20 @@ beside this one.
 
 ## Keeping the lab computer's exe up to date
 
-[`Update_Transport_RT.bat`](Update_Transport_RT.bat) puts the newest
-`Transport_RT.exe` into the folder the `.bat` is in (user, 2026-11-27). Copy
+[`Update_Transport_RT_Switch_box.bat`](Update_Transport_RT_Switch_box.bat) puts the newest
+`Transport_RT_Switch_box.exe` into the folder the `.bat` is in (user, 2026-11-27). Copy
 it once into the folder the program is kept in and double-click it:
 
 - It reads this branch's version and the SHA-256 of that version's exe from
   GitHub. If the exe in the folder already has that SHA-256, nothing happens.
-- If `Transport_RT.exe` is running, nothing is changed (a measurement may be
+- If `Transport_RT_Switch_box.exe` is running, nothing is changed (a measurement may be
   running): close the program and run it again.
 - Otherwise it downloads the exe, checks its SHA-256, puts it in place and
   deletes the old one (user, 2026-11-27). A download that fails or does not
   match changes nothing: the old exe stays.
 
 It uses only `curl`, `certutil` and `tasklist`, which are parts of Windows 10
-and 11; nothing is installed. `Update_Transport_RT.bat start` also starts the
+and 11; nothing is installed. `Update_Transport_RT_Switch_box.bat start` also starts the
 program afterwards (or set `START_AFTER=1` in the file and use it as the
 shortcut); `quiet` does not wait for a key. It is also a file of the release,
 beside the exe. Tests: `test_update_bat.py`.
@@ -283,7 +301,7 @@ The Auto-Switch tabs are one code with one description each (`RTE_ASW_FLOWS` in 
   folder and writes the CSV, the log and the trace CSV: under one lock, each
   write on the disk before it returns, the CSVs as UTF-8 with a byte-order
   mark (the trace CSV had none before). Save CSV as suggests
-  `<name>_copy.csv` in the run folder; the program log `Transport_RT_log_<date>_<time>.txt`.
+  `<name>_copy.csv` in the run folder; the program log `Transport_RT_Switch_box_log_<date>_<time>.txt`.
   The names of the CSV's columns and of the log's fields are unchanged.
 - **Switch-OOP** opens on Switch-loop as the user's figure of 2026-12-28 ("use
   this parameter for default in switch-OOP"): from 8 to -8 mA in 1 mA steps and
@@ -507,7 +525,7 @@ per instrument address; it goes when the holder disconnects, closes or dies).
 
 | Part | What it holds |
 |---|---|
-| [`Transport_RT.py`](Transport_RT.py) | The entry script: starts the application. |
+| [`Transport_RT_Switch_box.py`](Transport_RT_Switch_box.py) | The entry script: starts the application. |
 | [`transport/rt/app.py`](transport/rt/app.py) | The application: the SHHV & Switch panel, the instrument controllers and the window. Generated (see below). |
 | [`transport/core`](transport/core) | Scan sequences, the run recorder (run folder, live CSV, JSON-lines log), and the end-of-scan zeroing and close hand-off. |
 | [`transport/common`](transport/common) | Harmonic planning, lock-in settling, and the check of the 6221 / SR830 scan settings. |
@@ -585,9 +603,9 @@ python ci/run_suite.py
   at the lab PC's screen sizes and saves screenshots.
 
 GitHub runs all of it on Linux and Windows on every push
-([`.github/workflows/rt-tests.yml`](.github/workflows/rt-tests.yml)), and
+([`.github/workflows/rt-switch-box-tests.yml`](.github/workflows/rt-switch-box-tests.yml)), and
 builds and checks the .exe
-([`.github/workflows/rt-windows-exe.yml`](.github/workflows/rt-windows-exe.yml)).
+([`.github/workflows/rt-switch-box-windows-exe.yml`](.github/workflows/rt-switch-box-windows-exe.yml)).
 The tests open windows, so run them on GitHub rather than on a desk computer.
 
 Passing tests are not hardware acceptance: nothing here has been run on the

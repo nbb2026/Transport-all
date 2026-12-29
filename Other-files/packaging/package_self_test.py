@@ -1,16 +1,16 @@
-"""The built Transport_RT.exe checks its own contents.
+"""The built Transport_RT_Switch_box.exe checks its own contents.
 
-PyInstaller runs this file inside the .exe just before Transport_RT.py
-(Transport_RT.spec lists it first).  It does nothing unless the .exe is
+PyInstaller runs this file inside the .exe just before Transport_RT_Switch_box.py
+(Transport_RT_Switch_box.spec lists it first).  It does nothing unless the .exe is
 started with --package-self-test.  Then it imports, from inside the .exe,
 every library the program uses and the transport package, loads the .NET
 runtime (pythonnet), writes the result to
-Transport_RT_package_self_test.txt beside the .exe, and exits with 0 when
+Transport_RT_Switch_box_package_self_test.txt beside the .exe, and exits with 0 when
 everything loaded, else 1, without opening the program.  It opens no
 instrument, port or VISA session.
 
 GitHub Actions runs it after every build; on a PC, in a terminal:
-    Transport_RT.exe --package-self-test
+    Transport_RT_Switch_box.exe --package-self-test
 """
 
 import sys
@@ -55,7 +55,7 @@ if "--package-self-test" in sys.argv:
             "transport.ppms.protocol")),
         ("SHHV & Switch application", _application),
     )
-    lines = [f"Transport_RT package self-test: {sys.executable}"]
+    lines = [f"Transport_RT_Switch_box package self-test: {sys.executable}"]
     passed = True
     for name, check in checks:
         try:
@@ -66,7 +66,7 @@ if "--package-self-test" in sys.argv:
             lines.append(traceback.format_exc())
     lines.append("RESULT: PASS" if passed else "RESULT: FAIL")
     try:
-        Path(sys.executable).with_name("Transport_RT_package_self_test.txt").write_text(
+        Path(sys.executable).with_name("Transport_RT_Switch_box_package_self_test.txt").write_text(
             "\n".join(lines) + "\n", encoding="utf-8")
     finally:
         # Leave at once: the program itself must not start.

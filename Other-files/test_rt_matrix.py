@@ -12,7 +12,18 @@ from unittest.mock import Mock, patch
 import test_rte_angle_end_to_end as ete
 from test_ppms_motor_debug import app
 
-setUpModule, tearDownModule = ete.setUpModule, ete.tearDownModule
+_same_column = patch.dict(app.K3706_COLUMN_OF_PAD, {number: number for number in range(1, 17)}, clear=True)
+
+
+def setUpModule():      # Transport_RT's tests with its wiring, pad N on column N; this program's own is in test_switch_box.py
+    ete.setUpModule()
+    _same_column.start()
+
+
+def tearDownModule():
+    _same_column.stop()
+    ete.tearDownModule()
+
 
 EMPTY = "0.00000e+00\tQueue Is Empty\t0.00000e+00\tnil"
 
@@ -80,7 +91,7 @@ def matrix(mainframe=None):
 class TheConstants(unittest.TestCase):
     def test_the_wiring_is_the_agreed_one(self):
         self.assertEqual(app.K3706_LINES, (("I+", 1), ("I-", 2), ("V+", 3), ("V-", 4)))
-        self.assertEqual((tuple(app.K3706_SLOTS), app.K3706_CARD, app.K3706_COLUMNS), ((1, 2, 3, 4, 5, 6), "3730", 16))
+        self.assertEqual((tuple(app.K3706_SLOTS), app.K3706_CARD), ((1, 2, 3, 4, 5, 6), "3730"))
         self.assertEqual(app.K3706_DEFAULT_RESOURCE, "GPIB0::16::INSTR", "the factory GPIB address")
         self.assertEqual(app.K3706_PAD_COLUMNS, ("pad_i_plus", "pad_i_minus", "pad_v_plus", "pad_v_minus"))
 

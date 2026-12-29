@@ -691,7 +691,7 @@ class TheWorkflow(ete.EndToEnd):
         self.press(h)
         panel, kept = h.panel, dict(h.panel._rte_asw().kept)
         path, = self.folder(h).glob("*.json")
-        for text, said in (("[]", "not a summary"), ('{"program": "Transport_RT, Auto-Switch-IP-FF", "angles": {"first_deg": -89}}', "were not finished"), ("{", "bad.json")):
+        for text, said in (("[]", "not a summary"), ('{"program": "Transport_RT_Switch_box, Auto-Switch-IP-FF", "angles": {"first_deg": -89}}', "were not finished"), ("{", "bad.json")):
             bad = Path(h.folder.name) / "bad.json"
             bad.write_text(text, encoding="utf-8")
             with patch.object(app.filedialog, "askopenfilename", Mock(return_value=str(bad))):
@@ -1154,7 +1154,7 @@ class TheOOPWorkflow(ete.EndToEnd):
         self.assertEqual([round(2e3 * train["SOUR:WAVE:OFFS"], 6) for train in h.fake.trains], [2, -2, 4, -4, 6, -6, 6, 4, 2, -2, -4, -6, -4, -2, 2, 4, 6])
         summary, = made.glob("AutoSwitchOOP-FF_summary_*.json")
         summary = json.loads(summary.read_text(encoding="utf-8"))
-        self.assertEqual((summary["program"], summary["scans_done"], summary["angles"]["stage_deg"], summary["angles"]["typed_deg"], summary["angles"]["out_of_plane_deg"], len(summary["oop_ip_points"]), len(summary["ahe_points"])), ("Transport_RT, Auto-Switch-OOP-FF", 4, -86.0, -90.0, [-86.0, -266.0], 37, 61))
+        self.assertEqual((summary["program"], summary["scans_done"], summary["angles"]["stage_deg"], summary["angles"]["typed_deg"], summary["angles"]["out_of_plane_deg"], len(summary["oop_ip_points"]), len(summary["ahe_points"])), ("Transport_RT_Switch_box, Auto-Switch-OOP-FF", 4, -86.0, -90.0, [-86.0, -266.0], 37, 61))
         self.assertAlmostEqual(summary["delta_v_at_real_zero_field_v"], AHE_DV, delta=0.02 * abs(AHE_DV))
         self.assertEqual([round(entry["percent"]) for entry in summary["switch_ratios"]], [33, 67, 100])
         self.assertAlmostEqual(summary["loop_opening_percent"], 100.0 / 3.0, delta=1.0)
@@ -1424,7 +1424,7 @@ class TheAssistedWorkflow(ete.EndToEnd):
             details = run[1][0]["auto_switch_oop"]
             self.assertEqual((details["switch_stage_deg"], details["assist_fields_g"], details["assist_targets_g"], details["angles"]["stage_deg"]), (4.0, [100.0, -100.0], [up, down], -86.0))
         summary = json.loads(next(made.glob("AutoSwitchOOP_summary_*.json")).read_text(encoding="utf-8"))
-        self.assertEqual((summary["program"], summary["assist_fields_g"], summary["assist_targets_g"], summary["switch_stage_deg"], summary["settings"]["assist"]), ("Transport_RT, Auto-Switch-OOP", [100.0, -100.0], [up, down], 4.0, "100, -100"))
+        self.assertEqual((summary["program"], summary["assist_fields_g"], summary["assist_targets_g"], summary["switch_stage_deg"], summary["settings"]["assist"]), ("Transport_RT_Switch_box, Auto-Switch-OOP", [100.0, -100.0], [up, down], 4.0, "100, -100"))
         found = [(entry["assist_field_g"], entry["pulse_ma"], round(entry["percent"])) for entry in summary["switch_ratios"]]
         sign = round(math.copysign(1.0, AHE_DV))
         self.assertEqual([(field, pulse, abs(percent)) for field, pulse, percent in found], [(field, pulse, round(pulse / 6 * 100)) for field in (100.0, -100.0) for pulse in (2.0, 4.0, 6.0)])

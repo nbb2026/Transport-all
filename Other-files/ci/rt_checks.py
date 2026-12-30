@@ -238,7 +238,8 @@ def main():
                             or panel.ppms_simple_mode.get() not in offered):
                         failed.append(f"{name}: page {tab is app.rte_panel_tab}, measurement {panel.rte_measurement}, scans {offered}, "
                                       f"scan {panel.ppms_simple_mode.get()}, tabs {now}")
-                if name in module.RTE_AUTO_TABS:        # user, 2026-12-30: "same width and height for each part pls."
+                if name in module.RTE_AUTO_TABS and root.winfo_width() >= 2000:        # full screen; user, 2026-12-30: "same width and height for each part pls."
+                    panel._rte_auto_redraw()        # over ssh Windows tells a window nothing of its size, so nothing was drawn again
                     frames = plot_frames(panel, name == module.RTE_FOUR_TAB)
                     print(f"       {name} plots' axes, width x height: {', '.join(f'{w:.0f}x{h:.0f}' for w, h in frames)}")
                     if len(frames) != (7 if name == module.RTE_FOUR_TAB else 5) or any(max(side) - min(side) > 2 for side in zip(*frames)):

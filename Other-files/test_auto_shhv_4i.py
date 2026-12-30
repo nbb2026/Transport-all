@@ -42,20 +42,22 @@ class TheNumbers(unittest.TestCase):
         values = [dict(I_plus=pad, alpha0_deg=angle, alpha0_warning=None) for pad, angle in zip(PADS, (0.0, 90.0, 180.0, -90.0))]
         self.assertEqual(app.rte_four_alpha0_warning(values), "")
         self.assertEqual(app.rte_four_alpha0_warning([]), "")
+        self.assertEqual(app.rte_four_alpha0_warning([values[1], values[3]]), "", "only 12 and 14 measured: 180° apart")
+        self.assertIn("not in 90° steps", app.rte_four_alpha0_warning([values[1], dict(values[3], alpha0_deg=180.0)]))
         self.assertIn("0°, 90°, 165°, -90°", app.rte_four_alpha0_warning([*values[:2], dict(values[2], alpha0_deg=165.0), values[3]]))
         self.assertEqual(app.rte_four_alpha0_warning([values[0], dict(values[1], alpha0_warning="CHECK")]), "CHECK Fit α0 of I+ 12")
 
     def test_the_summary_plot_has_a_place_for_every_direction(self):
         canvas = Mock()
         canvas.winfo_width.return_value, canvas.winfo_height.return_value = 460, 300
-        app.rte_four_draw_plot(canvas, [(0.012, 0.003), (None, None), (-0.004, 0.002)], "ξ_DL", 3, Mock(), "", 2)
+        app.rte_four_draw_plot(canvas, {0: (0.012, 0.003), 1: (None, None), 2: (-0.004, 0.002)}, "ξ_DL", 3, Mock(), "", 2)
         said = [call.kwargs.get("text") for call in canvas.create_text.call_args_list]
         for text in ("11 → 13", "12 → 14", "13 → 11", "14 → 12", "+0.012", "± 0.003", "-0.004", "no fit"):
             self.assertIn(text, said)
         self.assertEqual(sum(call.kwargs.get("fill") == "#1f5fa8" for call in canvas.create_oval.call_args_list), 2)
         self.assertEqual(sum(call.kwargs.get("outline") == "#d32f2f" for call in canvas.create_oval.call_args_list), 1, "the direction the other plots show")
-        app.rte_four_draw_plot(canvas, [], "ξ_DL", 3, Mock())
-        app.rte_four_draw_plot(object(), [], "ξ_DL", 3, Mock())
+        app.rte_four_draw_plot(canvas, {}, "ξ_DL", 3, Mock())
+        app.rte_four_draw_plot(object(), {}, "ξ_DL", 3, Mock())
 
 
 class TheFourDirections(auto.TheWorkflow):
@@ -162,7 +164,7 @@ class TheFourDirections(auto.TheWorkflow):
             self.assertAlmostEqual(found["xi_z"], self.H_DLZ[pad] * per_oe, delta=0.001, msg=pad)
         # Afterwards: the boxes are the user's, the line says how it ended, the last wiring stays applied.
         self.assertEqual([variable.get() for variable in panel._rte_auto_boxes()], before)
-        self.assertEqual(panel.rte_auto_now.get(), "Finished: the four directions and the summary are saved")
+        self.assertEqual(panel.rte_auto_now.get(), "Finished: I+ 11, 12, 13, 14 and the summary are saved")
         self.assertEqual(panel.rte_auto_whole.get(), "100 %")
         self.assertIsNone(panel.rte_four)
         self.assertEqual(panel.rte_wiring, {"I+": "14", "I-": "12", "V+": "13", "V-": "11"})
@@ -188,7 +190,39 @@ class TheFourDirections(auto.TheWorkflow):
         self.assertTrue(all(box.grid_removed for box in panel.rte_four_boxes if hasattr(box, "grid_removed")))
         self.assertTrue(panel.rte_set_measurement(FOUR))
         self.assertEqual(panel.rte_auto_data["pads"][0], "12")
-        self.assertEqual(panel.rte_auto_now.get(), "Finished: the four directions and the summary are saved")
+        self.assertEqual(panel.rte_auto_now.get(), "Finished: I+ 11, 12, 13, 14 and the summary are saved")
+
+    def test_only_the_ticked_directions_are_run(self):
+        """User, 2026-12-30: "add an additional selection in Auto-SHHV-4I to select measure which current direction. default is all from 11I+ to 14I+ pls." """
+        h = self.make_four()
+        panel = h.panel
+        self.assertEqual([variable.get() for variable in panel.rte_four_ticks], [True] * 4)
+        for variable in panel.rte_four_ticks:
+            variable.set(False)
+        panel._rte_start_pressed()
+        self.assertIn("no current direction is chosen", str(h.showerror.call_args[0][1]))
+        self.assertEqual((h.askyesno.call_count, h.switched), (0, []))
+        h.showerror.reset_mock()
+        for place in (1, 3):
+            panel.rte_four_ticks[place].set(True)
+        panel.rte_auto_alpha0.set("0")      # that of I+ 11, though 11 is not measured
+        self.press(h)
+        h.showerror.assert_not_called()
+        self.assertIn("I+ on pad 12, 14;", h.asked[-1][3])
+        self.assertEqual([message.split('"')[1] for message, *_ in h.switched], ["1101,1216,1311,1413", "1116,1201,1313,1411"])
+        self.assertEqual(sorted(path.name for path in Path(h.folder.name).iterdir() if path.is_dir()), ["12I+", "14I+"])
+        summary = self.summary(h)
+        self.assertEqual((summary["complete"], summary["directions_chosen"]), (True, ["12", "14"]))
+        for found, pad in zip(summary["directions"], ("12", "14")):
+            self.assertEqual((found["I_plus"], found["alpha0_deg"], found["alpha0_warning"]), (pad, self.ALPHA0[pad], None))
+            self.assertAlmostEqual(found["H_DL_oe"], self.H_DL[pad], delta=0.02, msg=pad)
+        self.assertTrue(any(line.startswith("I+ 14 (2 of 2): Step 2/3") for line in h.lines))
+        self.assertEqual((panel.rte_auto_now.get(), panel.rte_auto_whole.get()), ("Finished: I+ 12, 14 and the summary are saved", "100 %"))
+        with patch.object(panel.rte_four_canvases[0], "winfo_width", lambda: 492, create=True):
+            panel._rte_four_pick(Mock(x=76 + 150))      # the place of 12
+            self.assertEqual(panel.rte_auto_data["pads"][0], "12")
+            panel._rte_four_pick(Mock(x=76 + 250))      # 13: not measured
+            self.assertEqual(panel.rte_auto_data["pads"][0], "12")
 
     def test_stop_ends_the_whole_run_and_keeps_the_directions_done(self):
         h = self.make_four()
@@ -207,7 +241,7 @@ class TheFourDirections(auto.TheWorkflow):
         # And it can be started again.
         h.hook = None
         self.press(h)
-        self.assertEqual(h.panel.rte_auto_now.get(), "Finished: the four directions and the summary are saved")
+        self.assertEqual(h.panel.rte_auto_now.get(), "Finished: I+ 11, 12, 13, 14 and the summary are saved")
 
     def test_stop_before_the_first_scan_ends_it(self):
         h = self.make_four()

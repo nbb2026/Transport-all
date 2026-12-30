@@ -815,7 +815,7 @@ class TheWorkflow(ete.OuterScanTests):
                          'user, 2026-12-19: "put the unit on the right of input pls."')
         in_boxes = [w for w in ete.Recorder.made if w.parent is boxes]
         self.assertEqual([w.grid_options.get("column") for w in in_boxes[:6]], [0, 1, 2, 3, 4, 5], "name, box, unit")
-        first = sorted((w.grid_options["column"], w.options.get("text") or "") for w in in_boxes if w.grid_options.get("row") == 0)
+        first = sorted((w.grid_options["column"], w.options.get("text") or "") for w in in_boxes if w.grid_options.get("row") == 0 and not w.grid_removed)       # Auto-SHHV-4I's Measure I+ ticks are hidden here
         self.assertEqual(first, [(0, "I_2ω:"), (1, ""), (2, "mA"), (3, "I_1ω:"), (4, ""), (5, "mA")], 'user, 2026-12-22: "add 6221 current setting for 1w and 2w scan below the stage settings"')
         self.assertEqual((panel.rte_auto_i2w.get(), panel.rte_auto_i1w.get()), ("1.5", "0.5"))
         third = sorted((w.grid_options["column"], w.options.get("text") or "") for w in in_boxes if w.grid_options.get("row") == 3)

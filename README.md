@@ -124,17 +124,19 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
 **Auto-SHHV-4I** (user, 2026-12-30: "add a Auto-SHHV-4I module between Auto-SHHV and Auto-Switch-IP-FF. which is performing 11I+ to
 14I+ four direction autoSHHV. and add two additional summary plots show four direction's unconventional torque efficiency and
 damping-like torque efficiency pls.") runs the whole Auto-SHHV-1I workflow once per wiring of the Wiring tab, with one question at the start.
+**Measure I+** (user, the same day: "add an additional selection in Auto-SHHV-4I to select measure which current direction. default is
+all from 11I+ to 14I+ pls."): a tick for each direction, all on at the start; only the ticked ones are run and shown.
 Only the 3706A and the instruments need to be connected; no wiring has to be applied first. Before each direction the program checks that the 6221
 (and 2400) output is off, sets the four pads and reads them back; if that fails, no scan runs. A direction that is stopped or fails ends the whole
-run; the finished directions are kept. The last wiring (I+ 14) stays applied at the end.
+run; the finished directions are kept. The last wiring stays applied at the end.
 
 - Files: choose the cross's folder. The runs go into `11I+/AutoSHHV_<date>_<time>/` to `14I+/...` in it, as Auto-SHHV-1I makes them, and
   `AutoSHHV-4I_<date>_<time>.json` beside them holds the four directions' results (written again after each direction).
 - Damping-like efficiency ξ_DL: as on Auto-SHHV-1I, from A / R_AHE against 1/(H_k + H).
 - Unconventional efficiency ξ_z (spins along z): from the C cos 2α term, C / R_PHE = H_DLz / H + constant, a line against 1/H with a free
   offset at the fields from 990 Oe, times the same ξ per Oe (as the analysis script shhv_hdlz_limit.py). Bars are ± 1 standard error.
-- Fit α0: empty, each direction finds its own; typed, it is that of I+ 11 and each next direction adds 90°. In red above the plots: the four
-  are not 90° apart, or one does not suit its scans.
+- Fit α0: empty, each direction finds its own; typed, it is that of I+ 11 (measured or not) and each step to the next pad adds 90°. In red above the plots: they
+  are not in 90° steps, or one does not suit its scans.
 - After the run, a click on a direction in a summary plot shows its curves in the other plots (red ring).
 
 **Auto-Switch-IP-FF** (FF: field-free; user, 2026-12-23: "add an Auto-switch-IP module between switch-IP and NLH. First it will scan PHE

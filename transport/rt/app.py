@@ -10648,21 +10648,20 @@ class RTEPanel(PPMSPanel):
         found = (self.__dict__.get('rte_wiring_closed') or ({}, ()))[0]
         typed, applied = self._rte_wiring_typed(), self._rte_wiring_problem() is None
         line_px = 2.2 * size
-        left, right, top, bottom = 24 * size, width - 3 * size, 3.5 * line_px, height - 5.5 * line_px
+        left, right, top, bottom = 24 * size, width - 3 * size, 3.5 * line_px, height - 4.3 * line_px
         step = (right - left) / len(K3706_COLUMN_OF_PAD)
         x_of = {pad: left + step * (index + 0.5) for index, pad in enumerate(K3706_COLUMN_OF_PAD)}
         y_of = {name: top + (bottom - top) * (index + 0.5) / len(K3706_LINES) for index, (name, _row) in enumerate(K3706_LINES)}
         canvas.create_rectangle(left - size, top - 1.2 * line_px, right + size, bottom, fill='#eef3fa', outline='#003d7c', width=2)
         canvas.create_text((left + right) / 2, top - 0.6 * line_px, text='3706A, 3730 card: rows x columns, HI terminals', font=bold, fill='#003d7c')
-        canvas.create_rectangle(left - size, bottom + 0.8 * line_px, right + size, bottom + 4.6 * line_px, fill='#e3eefb', outline='#003d7c', width=2)
+        canvas.create_rectangle(left - size, bottom + 0.8 * line_px, right + size, bottom + 3.4 * line_px, fill='#e3eefb', outline='#003d7c', width=2)
         line_of = {pad: name for name, _row in K3706_LINES for pad in found.get(name, ())}
         for pad, x in x_of.items():
             color = RTE_WIRING_COLORS.get(line_of.get(pad), '#c3d0e0')
             canvas.create_line(x, top, x, bottom + 0.8 * line_px, fill=color, width=3 if pad in line_of else 1)
             canvas.create_text(x, bottom + 1.5 * line_px, text=str(pad), font=large if pad in line_of else plain, fill=color if pad in line_of else '#003d7c')
-            canvas.create_text(x, bottom + 2.7 * line_px, text=str(K3706_COLUMN_OF_PAD[pad]), font=plain, fill='#5f6b76')
-            canvas.create_text(x, bottom + 3.8 * line_px, text=str(K3706_COLUMN_PINS[K3706_COLUMN_OF_PAD[pad]]), font=plain, fill='#5f6b76')
-        for row, text in ((1.5, 'Sample pad'), (2.7, '3730 column'), (3.8, 'COLUMNS pin')):
+            canvas.create_text(x, bottom + 2.7 * line_px, text=str(K3706_COLUMN_PINS[K3706_COLUMN_OF_PAD[pad]]), font=plain, fill='#5f6b76')
+        for row, text in ((1.5, 'Sample pad'), (2.7, 'COLUMNS pin')):
             canvas.create_text(left - 2 * size, bottom + row * line_px, text=text, font=bold, fill='#003d7c', anchor='e')
         for name, row in K3706_LINES:
             y, color, closed = y_of[name], RTE_WIRING_COLORS[name], found.get(name, ())

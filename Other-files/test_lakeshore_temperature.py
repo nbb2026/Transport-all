@@ -163,6 +163,7 @@ class TheWindow(unittest.TestCase):
         except tk.TclError as error:
             raise unittest.SkipTest(f"no display: {error}")
         cls.a = build_lab_app(app, cls.root)
+        cls.a.notebook.select(cls.a.rte_panel_tab)      # the program opens on the Wiring tab, which has no readings
         cls.root.update()
 
     @classmethod

@@ -21,15 +21,14 @@ Transport_RT's (branch `Transport-RT`).
 - **Choose the wiring:** I+ on pad 11, 12, 13 or 14, with I-, V+ and V- turned along, or any other pads from 3 to 14 typed
   in the four boxes. **Apply wiring** closes them on the Keithley 3706A (3730 card); it is refused while the 6221's output
   is on.
-- **Current wiring:** a drawing of the crosspoints the 3706A reports as closed, with the pads, the card's columns and the
-  connector pins.
+- **Current wiring:** a drawing of the crosspoints the 3706A reports as closed, with the pads and the connector pins.
 - **No scan starts without it:** the 3706A must be connected, a wiring applied since Connect with I+, I-, V+ and V- each on
   a pad of its own, and the chosen pads must be the applied ones. The pads are read again at the start of every scan.
 - **Soldering:** pad 12 is on column 1 (COLUMNS pin 34) and pad 14 on column 16 (pin 45); every other pad is on the column of
   its number. The table is `K3706_COLUMN_OF_PAD` in [`tools/switch_box_host.py`](tools/switch_box_host.py). Transport_RT itself
   takes the pad number as the column.
 
-Not yet tried on the real 3706A.
+First used on the real 3706A on 2026-12-30. The 6221 in compliance: check first that both D-sub plugs are fully in.
 
 ## Running it
 

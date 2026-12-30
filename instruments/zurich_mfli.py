@@ -23,6 +23,8 @@ Example (first harmonic of a 137 Hz signal, reference on the rear Aux Input 1):
 reference_source is "Aux Input 1", "Aux Input 2", "Trigger In 1" or "Trigger In 2".  A sample whose "auto_range" is not
 empty was taken just before the range changed: wait a few time constants and read again.
 
+Not checked on the instrument: a harmonic above 1 on an MFLI without the MF-MD option (dev4435).
+
 A small wrapper written by hand: the work is done by ACTransportRack (ac_transport_rack.py), whose MFLI part is what the
 measurement programs use.  Several harmonics at once (1+2+3, only on an MFLI with the MF-MD option) are there too.
 """

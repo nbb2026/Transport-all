@@ -1,6 +1,8 @@
 """Cell-VSDM sample stage: a stepper on Modbus RTU over a serial port.
 
-Port: COM4 (115200 baud, address 1).  Units: µm (0 to 100000), turns/s, turns/s².  Needs: pyserial.
+Port: COM4 (115200 baud, address 1).  Units: µm, turns/s, turns/s².  Needs: pyserial.
+This driver checks no limits: keep within ±100000 µm, 20 turns/s and 50 turns/s² yourself, as the programs' window does.
+disconnect() and a cancelled Home do not stop a moving stage: know where its power switch is.
 
 Example:
 
@@ -13,7 +15,10 @@ Example:
         stage.connect("COM4")
         stage.init_and_apply_profile(5.0, 10.0, 10.0)   # speed, acceleration, deceleration: the motor is on
         stage.home(5.0, 10.0, 10.0, cancel, lambda status, home_flag: None)
-        stage.write_target_counts(absolute_um_to_counts(7250.0), "absolute 7250 um")
+        target_um = 7250.0
+        if abs(target_um) > 100_000.0:
+            raise ValueError("beyond the stage's travel")
+        stage.write_target_counts(absolute_um_to_counts(target_um), f"absolute {target_um:g} um")
         # only starts the move: the driver has no position readback, so wait long enough
     finally:
         stage.disconnect()

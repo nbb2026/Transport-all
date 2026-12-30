@@ -2,7 +2,8 @@
 
 Address: GPIB0::6::INSTR.  Units: A, V.  Needs: pyvisa and a VISA library.
 This interface is not asked *IDN?, so the address is not checked: make sure it is the KEPCO's.
-The current jumps to the new value at once.  For a magnet, go there in small steps.
+The current jumps to the new value at once, also to 0 in zero_output() and disconnect().  With a magnet go in small steps,
+down as well as up.
 
 Example:
 
@@ -10,18 +11,24 @@ Example:
     from instruments import Kepco4886
 
     supply = Kepco4886(print)
+
+    def go_to(target):                                  # A, in steps of at most 0.1 A
+        start = supply.cached_current_a                 # the last current sent
+        steps = max(1, round(abs(target - start) / 0.1))
+        for step in range(1, steps + 1):
+            supply.set_scan_current(start + (target - start) * step / steps)
+            time.sleep(0.2)
+
     try:
         supply.connect("GPIB0::6::INSTR")               # sends nothing
         supply.set_output("CURR", 0.0, 20.0)            # mode, start value A, voltage limit V: the output goes on
-        for step in range(1, 11):
-            supply.set_scan_current(0.1 * step)         # A
-            time.sleep(0.2)
-        for step in range(9, -1, -1):
-            supply.set_scan_current(0.1 * step)
-            time.sleep(0.2)
-        supply.zero_output()                            # 0 A, then output off
+        go_to(1.0)
     finally:
-        supply.disconnect()
+        try:
+            if supply.output_owned:                     # it is on
+                go_to(0.0)
+        finally:
+            supply.disconnect()                         # 0 A, then output off
 
 The state these return is what was sent, not a measurement.
 

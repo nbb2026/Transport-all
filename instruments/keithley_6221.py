@@ -4,6 +4,7 @@ Address: GPIB0::30::INSTR.  Units: A, Hz, V, s.  An AC current is the RMS value.
 
 Example:
 
+    import time
     from instruments import Keithley6221
 
     source = Keithley6221(print)
@@ -13,7 +14,8 @@ Example:
         print(state["current_a"], state["in_compliance"])
         source.set_continuous_output("AC", 1e-3, 137.0, 10.0)           # 1 mA RMS sine at 137 Hz
         source.output_off()
-        source.set_dc_pulse(5e-3, 1e-3, 10.0, 1)        # A, pulse width s, compliance V, number of pulses
+        pulse = source.set_dc_pulse(5e-3, 1e-3, 10.0, 1)         # A, pulse width s, compliance V, number of pulses
+        time.sleep(pulse["total_time_s"])               # it returns at once: wait, or disconnect() cuts the pulses off
     finally:
         source.disconnect()                             # output off
 

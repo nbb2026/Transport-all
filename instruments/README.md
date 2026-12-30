@@ -5,7 +5,7 @@ the real instruments; only the wrapping is new.
 
 | Instrument | Driver file | Class | Usual address | What it does |
 |---|---|---|---|---|
-| **Keithley 2400 / 2410 SourceMeter** | [`keithley_2410.py`](keithley_2410.py) | `Keithley2410` | `GPIB0::24::INSTR` | Source voltage, measure V, I and R |
+| **Keithley 2400 / 2410 SourceMeter** | [`keithley_2410.py`](keithley_2410.py) | `Keithley2410` | `GPIB0::24::INSTR` | Source a voltage and measure the current; measure a resistance |
 | **Keithley 6221 current source** | [`keithley_6221.py`](keithley_6221.py) | `Keithley6221` | `GPIB0::30::INSTR` | DC, AC sine and DC pulses |
 | **Keithley 2182A nanovoltmeter** | [`keithley_2182a.py`](keithley_2182a.py) | `Keithley2182A` | `GPIB0::7::INSTR` | DC voltage |
 | **Keithley 3706A switch matrix (3730 card)** | [`keithley_3706a.py`](keithley_3706a.py) | `Keithley3706A` | `GPIB0::16::INSTR` | Choose the pads for I+, I-, V+, V- |
@@ -50,11 +50,11 @@ finally:
 
 ## Rules (people and AI assistants)
 
-- **Call the driver's methods; do not send your own commands around them.** They check limits, read back what was set and
-  raise an exception when the instrument disagrees. Do not catch that exception and carry on.
+- **Call the driver's methods; do not send your own commands around them.** Most check limits, read back what was set and
+  raise an exception when the instrument disagrees (the sample stage checks no limits). Do not catch that exception and carry on.
 - **Always end with the `finally`.** `disconnect()` turns off the outputs of the sources and ramps a Lake Shore magnet
-  supply to zero. Exceptions are named in the examples: the serial KEPCO needs `set_current(0.0)` first, and the matrix,
-  the LED source and the PPMS stay as they are.
+  supply to zero. Exceptions are named in the examples: a KEPCO goes to 0 A in one jump, so step down
+  first; the serial KEPCO needs `set_current(0.0)`; the matrix, the LED source, the sample stage and the PPMS stay as they are.
 - **Use only the addresses you were given.** They are usual addresses, not certain ones: two instruments in the table can
   have the same one. Never try COM ports or GPIB addresses one after another to find an instrument.
 - **Units are in the names**: `_a`, `_v`, `_hz`, `_s`, `_dbm`, `_oe`, `_g`, `_deg`. Two exceptions to watch: an AC current
@@ -82,8 +82,7 @@ try:
     smu.connect("GPIB0::24::INSTR", compliance_a=1e-3)
     gaussmeter.connect("GPIB0::15::INSTR")
     magnet.connect("GPIB0::12::INSTR")
-    smu.enable_output(max_abs_voltage=0.1)
-    smu.set_voltage(0.1)
+    smu.initialize_resistance(1e-4)             # A: sources this current, measures the voltage
     with open("scan.csv", "w", newline="") as file:
         table = csv.writer(file)
         table.writerow(["magnet_current_A", "field_G", "resistance_ohm"])
@@ -104,7 +103,7 @@ finally:
 
 File: [`keithley_2410.py`](keithley_2410.py)
 
-Keithley 2400 / 2410 SourceMeter: source a voltage, measure V, I and R.
+Keithley 2400 / 2410 SourceMeter: source a voltage and measure the current, or measure a resistance.
 
 Address: GPIB0::24::INSTR.  Units: V, A, ohm.  Needs: pyvisa and a VISA library.
 
@@ -127,7 +126,10 @@ finally:
     smu.disconnect()                                # also sets 0 V and turns the output off
 ```
 
-initialize_resistance(current) sources a small current (1 nA to 1 mA) to measure a resistance instead.
+In this mode only the current is measured: the voltage read is the one that was set, and voltage and resistance are wrong
+once the current is at the limit (compare it with compliance_a).
+To measure a resistance use initialize_resistance(1e-4) instead of enable_output and set_voltage: it sources a current
+(1 nA to 1 mA) and measures the voltage and the current.
 Keithley2410IV is the driver of the programs' I-V and write-pulse scans (start_iv_sweep, apply_voltage_pulse, start_resistance).
 
 ## Keithley 6221 current source
@@ -141,6 +143,7 @@ Address: GPIB0::30::INSTR.  Units: A, Hz, V, s.  An AC current is the RMS value.
 Example:
 
 ```python
+import time
 from instruments import Keithley6221
 
 source = Keithley6221(print)
@@ -150,7 +153,8 @@ try:
     print(state["current_a"], state["in_compliance"])
     source.set_continuous_output("AC", 1e-3, 137.0, 10.0)           # 1 mA RMS sine at 137 Hz
     source.output_off()
-    source.set_dc_pulse(5e-3, 1e-3, 10.0, 1)        # A, pulse width s, compliance V, number of pulses
+    pulse = source.set_dc_pulse(5e-3, 1e-3, 10.0, 1)         # A, pulse width s, compliance V, number of pulses
+    time.sleep(pulse["total_time_s"])               # it returns at once: wait, or disconnect() cuts the pulses off
 finally:
     source.disconnect()                             # output off
 ```
@@ -272,6 +276,8 @@ finally:
 reference_source is "Aux Input 1", "Aux Input 2", "Trigger In 1" or "Trigger In 2".  A sample whose "auto_range" is not
 empty was taken just before the range changed: wait a few time constants and read again.
 
+Not checked on the instrument: a harmonic above 1 on an MFLI without the MF-MD option (dev4435).
+
 ## Avtech pulse generator
 
 File: [`avtech_pulser.py`](avtech_pulser.py)
@@ -355,7 +361,8 @@ KEPCO BOP 20-10 bipolar supply with a 4886 GPIB interface: magnet current (up to
 
 Address: GPIB0::6::INSTR.  Units: A, V.  Needs: pyvisa and a VISA library.
 This interface is not asked *IDN?, so the address is not checked: make sure it is the KEPCO's.
-The current jumps to the new value at once.  For a magnet, go there in small steps.
+The current jumps to the new value at once, also to 0 in zero_output() and disconnect().  With a magnet go in small steps,
+down as well as up.
 
 Example:
 
@@ -364,18 +371,24 @@ import time
 from instruments import Kepco4886
 
 supply = Kepco4886(print)
+
+def go_to(target):                                  # A, in steps of at most 0.1 A
+    start = supply.cached_current_a                 # the last current sent
+    steps = max(1, round(abs(target - start) / 0.1))
+    for step in range(1, steps + 1):
+        supply.set_scan_current(start + (target - start) * step / steps)
+        time.sleep(0.2)
+
 try:
     supply.connect("GPIB0::6::INSTR")               # sends nothing
     supply.set_output("CURR", 0.0, 20.0)            # mode, start value A, voltage limit V: the output goes on
-    for step in range(1, 11):
-        supply.set_scan_current(0.1 * step)         # A
-        time.sleep(0.2)
-    for step in range(9, -1, -1):
-        supply.set_scan_current(0.1 * step)
-        time.sleep(0.2)
-    supply.zero_output()                            # 0 A, then output off
+    go_to(1.0)
 finally:
-    supply.disconnect()
+    try:
+        if supply.output_owned:                     # it is on
+            go_to(0.0)
+    finally:
+        supply.disconnect()                         # 0 A, then output off
 ```
 
 The state these return is what was sent, not a measurement.
@@ -400,7 +413,7 @@ gaussmeter = SerialGaussmeter("COM13", "Out-of-plane gaussmeter", print)
 try:
     supply.connect()
     gaussmeter.connect()
-    supply.initialize_at_zero()                     # remote control, 0 A, output on
+    supply.initialize_at_zero()                     # remote control, 0 A, output enabled
     for amperes in (0.2, 0.4, 0.6, 0.4, 0.2, 0.0):
         supply.set_current(amperes)
         time.sleep(0.3)
@@ -413,6 +426,8 @@ finally:
         supply.close()
         gaussmeter.close()
 ```
+
+The supply's output stays enabled, at 0 A, after close(): switch it off at the front panel.
 
 ## R&S SMB100A microwave source
 
@@ -460,14 +475,21 @@ try:
     pna.start_continuous(("S21",))                  # free running, for a field sweep
     magnitude_db, real, imaginary = pna.read_continuous(("S21",))["S21"]
     pna.hold()
-    pna.rf_off()
+    pna.rf_off_read_back()                          # raises when the RF is not off
 finally:
-    pna.disconnect()                                # RF off
+    pna.disconnect()                                # RF off, but without a check
 ```
 
 The channel 1 settings are changed.  configure_cw() switches on the calibration set of that frequency (TFMR_5GHz, ...)
-when the PNA has one.  pna_ecal(pna, 5e9, -5.0) makes it with an N4694A ECal module (its USB in the PNA, port A on port
-1, port B on port 2) and replaces the old set of the same frequency.
+when the PNA has one.  To make it, with an N4694A ECal module (its USB in the PNA, port A on port 1, port B on port 2):
+
+```python
+from instruments import pna_backup_calibration, pna_ecal
+
+pna_backup_calibration(pna)         # first: the ECal overwrites channel 1's own calibration; this copies it
+pna_ecal(pna, 5e9, -5.0)            # Hz, dBm; deletes and replaces the old set of this frequency
+pna.rf_off()                        # pna_ecal leaves the RF on
+```
 
 ## Quantum Design PPMS
 
@@ -483,7 +505,7 @@ Example:
 
 ```python
 import time
-from instruments import PPMS, PPMSRotator
+from instruments.ppms import PPMS, PPMSRotator, is_ppms_field_driven_stable
 
 ppms = PPMS(print)
 try:
@@ -491,15 +513,22 @@ try:
     print(ppms.read_environment())                  # temperature_k, field_oe and their status texts
     ppms.set_temperature(300.0, 5.0)                # K, K/min: only starts it
     ppms.set_field(1000.0, 100.0)                   # Oe, Oe/s: only starts it
-    while abs(ppms.read_environment()["field_oe"] - 1000.0) > 2.0:
-        time.sleep(1.0)                             # add a time limit in a real program
+    deadline = time.monotonic() + 600.0
+    while True:
+        now = ppms.read_environment()
+        if abs(now["field_oe"] - 1000.0) <= 2.0 and is_ppms_field_driven_stable(now["field_status"]):
+            break
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"the field was not reached: {now}")
+        time.sleep(1.0)
     rotator = PPMSRotator(ppms.active)
     print(rotator.move_and_verify(90.0, 0)["angle_deg"])    # degrees, slowdown code: 0 fastest, 14 slowest
 finally:
     ppms.disconnect()                               # temperature, field and rotator stay as they are
 ```
 
-ppms_field_persistent(ppms) leaves the magnet in persistent mode at the end.
+ppms_field_persistent(ppms) puts the magnet into persistent mode.  It does not raise when that fails: check .confirmed of
+what it returns (and .message).
 The PPMS protocol modules this file is made from were written by Jiaze Li.
 
 ## Newmark rotation stage (NSC-A1)
@@ -562,7 +591,9 @@ File: [`cell_stage.py`](cell_stage.py)
 
 Cell-VSDM sample stage: a stepper on Modbus RTU over a serial port.
 
-Port: COM4 (115200 baud, address 1).  Units: µm (0 to 100000), turns/s, turns/s².  Needs: pyserial.
+Port: COM4 (115200 baud, address 1).  Units: µm, turns/s, turns/s².  Needs: pyserial.
+This driver checks no limits: keep within ±100000 µm, 20 turns/s and 50 turns/s² yourself, as the programs' window does.
+disconnect() and a cancelled Home do not stop a moving stage: know where its power switch is.
 
 Example:
 
@@ -576,7 +607,10 @@ try:
     stage.connect("COM4")
     stage.init_and_apply_profile(5.0, 10.0, 10.0)   # speed, acceleration, deceleration: the motor is on
     stage.home(5.0, 10.0, 10.0, cancel, lambda status, home_flag: None)
-    stage.write_target_counts(absolute_um_to_counts(7250.0), "absolute 7250 um")
+    target_um = 7250.0
+    if abs(target_um) > 100_000.0:
+        raise ValueError("beyond the stage's travel")
+    stage.write_target_counts(absolute_um_to_counts(target_um), f"absolute {target_um:g} um")
     # only starts the move: the driver has no position readback, so wait long enough
 finally:
     stage.disconnect()
@@ -608,6 +642,7 @@ finally:
 ```
 
 Channels 1 to 4.  mode: 0 off, 1 continuous, 2 pulsed (p, g, d and f are the pulse settings).
+ChannelSettings sets all six: change what query_channel(channel) returned to keep the others.
 
 ## PCO camera
 
@@ -642,7 +677,7 @@ File: [`ac_transport_rack.py`](ac_transport_rack.py)
 6221 sine current with SR830 and Zurich MFLI lock-ins and a 2182A, run as one set-up (harmonic Hall, SHHV, non-local).
 
 The 6221 gives the sine and a phase-marker pulse on its Trigger Link; the marker is the reference of every lock-in.
-Lock-ins are named by a key, "8", "9" or "10" (their GPIB addresses).  Units: mA RMS, Hz, V.
+SR830s are named by a key, "8" or "9".  Units: mA RMS, Hz, V.
 
 Example (first and second harmonic at the same time):
 
@@ -673,7 +708,10 @@ finally:
     rack.disconnect()                               # output off, everything released
 ```
 
-connect_nanovoltmeter and connect_mfli add the other two meters (configure(..., use_nanovoltmeter=True, mfli_config={...})).
+With a 2182A: connect_nanovoltmeter(address), configure(..., use_nanovoltmeter=True).  With an MFLI: connect_mfli("dev4435"),
+configure(..., mfli_config={"harmonic": 1, "coupling": "AC", "channel": "X", "reference_source": "Aux Input 1",
+"input_impedance": "10 MΩ", "input_scaling": 1.0}).  read_samples() alone reads only the SR830s: for the others name them,
+read_samples(137.0, ("8", "mfli", "2182")).
 Needs: pyvisa and a VISA library; for the MFLI, LabOne or zhinst.
 
 ## Set a magnetic field

@@ -240,6 +240,19 @@ class PackageTests(unittest.TestCase):
             self.assertTrue(path.stem.startswith("_") or path.stem in ROWS, path.name)
 
 
+    def test_the_range_limits_of_each_lock_in_are_their_programs(self):
+        """RT's MFLI steps down below 10 %, main's SR830s below 1 %: one shared name gave the SR830s 10 % without RT's delay."""
+        from instruments import ac_transport_rack as rack
+        text = (ROOT / "instruments" / "ac_transport_rack.py").read_text(encoding="utf-8")
+        self.assertEqual((rack.LOCKIN_DOWNRANGE_FRACTION, rack.MFLI_DOWNRANGE_FRACTION), (0.01, 0.10))
+        self.assertRegex(text.split("def _auto_range_mfli")[1].split("def ")[0], "MFLI_DOWNRANGE_FRACTION")
+        self.assertRegex(text.split("def _auto_range(")[1].split("def ")[0], "< LOCKIN_DOWNRANGE_FRACTION")
+
+    def test_short_names_import(self):
+        for name in instruments.__all__:
+            self.assertTrue(hasattr(instruments, name), name)
+
+
 class ExampleTests(unittest.TestCase):
     def test_sr830(self):
         lockin = SR830()
@@ -283,7 +296,9 @@ class ExampleTests(unittest.TestCase):
         supply = Kepco()
         run("kepco_4886", {"GPIB0::6::INSTR": supply})
         self.assertEqual(supply.sent[-2:], ["CURR 0.000000", "OUTP OFF"])
-        self.assertIn("CURR 1.000000", supply.sent)
+        sent = [float(text.split()[1]) for text in supply.sent if re.fullmatch(r"CURR [\d.]+", text)]
+        self.assertEqual(max(sent), 1.0)
+        self.assertLess(max(abs(a - b) for a, b in zip(sent, sent[1:])), 0.11, "a magnet's current goes in small steps, down as well")
 
     def test_field_setting(self):
         supply = LS643()

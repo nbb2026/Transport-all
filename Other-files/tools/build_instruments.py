@@ -69,6 +69,8 @@ OVERLAY = {   # (class, method): the program its newest text is in
     ("NonLocalACController", "_auto_range_mfli"): "RT",
     ("LakeShoreMagnetSupplyController", "_wait_for"): "FMR",
 }
+# RT steps the MFLI's range down below 10 % (and after 3 s at least), main its SR830s below 1 %: two names in one file.
+RENAME = {"LOCKIN_DOWNRANGE_FRACTION": "MFLI_DOWNRANGE_FRACTION"}     # in the methods of OVERLAY, with the value of their program
 FILE_NAME = "PROGRAM_FILE"
 # The programs load numpy and the camera's package together; here a PC without the camera must still have numpy.
 CAMERA_IMPORTS = """try:
@@ -116,9 +118,20 @@ class Program:
             bound = bound_names(node)
             if not bound or "_PROGRAM_FILE" in bound or "__all__" in bound:
                 continue
+            if key_rename := RENAME.get(next(iter(bound))) if self.key == "RT" else None:
+                node.code = node.code.replace(next(iter(bound)), key_rename)
+                node = node_renamed(node, next(iter(bound)), key_rename)
+                bound = {key_rename}
             self.nodes.append(node)
             for name in bound:
                 self.names.setdefault(name, []).append(node)
+
+
+def node_renamed(node, old, new):
+    for item in ast.walk(node):
+        if isinstance(item, ast.Name) and item.id == old:
+            item.id = new
+    return node
 
 
 def bound_names(node) -> set[str]:
@@ -165,8 +178,10 @@ def overlaid(node, programs):
         owner = other.names[node.name][0]
         newer = next(m for m in owner.body if getattr(m, "name", None) == method.name)
         text = owner.code.split("\n")[newer.lineno - owner.lineno:newer.end_lineno - owner.lineno + 1]
+        for old, new in RENAME.items() if other.key == "RT" else ():
+            text = [line.replace(old, new) for line in text]
         lines[method.lineno - base:method.end_lineno - base + 1] = text
-        node.extra.append((other, used_names(newer)))
+        node.extra.append((other, {RENAME.get(name, name) if other.key == "RT" else name for name in used_names(newer)}))
     node.code = "\n".join(lines)
 
 

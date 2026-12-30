@@ -34,10 +34,9 @@ from __future__ import annotations
 import math
 import time
 from typing import Callable
-from ._shared import LOCKIN_UPRANGE_FRACTION, NONLOCAL_SR830_FULL_SCALE_V, SR830_DISPLAY_XY_COMMANDS, show_sr830_x_and_y
+from ._shared import LOCKIN_DOWNRANGE_FRACTION, LOCKIN_UPRANGE_FRACTION, NONLOCAL_SR830_FULL_SCALE_V, SR830_DISPLAY_XY_COMMANDS, show_sr830_x_and_y
 from .visa import SafeVisaIdentityController
 
-LOCKIN_DOWNRANGE_FRACTION = 0.01
 STFMR_LOCKIN_SR830_SENSITIVITY_CODE = 13
 STFMR_LOCKIN_SR830_TIME_CONSTANT_CODE = 10
 STFMR_LOCKIN_SR830_TIME_CONSTANTS = {'1 ms': 4, '3 ms': 5, '10 ms': 6, '30 ms': 7, '100 ms': 8, '300 ms': 9, '1 s': 10, '3 s': 11, '10 s': 12}

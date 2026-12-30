@@ -26,11 +26,11 @@ finally:
 
 ## Rules (people and AI assistants)
 
-- **Call the driver's methods; do not send your own commands around them.** They check limits, read back what was set and
-  raise an exception when the instrument disagrees. Do not catch that exception and carry on.
+- **Call the driver's methods; do not send your own commands around them.** Most check limits, read back what was set and
+  raise an exception when the instrument disagrees (the sample stage checks no limits). Do not catch that exception and carry on.
 - **Always end with the `finally`.** `disconnect()` turns off the outputs of the sources and ramps a Lake Shore magnet
-  supply to zero. Exceptions are named in the examples: the serial KEPCO needs `set_current(0.0)` first, and the matrix,
-  the LED source and the PPMS stay as they are.
+  supply to zero. Exceptions are named in the examples: a KEPCO goes to 0 A in one jump, so step down
+  first; the serial KEPCO needs `set_current(0.0)`; the matrix, the LED source, the sample stage and the PPMS stay as they are.
 - **Use only the addresses you were given.** They are usual addresses, not certain ones: two instruments in the table can
   have the same one. Never try COM ports or GPIB addresses one after another to find an instrument.
 - **Units are in the names**: `_a`, `_v`, `_hz`, `_s`, `_dbm`, `_oe`, `_g`, `_deg`. Two exceptions to watch: an AC current
@@ -58,8 +58,7 @@ try:
     smu.connect("GPIB0::24::INSTR", compliance_a=1e-3)
     gaussmeter.connect("GPIB0::15::INSTR")
     magnet.connect("GPIB0::12::INSTR")
-    smu.enable_output(max_abs_voltage=0.1)
-    smu.set_voltage(0.1)
+    smu.initialize_resistance(1e-4)             # A: sources this current, measures the voltage
     with open("scan.csv", "w", newline="") as file:
         table = csv.writer(file)
         table.writerow(["magnet_current_A", "field_G", "resistance_ohm"])

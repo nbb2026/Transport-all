@@ -9,7 +9,7 @@ from importlib import import_module
 
 # instrument, file (module), class, usual address, what the driver does
 INSTRUMENTS = (
-    ("Keithley 2400 / 2410 SourceMeter", "keithley_2410", "Keithley2410", "`GPIB0::24::INSTR`", "Source voltage, measure V, I and R"),
+    ("Keithley 2400 / 2410 SourceMeter", "keithley_2410", "Keithley2410", "`GPIB0::24::INSTR`", "Source a voltage and measure the current; measure a resistance"),
     ("Keithley 6221 current source", "keithley_6221", "Keithley6221", "`GPIB0::30::INSTR`", "DC, AC sine and DC pulses"),
     ("Keithley 2182A nanovoltmeter", "keithley_2182a", "Keithley2182A", "`GPIB0::7::INSTR`", "DC voltage"),
     ("Keithley 3706A switch matrix (3730 card)", "keithley_3706a", "Keithley3706A", "`GPIB0::16::INSTR`", "Choose the pads for I+, I-, V+, V-"),
@@ -36,7 +36,8 @@ HELPERS = (
     ("Any other GPIB instrument", "visa", "VisaInstrument", "Connect with an identity check; base class for a new driver"),
 )
 _WHERE = {name.strip(): row[1] for row in (*INSTRUMENTS, *HELPERS) for name in row[2].split(",")}
-_WHERE["Keithley3706ASwitchBox"] = "keithley_3706a"
+_WHERE.update(Keithley3706ASwitchBox="keithley_3706a", Keithley2410IV="keithley_2410", pna_ecal="pna", pna_backup_calibration="pna",
+              ppms_field_persistent="ppms", lakeshore_temperature="lakeshore_643_648")
 __all__ = sorted(_WHERE) + ["INSTRUMENTS", "HELPERS"]
 
 

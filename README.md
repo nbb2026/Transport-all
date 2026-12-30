@@ -8,7 +8,7 @@ a new measurement program without the rest of this repository.
 <!-- instruments: written by Other-files/tools/build_instruments.py -->
 | Instrument | Driver file | Class | Usual address | What it does |
 |---|---|---|---|---|
-| **Keithley 2400 / 2410 SourceMeter** | [`keithley_2410.py`](instruments/keithley_2410.py) | `Keithley2410` | `GPIB0::24::INSTR` | Source voltage, measure V, I and R |
+| **Keithley 2400 / 2410 SourceMeter** | [`keithley_2410.py`](instruments/keithley_2410.py) | `Keithley2410` | `GPIB0::24::INSTR` | Source a voltage and measure the current; measure a resistance |
 | **Keithley 6221 current source** | [`keithley_6221.py`](instruments/keithley_6221.py) | `Keithley6221` | `GPIB0::30::INSTR` | DC, AC sine and DC pulses |
 | **Keithley 2182A nanovoltmeter** | [`keithley_2182a.py`](instruments/keithley_2182a.py) | `Keithley2182A` | `GPIB0::7::INSTR` | DC voltage |
 | **Keithley 3706A switch matrix (3730 card)** | [`keithley_3706a.py`](instruments/keithley_3706a.py) | `Keithley3706A` | `GPIB0::16::INSTR` | Choose the pads for I+, I-, V+, V- |

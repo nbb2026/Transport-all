@@ -36,7 +36,8 @@ MEASUREMENTS = {
     "NLH": ("Current",),
     "AHE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
-    "Auto-SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
+    "Auto-SHHV-1I": ("Angle+Field", "Single-Angle", "Angle+Current"),
+    "Auto-SHHV-4I": ("Angle+Field", "Single-Angle", "Angle+Current"),
     "Auto-Switch-IP-FF": ("Angle+Field", "Field", "Switch", "Switch-loop"),
     "Auto-Switch-OOP": ("Field", "Switch", "Switch-loop"),
     "Auto-Switch-OOP-FF": ("Field", "Switch", "Switch-loop"),
@@ -46,7 +47,7 @@ MEASUREMENTS = {
 class TheTable(unittest.TestCase):
     def test_the_measurements_their_order_and_their_scans_are_the_users(self):
         self.assertEqual(dict(app.RTE_MEASUREMENTS), MEASUREMENTS)
-        self.assertEqual(tuple(app.RTE_MEASUREMENTS), ("PHE", "SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP", "Auto-SHHV", "Auto-Switch-IP-FF", "Auto-Switch-OOP", "Auto-Switch-OOP-FF"))
+        self.assertEqual(tuple(app.RTE_MEASUREMENTS), ("PHE", "SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP", "Auto-SHHV-1I", "Auto-SHHV-4I", "Auto-Switch-IP-FF", "Auto-Switch-OOP", "Auto-Switch-OOP-FF"))
 
     def test_every_scan_is_one_the_page_has(self):
         for name, scans in app.RTE_MEASUREMENTS.items():
@@ -54,7 +55,7 @@ class TheTable(unittest.TestCase):
                 self.assertIn(scan, app.RTE_SCAN_MODES, name)
 
     def test_the_program_starts_on_shhv_where_the_start_up_settings_belong(self):
-        self.assertEqual(app.RTE_DEFAULT_MEASUREMENT, "Auto-SHHV", 'user, 2026-12-19: "default to auto-SHHV module"')
+        self.assertEqual(app.RTE_DEFAULT_MEASUREMENT, "Auto-SHHV-1I", 'user, 2026-12-19: "default to auto-SHHV module"')
         self.assertIn(app.RTE_DEFAULT_SCAN_MODE, app.RTE_MEASUREMENTS["SHHV"])
 
 
@@ -66,9 +67,9 @@ class ThePage(unittest.TestCase):
         self.addCleanup(guard.stop)
         panel = ete.build_page(kepco=False)
         # The program opens on Auto-SHHV since 2026-12-19; these tests are about the tabs from SHHV on.
-        self.assertEqual(panel.rte_measurement, "Auto-SHHV", 'user, 2026-12-19: "when open the Tranport-RT program, default to auto-SHHV module pls."')
-        self.assertEqual(tuple(panel.rte_scan_mode_combo.options["values"]), MEASUREMENTS["Auto-SHHV"])
-        self.assertTrue(str(panel.ppms_plot_frame.options["text"]) == "Auto-SHHV plots")
+        self.assertEqual(panel.rte_measurement, "Auto-SHHV-1I", 'user, 2026-12-19: "when open the Tranport-RT program, default to auto-SHHV module pls."')
+        self.assertEqual(tuple(panel.rte_scan_mode_combo.options["values"]), MEASUREMENTS["Auto-SHHV-1I"])
+        self.assertTrue(str(panel.ppms_plot_frame.options["text"]) == "Auto-SHHV-1I plots")
         self.assertTrue(panel.rte_set_measurement("SHHV"))
         return panel
 
@@ -434,7 +435,7 @@ class ThePage(unittest.TestCase):
 
     def test_shhv_has_single_angle_at_200_g(self):
         """User, 2026-12-04: "add a single angle scan in SHHV, the field is only 200 Oe default."."""
-        self.assertEqual([name for name, scans in app.RTE_MEASUREMENTS.items() if "Single-Angle" in scans], ["SHHV", "Auto-SHHV"])
+        self.assertEqual([name for name, scans in app.RTE_MEASUREMENTS.items() if "Single-Angle" in scans], ["SHHV", "Auto-SHHV-1I", "Auto-SHHV-4I"])
         row = app.RTE_OUTER_ROWS["Single-Angle"]
         self.assertEqual((row["label"], row["defaults"], row["index_column"], row["listed"]), ("Outer field G:", ("200",), "outer_field_index", True))
         self.assertLessEqual(len(app.RTE_SCAN_NOTES["Single-Angle"]), 40)

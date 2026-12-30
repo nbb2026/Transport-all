@@ -1,0 +1,259 @@
+"""Auto-SHHV-4I (user, 2026-12-30): "add a Auto-SHHV-4I module between Auto-SHHV and Auto-Switch-IP-FF. which is performing 11I+ to
+14I+ four direction autoSHHV. and add two additional summary plots show four direction's unconventional torque efficiency and
+damping-like torque efficiency pls."  The page, worker and stage are test_rt_auto_shhv's, the 3706A test_rt_matrix's; no window,
+and nothing here has been run on the real instruments."""
+import json
+import math
+from pathlib import Path
+import unittest
+from unittest.mock import Mock, patch
+
+import test_rt_auto_shhv as auto
+import test_rt_matrix as rtm
+import test_rte_angle_end_to_end as ete
+from test_rte_angle_end_to_end import app
+
+setUpModule, tearDownModule = ete.setUpModule, ete.tearDownModule
+FOUR = "Auto-SHHV-4I"
+PADS = ("11", "12", "13", "14")
+COLUMN_OF = {column: pad for pad, column in {"11": "11", "12": "01", "13": "13", "14": "16"}.items()}
+
+
+class TheNumbers(unittest.TestCase):
+    def test_xi_z_is_the_analysis_scripts(self):
+        """shhv_hdlz_limit.py: C = R_PHE H_DLz / H + C0, a free offset, fields from 990 Oe, ξ per Oe as the damping-like one's."""
+        hz, rphe, c0 = 0.02, 0.32, 4e-6
+        fits = [dict(field_oe=field, A=0.0, B=0.0, A_se=0.0, B_se=0.0, C=rphe * hz / field + c0, C_se=1e-9) for field in (500.0, 1000.0, 2000.0, 3000.0, 5000.0, 7000.0)]
+        fits[0]["C"] = 1.0       # below 990 Oe: not in the line
+        found = app.rte_four_z(fits, rphe, 1.5, 1.0, 6.0)
+        self.assertAlmostEqual(found["H_DLz_oe"], hz, places=9)
+        self.assertAlmostEqual(found["xi_z"], hz * app.rte_auto_xi_per_oe(1.0, 6.0, 1.5), places=9)
+        self.assertGreater(found["xi_z_se"], 0.0)
+        self.assertEqual(set(app.rte_four_z(fits, None, 1.5, 1.0, 6.0).values()), {None}, "no R_PHE, no result")
+        self.assertEqual(set(app.rte_four_z([], None, None).values()), {None})
+
+    def test_a_typed_alpha0_goes_round_with_the_wiring(self):
+        """The pads' table (0C): 11 -> 13 0, 12 -> 10 90, 13 -> 11 180, 10 -> 12 -90; pad 14 is in 10's place now."""
+        self.assertEqual([app.rte_four_alpha0(0.0, app.RTE_FOUR_TURN_DEG * n) for n in range(4)], [0.0, 90.0, 180.0, -90.0])
+        self.assertEqual([app.rte_four_alpha0(45.0, app.RTE_FOUR_TURN_DEG * n) for n in range(4)], [45.0, 135.0, -135.0, -45.0])
+        self.assertEqual((app.rte_four_alpha0(-270.0, None), app.rte_four_alpha0(-270.0, 0.0)), (-270.0, -270.0), "Auto-SHHV-1I: as typed")
+
+    def test_directions_that_do_not_fit_together_are_said(self):
+        values = [dict(I_plus=pad, alpha0_deg=angle, alpha0_warning=None) for pad, angle in zip(PADS, (0.0, 90.0, 180.0, -90.0))]
+        self.assertEqual(app.rte_four_alpha0_warning(values), "")
+        self.assertEqual(app.rte_four_alpha0_warning([]), "")
+        self.assertIn("0°, 90°, 165°, -90°", app.rte_four_alpha0_warning([*values[:2], dict(values[2], alpha0_deg=165.0), values[3]]))
+        self.assertEqual(app.rte_four_alpha0_warning([values[0], dict(values[1], alpha0_warning="CHECK")]), "CHECK Fit α0 of I+ 12")
+
+    def test_the_summary_plot_has_a_place_for_every_direction(self):
+        canvas = Mock()
+        canvas.winfo_width.return_value, canvas.winfo_height.return_value = 460, 300
+        app.rte_four_draw_plot(canvas, [(0.012, 0.003), (None, None), (-0.004, 0.002)], "ξ_DL", 3, Mock(), "", 2)
+        said = [call.kwargs.get("text") for call in canvas.create_text.call_args_list]
+        for text in ("11 → 13", "12 → 14", "13 → 11", "14 → 12", "+0.012", "± 0.003", "-0.004", "no fit"):
+            self.assertIn(text, said)
+        self.assertEqual(sum(call.kwargs.get("fill") == "#1f5fa8" for call in canvas.create_oval.call_args_list), 2)
+        self.assertEqual(sum(call.kwargs.get("outline") == "#d32f2f" for call in canvas.create_oval.call_args_list), 1, "the direction the other plots show")
+        app.rte_four_draw_plot(canvas, [], "ξ_DL", 3, Mock())
+        app.rte_four_draw_plot(object(), [], "ξ_DL", 3, Mock())
+
+
+class TheFourDirections(auto.TheWorkflow):
+    """Each wiring has its own torques; the readings follow the pads the 3706A has closed, so a wrong wiring gives wrong numbers."""
+
+    H_DL = {"11": -4.0, "12": -3.0, "13": -5.0, "14": -2.0}
+    H_DLZ = {"11": 0.5, "12": -0.4, "13": 0.3, "14": 0.0}
+    ALPHA0 = {"11": 0.0, "12": 90.0, "13": 180.0, "14": -90.0}
+
+    def make_four(self, **options):
+        h = self.make_auto(model=True, step="10", **options)
+        panel = h.panel
+        self.assertTrue(panel.rte_set_measurement(FOUR))
+        for variable, value in zip(panel.ppms_simple_range, ("0", "-360", "10")):
+            variable.set(value)
+        panel.rte_outer_ranges["Angle+Field"][0].set("100, 50, 20")
+        panel.ppms_transport_harmonic_a_var.set("1+2+3")
+        panel.ppms_field_scan_stable_var.set("0")
+        panel.ppms_acquisition_time_var.set("0.001")
+        self.pump(h)        # the tab change sets SR830-1's harmonic
+        h.mainframe = rtm.Mainframe()
+        panel.rte_controllers["matrix"].instrument = h.mainframe
+        h.output, h.switched, h.hook = 0, [], None
+        real_query = panel._ppms_query_numbers
+        panel._ppms_query_numbers = lambda key, command, count, *more, **named: [float(h.output)] if command == "OUTP?" else real_query(key, command, count, *more, **named)
+        real_write = h.mainframe.write
+
+        def write(message):
+            if "exclusiveclose" in message:
+                h.switched.append((message, panel.ppms_field_scan_running, len(h.configured)))
+            real_write(message)
+        h.mainframe.write = write
+
+        def sample(lockins):
+            stage, field = h.stage.last_state["angle_deg"], abs(h.gauss.field_g())
+            pad = next((COLUMN_OF[channel[2:]] for channel in h.mainframe.closed if channel[1] == "1"), None)
+            if h.hook:
+                h.hook(pad)
+            a, t = math.radians(-stage - self.ALPHA0[pad]), h.truth
+            current = float(panel.ppms_transport_current_var.get()) * 1e-3
+            second = (t["rahe"] * self.H_DL[pad] / 2.0 / (field + t["hk"]) * math.cos(a) + t["rphe"] * t["h_fl"] / field * math.cos(2 * a) * math.cos(a)
+                      + (t["rphe"] * self.H_DLZ[pad] / field + 2e-6) * math.cos(2 * a) + 3e-4) * current
+            return {"sr830_8_y_v": second, "sr830_8_x_v": current * (0.2 + t["rphe"] * math.sin(2 * a)), "sr830_8_r_v": 1e-6, "sr830_8_theta_deg": 5.0, "sr830_8_reference_valid": True}
+        panel._acquire_ppms_first_point = lambda frequency, lockins, duration: (sample(lockins), 2)
+        panel._average_ppms_transport_sample = lambda frequency, lockins, duration: sample(lockins)
+        # The page's own numbers are the truth's, and every field of the small test magnet is in the lines.
+        panel.rte_auto_rahe.set(str(h.truth["rahe"]))
+        panel.rte_auto_hk.set(str(h.truth["hk"]))
+        for name, value in (("RTE_AUTO_LINE_MIN_FIELD_OE", 5.0), ("RTE_AUTO_SPIKE_MIN_V", 1.0)):
+            guard = patch.object(app, name, value)
+            guard.start()
+            self.addCleanup(guard.stop)
+        return h
+
+    # The inherited tests are Auto-SHHV-1I's and run in test_rt_auto_shhv.
+    @staticmethod
+    def summary(h):
+        found = [path for path in Path(h.folder.name).iterdir() if path.suffix == ".json"]
+        assert len(found) == 1, found
+        return json.loads(found[0].read_text(encoding="utf-8"))
+
+    def test_the_four_directions_run_with_one_question_and_give_their_torques(self):
+        h = self.make_four()
+        panel = h.panel
+        before = [variable.get() for variable in panel._rte_auto_boxes()]
+        self.press(h)
+        h.showerror.assert_not_called()
+        self.assertEqual(h.said, [])
+        self.assertEqual((h.askyesno.call_count, app.filedialog.askdirectory.call_count), (1, 1))
+        self.assertEqual(h.asked[0][0], FOUR)
+        self.assertIn("I+ on pad 11, 12, 13, 14", h.asked[0][3])
+        self.assertIn("with the 6221 output read as off", h.asked[0][1])
+        # The relays: four times, never during a scan, each before that direction's four scans.
+        self.assertEqual([(running, scans) for _message, running, scans in h.switched], [(False, 0), (False, 4), (False, 8), (False, 12)])
+        self.assertEqual([message.split('"')[1] for message, *_ in h.switched],
+                         [",".join(f"1{row}{ {'11': '11', '12': '01', '13': '13', '14': '16'}[pad]}" for row, pad in enumerate(pads, 1)) for pads in app.RTE_WIRING_CHOICES])
+        # The user's folders: <cross>/11I+/AutoSHHV_<time>/..., the summary beside them.
+        root = Path(h.folder.name)
+        self.assertEqual(sorted(path.name for path in root.iterdir() if path.is_dir()), [f"{pad}I+" for pad in PADS])
+        for pad, pads in zip(PADS, app.RTE_WIRING_CHOICES):
+            made = list((root / f"{pad}I+").iterdir())
+            self.assertEqual(len(made), 1)
+            self.assertRegex(made[0].name, r"^AutoSHHV_\d{8}_\d{6}")
+            runs = [path for path in made[0].iterdir() if path.is_dir()]
+            self.assertEqual(sorted(path.name[:4] for path in runs), ["PHE_", "SHHV", "SHHV", "SHHV"])
+            self.assertEqual(sum(path.name.startswith("AutoSHHV_fit_") for path in made[0].iterdir()), 1)
+            for run in runs:
+                prepared = json.loads((run / f"{run.name}.log").read_text(encoding="utf-8").splitlines()[0])
+                self.assertEqual(prepared["measurement"], FOUR)
+                header, first = (run / f"{run.name}.csv").read_text(encoding="utf-8-sig").splitlines()[:2]
+                row = dict(zip(header.split(","), first.split(",")))
+                self.assertEqual(tuple(row[name] for name in app.K3706_PAD_COLUMNS), pads)
+        # The torques put in come out, direction by direction, with α0 found from the scans.
+        summary = self.summary(h)
+        self.assertTrue(summary["complete"])
+        per_oe = app.rte_auto_xi_per_oe(1.0, 6.0, 1.5)
+        for found, pads in zip(summary["directions"], app.RTE_WIRING_CHOICES):
+            pad = pads[0]
+            self.assertEqual((found["I_plus"], found["I_minus"], found["V_plus"], found["V_minus"]), pads)
+            self.assertEqual(found["alpha0_deg"], self.ALPHA0[pad], pad)
+            self.assertAlmostEqual(found["H_DL_oe"], self.H_DL[pad], delta=0.02, msg=pad)
+            self.assertAlmostEqual(found["xi_DL"], self.H_DL[pad] * per_oe, delta=0.01, msg=pad)
+            self.assertAlmostEqual(found["H_DLz_oe"], self.H_DLZ[pad], delta=0.002, msg=pad)
+            self.assertAlmostEqual(found["xi_z"], self.H_DLZ[pad] * per_oe, delta=0.001, msg=pad)
+        # Afterwards: the boxes are the user's, the line says how it ended, the last wiring stays applied.
+        self.assertEqual([variable.get() for variable in panel._rte_auto_boxes()], before)
+        self.assertEqual(panel.rte_auto_now.get(), "Finished: the four directions and the summary are saved")
+        self.assertEqual(panel.rte_auto_whole.get(), "100 %")
+        self.assertIsNone(panel.rte_four)
+        self.assertEqual(panel.rte_wiring, {"I+": "14", "I-": "12", "V+": "13", "V-": "11"})
+        self.assertTrue(any(line.startswith("I+ 12 (2 of 4): Step 2/3") for line in h.lines))
+        self.on_their_threads(h)
+        # A new α0 fits all four again; a click shows a direction in the other plots.
+        panel.rte_auto_alpha0.set("45")
+        panel._rte_auto_refit()
+        self.assertEqual([value["alpha0_deg"] for value in panel._rte_four_values()], [45.0, 135.0, -135.0, -45.0])
+        panel.rte_auto_alpha0.set("")
+        panel._rte_auto_refit()
+        for value, pad in zip(panel._rte_four_values(), PADS):
+            self.assertAlmostEqual(value["H_DL_oe"], self.H_DL[pad], delta=0.02)
+        with patch.object(panel.rte_four_canvases[0], "winfo_width", lambda: 492, create=True):
+            panel._rte_four_pick(Mock(x=76 + 150))
+        self.assertEqual(panel.rte_auto_data["pads"][0], "12")
+        # Each tab shows its own run.
+        self.pump(h)
+        self.assertTrue(panel.rte_set_measurement("Auto-SHHV-1I"))
+        self.pump(h)
+        self.assertIsNone(panel.rte_auto_data)
+        self.assertEqual(panel.rte_auto_now.get(), app.RTE_AUTO_START_TEXT)
+        self.assertTrue(all(box.grid_removed for box in panel.rte_four_boxes if hasattr(box, "grid_removed")))
+        self.assertTrue(panel.rte_set_measurement(FOUR))
+        self.assertEqual(panel.rte_auto_data["pads"][0], "12")
+        self.assertEqual(panel.rte_auto_now.get(), "Finished: the four directions and the summary are saved")
+
+    def test_stop_ends_the_whole_run_and_keeps_the_directions_done(self):
+        h = self.make_four()
+
+        def hook(pad):
+            if pad == "12" and not h.panel.ppms_field_scan_stop_event.is_set():
+                h.panel.ppms_field_scan_stop_event.set()
+        h.hook = hook
+        self.press(h)
+        self.assertEqual(len(h.switched), 2)
+        self.assertIsNone(h.panel.rte_four)
+        self.assertIn("I+ 12 (2 of 4): Workflow ended: Stop", h.panel.rte_auto_now.get())
+        self.assertRegex(h.panel.rte_auto_whole.get(), r"^2\d %, ended$")
+        summary = self.summary(h)
+        self.assertEqual((summary["complete"], [found["I_plus"] for found in summary["directions"]]), (False, ["11"]))
+        # And it can be started again.
+        h.hook = None
+        self.press(h)
+        self.assertEqual(h.panel.rte_auto_now.get(), "Finished: the four directions and the summary are saved")
+
+    def test_stop_before_the_first_scan_ends_it(self):
+        h = self.make_four()
+        real = h.panel._rte_matrix_apply
+
+        def pressed(**options):
+            real(**options)
+            h.panel._rte_auto_button_pressed()
+        h.panel._rte_matrix_apply = pressed
+        self.press(h)
+        self.assertEqual((len(h.switched), h.configured), (1, []))
+        self.assertIn("pressed while the wiring was set", h.panel.rte_auto_now.get())
+
+    def test_the_relays_do_not_switch_with_a_source_on_or_when_not_confirmed(self):
+        for case in ("on", "stuck"):
+            with self.subTest(case=case):
+                h = self.make_four()
+                if case == "on":
+                    h.output = 1
+                else:
+                    h.mainframe.stuck = True
+                self.press(h)
+                self.assertEqual(len(h.switched), 0 if case == "on" else 1)
+                self.assertEqual(h.configured, [], "no scan")
+                self.assertIsNone(h.panel.__dict__.get("rte_auto"))
+                self.assertIn("ended: the wiring was not set", h.panel.rte_auto_now.get())
+                self.assertEqual(len(h.said), 1)
+
+    def test_a_missing_3706a_or_6221_is_said_at_the_start(self):
+        for key, words in (("matrix", "the 3706A is not connected"), ("6221", "the 6221 is not connected")):
+            with self.subTest(key=key):
+                h = self.make_four()
+                if key == "matrix":
+                    h.panel.rte_controllers["matrix"].instrument = None
+                else:
+                    h.panel.ppms_instrument_controllers["6221"].connected = False
+                    with self.assertRaisesRegex(RuntimeError, words):       # the page's own check speaks first at the button
+                        h.panel._rte_wiring_check()
+                    continue
+                h.panel._rte_start_pressed()
+                self.assertIn(words, str(h.showerror.call_args[0][1]))
+                self.assertEqual(h.askyesno.call_count, 0)
+
+
+for name in [name for name in dir(auto.TheWorkflow) if name.startswith("test") and name not in vars(TheFourDirections)]:
+    setattr(TheFourDirections, name, None)
+
+if __name__ == "__main__":
+    unittest.main()

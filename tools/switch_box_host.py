@@ -14,6 +14,10 @@ taken over by merging its branch and running tools/extract_app.py again.  In her
   scan, those of the automatic workflows too, and a scan whose pads are not the applied ones is not run;
 * the soldering: pad 12 is on column 1 (COLUMNS pin 34) and pad 14 on column 16 (pin 45), because pins 11 and 13 leave no
   room for a solder joint (user, 2026-12-29); the other pads are on the column of their number.  Pads 3 to 14 only.
+* Auto-SHHV-4I (user, 2026-12-30: "add a Auto-SHHV-4I module between Auto-SHHV and Auto-Switch-IP-FF. which is performing 11I+
+  to 14I+ four direction autoSHHV. and add two additional summary plots show four direction's unconventional torque efficiency
+  and damping-like torque efficiency pls.", and "rename before Auto-SHHV as Auto-SHHV-1I pls."): Transport_RT's Auto-SHHV
+  workflow, unchanged, once per wiring, the 3706A set and read back before each.  Both tabs share the page's controls and plots.
 """
 APP_NAME = "the SHHV & Switch page, with the wiring chosen on the 3706A,"
 # This program's own version; pyproject.toml must match.
@@ -25,6 +29,15 @@ RTE_WIRING_REQUIRED = True       # the inherited tests of Transport_RT's scans s
 # Pads of I+, I-, V+, V- (the order of K3706_LINES): 11I+_12V-_13I-_14V+ and the same turned by 90 degrees each time.
 RTE_WIRING_CHOICES = (("11", "13", "14", "12"), ("12", "14", "11", "13"), ("13", "11", "12", "14"), ("14", "12", "13", "11"))
 RTE_WIRING_COLORS = {"I+": "#d85a30", "I-": "#d85a30", "V+": "#0f8a5f", "V-": "#0f8a5f"}
+# The two Auto-SHHV tabs; the files of their scans keep their names (SHHV_..., PHE_..., AutoSHHV_...).
+RTE_FOUR_TAB = "Auto-SHHV-4I"
+RTE_AUTO_TABS = ("Auto-SHHV-1I", "Auto-SHHV-4I")
+RTE_DEFAULT_MEASUREMENT = "Auto-SHHV-1I"
+RTE_MATRIX_TABS = ("Auto-SHHV-1I", "Auto-SHHV-4I")
+RTE_RUN_NAMES = {"Auto-SHHV-1I": "SHHV", "Auto-SHHV-4I": "SHHV"}
+# From one wiring to the next the current turns 90 deg clockwise (pads 11, 12, 13, 14 clockwise on every cross), so Fit α0 = 90 deg - its direction grows by this.
+RTE_FOUR_TURN_DEG = 90.0
+RTE_FOUR_PLOTS = (("Damping-like torque efficiency ξ_DL vs current direction", "xi_DL", "ξ_DL", 3), ("Unconventional torque efficiency ξ_z (spins along z) vs current direction", "xi_z", "ξ_z", 4))
 RTE_WIRING_SOURCES = {"I+": "6221 HI (centre)", "I-": "6221 LO (inner shield)", "V+": "SR830 A (centre)", "V-": "SR830 B (centre)"}
 # The column of the 3730 each pad is soldered to, and the pins of the card's two connectors (HI only; Series 3700 User's
 # Manual 3700S-900-01 Rev. C, Fig. 9-42).
@@ -103,6 +116,11 @@ SOURCE_REPLACE = (
     def _rte_wiring_text(pads):
         return ', '.join(f"{name} {pads[name] or '-'}" for name, _row in K3706_LINES)
     def _rte_wiring_check(self):
+        if self._rte_four_shown() and not self._rte_auto_launching():      # it sets the wirings itself; each of its scans is checked below
+            problem = self._rte_four_problem()
+            if problem:
+                raise RuntimeError(f'{RTE_FOUR_TAB} sets the wiring itself, but {problem}. Connect it first (the 3706A in the {RTE_WIRING_TAB} tab).')
+            return
         problem = self._rte_wiring_problem() if RTE_WIRING_REQUIRED else None
         if problem:
             app = self.parent_app
@@ -156,9 +174,249 @@ SOURCE_REPLACE = (
             for pad in closed:
                 canvas.create_oval(x_of[pad] - 0.6 * size, y - 0.6 * size, x_of[pad] + 0.6 * size, y + 0.6 * size, fill='#c00000', outline='')
         canvas.create_text((left + right) / 2, height - 0.4 * line_px, text='Red dot: closed, as the 3706A reports.  Dashed ring: chosen, not applied yet.', font=plain, fill='#5f6b76')
+    # ---- Auto-SHHV-4I: the Auto-SHHV workflow once per wiring.  rte_four is there while it runs (number: which wiring);
+    # rte_four_results are the finished directions' data, each as Auto-SHHV's rte_auto_data with its pads and folder.
+    def _rte_four_build(self, frame):
+        self.rte_four_boxes, self.rte_four_canvases = [], []
+        for row, (title, *_rest) in enumerate(RTE_FOUR_PLOTS, 1):
+            box = ttk.LabelFrame(frame, text=title, padding=2)
+            if isinstance(box, tk.Widget):
+                box.configure(labelwidget=rte_subscript_label(box, title, 'TLabelframe.Label', level=True))
+            box.grid(row=row, column=3, sticky='nsew')
+            box.rowconfigure(0, weight=1)
+            box.columnconfigure(0, weight=1)
+            canvas = tk.Canvas(box, height=PPMS_PLOT_ROW_MIN_HEIGHT_PX, width=300, background='white', highlightthickness=0)
+            canvas.grid(row=0, column=0, sticky='nsew')
+            canvas.bind('<Configure>', lambda _event: self._rte_auto_request_redraw())
+            canvas.bind('<Button-1>', self._rte_four_pick)
+            box.grid_remove()
+            self.rte_four_boxes.append(box)
+            self.rte_four_canvases.append(canvas)
+    def _rte_four_shown(self) -> bool:
+        return self.__dict__.get('rte_measurement') == RTE_FOUR_TAB
+    def _rte_four_tab(self, tab):
+        # Each of the two tabs shows its own last run: its data and its status line are put aside when the other is chosen.
+        state = self.__dict__
+        was = state.get('rte_four_tab_shown')
+        if tab not in RTE_AUTO_TABS or tab == was:
+            return
+        self.rte_four_tab_shown = tab
+        self.rte_auto_side.configure(text=tab)
+        frame, four = state.get('rte_auto_plot_frame'), tab == RTE_FOUR_TAB
+        if frame is not None:
+            for box in self.rte_four_boxes:
+                (box.grid if four else box.grid_remove)()
+            frame.columnconfigure(3, weight=int(four), uniform='rte_auto_plots' if four else '')
+        if was is None:
+            return
+        kept = state.setdefault('rte_four_kept', {})
+        kept[was] = (state.get('rte_auto_data'), state.get('rte_auto_parts'), self.rte_auto_now.get(), self.rte_auto_whole.get())
+        self.rte_auto_data, self.rte_auto_parts, now, whole = kept.get(tab) or (None, None, '', '')
+        self.rte_auto_fit_shown = None
+        self._rte_auto_show()
+        if now:
+            self.rte_auto_now.set(now)
+            self.rte_auto_whole.set(whole)
+        self._rte_auto_refit()      # Fit α0 is one box for both tabs: it may have been typed on the other
+    def _rte_four_problem(self):
+        source = self.ppms_instrument_controllers.get('6221')
+        return ('the 3706A is not connected' if not self.rte_controllers['matrix'].connected else
+                'the 6221 is not connected, so its output cannot be read before the relays switch' if source is None or not source.connected else None)
+    def _rte_four_wire(self):
+        # Before a direction's first scan: its pads on the 3706A (the sources' outputs read as off first), read back, then the scans.
+        auto, four = self.__dict__.get('rte_auto'), self.__dict__.get('rte_four')
+        if not auto or not four or auto['step'] or auto.get('wiring'):
+            return
+        if self.closing or self.rte_closed or not self._rte_four_shown():
+            self._rte_auto_end(f'ended: the {RTE_FOUR_TAB} tab was left')
+            return
+        if self._rte_auto_stop_pressed():
+            self._rte_auto_end('ended: Stop, an OFF button or Stop stage was pressed before the wiring was set')
+            return
+        if self.ppms_environment_busy or self.ppms_field_scan_running:
+            self.root.after(RTE_AUTO_WATCH_MS, self._rte_four_wire)
+            return
+        problem = self._rte_four_problem()
+        if problem:
+            self._rte_auto_end(f'ended: {problem}')
+            return
+        for variable, pad in zip(self.rte_matrix_pad_vars, RTE_WIRING_CHOICES[four['number']]):
+            variable.set(pad)
+        auto['wiring'] = 'asked'
+        def wired(_result):
+            auto['wiring'] = 'set'
+            if self.__dict__.get('rte_auto') is not auto:
+                return
+            wrong = self._rte_wiring_problem()
+            if self._rte_auto_stop_pressed():
+                self._rte_auto_end('ended: Stop, an OFF button or Stop stage was pressed while the wiring was set')
+            elif wrong:
+                self._rte_auto_end(f'ended: {wrong}')
+            else:
+                self._rte_auto_next()
+        def not_wired(error):
+            auto['wiring'] = 'failed'
+            if self.__dict__.get('rte_auto') is auto:
+                self._rte_auto_end(f'ended: the wiring was not set ({error})')
+        self._rte_matrix_apply(then=wired, not_done=not_wired)
+        if auto['wiring'] == 'asked' and not self.ppms_environment_busy:
+            self._rte_auto_end('ended: the wiring was not set')
+    def _rte_four_next(self, auto) -> bool:
+        # A direction is complete: keep it, save the summary, go on with the next wiring.  False: that was the last one.
+        four = self.__dict__.get('rte_four')
+        if not four:
+            return False
+        self.rte_auto_data.update(pads=RTE_WIRING_CHOICES[four['number']], folder=auto['folder'])
+        four['results'].append(self.rte_auto_data)
+        try:
+            self._rte_four_save(four)
+            self._rte_four_draw()
+        except Exception as error:
+            self.thread_log(f'{RTE_FOUR_TAB}: the summary could not be made ({error!r}); every direction has its own fit file')
+        if four['number'] + 1 >= len(RTE_WIRING_CHOICES) or self.closing or self.rte_closed:
+            return False
+        four['number'] += 1
+        self.rte_auto = None
+        self._rte_auto_begin(four['folder'], *four['plan'], saved=auto['saved'])
+        if self.__dict__.get('rte_auto') is None:
+            self.rte_auto = auto
+            self._rte_auto_end('ended: the folder of the next direction could not be made')
+        return True
+    def _rte_four_show(self, said, ended):
+        # The status line and the bar count all four directions; the three steps are the present direction's.
+        four = self.__dict__.get('rte_four')
+        if not four:
+            return
+        own, count = said.get('own') or said, len(RTE_WIRING_CHOICES)
+        whole = (four['number'] + own['whole']) / count
+        if ended == 'completed':
+            now = 'Finished: the four directions and the summary are saved'
+        else:
+            now = 'setting the wiring on the 3706A' if not ended and not (self.__dict__.get('rte_auto') or {}).get('step') else self.rte_auto_now.get()
+            now = f"I+ {RTE_WIRING_CHOICES[four['number']][0]} ({four['number'] + 1} of {count}): {now}"
+        self.rte_auto_parts = dict(own, own=own, now=now, whole=whole, whole_text=f'{100 * whole:.0f} %' + (', ended' if ended and ended != 'completed' else ''))
+        self.rte_auto_now.set(now)
+        self.rte_auto_whole.set(self.rte_auto_parts['whole_text'])
+        self.rte_auto_bar.configure(value=100 * whole)
+    def _rte_four_each(self, work):
+        shown = self.__dict__.get('rte_auto_data')
+        try:
+            for data in self.__dict__.get('rte_four_results') or ():
+                self.rte_auto_data = data
+                work(data)
+        finally:
+            self.rte_auto_data = shown
+    def _rte_four_refit(self):
+        def again(_data):
+            self._rte_auto_fit_fields()
+            self._rte_auto_fit_rphe()
+        self._rte_four_each(again)
+    def _rte_four_values(self) -> list:
+        found = []
+        def one(data):
+            lines, fits = self._rte_auto_lines(), data.get('fits') or []
+            current = sum(fit['current_ma'] for fit in fits) / len(fits) if fits else None
+            found.append(dict(dict(zip(('I_plus', 'I_minus', 'V_plus', 'V_minus'), data['pads'])), folder=data['folder'], alpha0_deg=self._rte_auto_alpha0(), alpha0_warning=self._rte_auto_alpha0_warning() or None,
+                              current_2w_rms_ma=current, R_PHE_ohm=data.get('rphe_ohm'), **{key: lines[key] for key in ('H_DL_oe', 'H_DL_se_oe', 'xi_DL', 'xi_DL_se', 'H_FL_plus_Oe_oe', 'H_FL_plus_Oe_se_oe')},
+                              **rte_four_z(fits, data.get('rphe_ohm'), current, self._rte_auto_number(self.rte_auto_ms), self._rte_auto_number(self.rte_auto_py), **self._rte_auto_stack_numbers())))
+        self._rte_four_each(one)
+        return found
+    def _rte_four_save(self, four):
+        path = Path(four['folder']) / f"AutoSHHV-4I_{four['stamp']}.json"
+        summary = dict(program=f'Transport_RT_Switch_box, {RTE_FOUR_TAB}', sample=self.rte_auto_sample.get(), complete=len(four['results']) == len(RTE_WIRING_CHOICES),
+                       damping_like='xi_DL from A / R_AHE against 1 / (H_k + H), slope H_DL / 2, free intercept', unconventional='xi_z (spins along z) from C / R_PHE against 1 / H, slope H_DLz, free intercept',
+                       line_min_field_oe=RTE_AUTO_LINE_MIN_FIELD_OE, R_AHE_ohm=self._rte_auto_number(self.rte_auto_rahe), mu0Hk_oe=self._rte_auto_number(self.rte_auto_hk), Py_mu0Ms_T=self._rte_auto_number(self.rte_auto_ms),
+                       Py_thickness_nm=self._rte_auto_number(self.rte_auto_py), Jc_inputs=self._rte_auto_stack_numbers(), directions=self._rte_four_values())
+        path.write_text(json.dumps(summary, indent=1), encoding='utf-8')
+        self.thread_log(f"{RTE_FOUR_TAB}: {len(four['results'])} of {len(RTE_WIRING_CHOICES)} directions done; summary saved in {path}")
+    def _rte_four_draw(self):
+        if not self._rte_four_shown() or self.__dict__.get('rte_four_canvases') is None:
+            return
+        values, results = self._rte_four_values(), self.__dict__.get('rte_four_results') or ()
+        shown = next((index for index, data in enumerate(results) if data is self.__dict__.get('rte_auto_data')), None)
+        warning = rte_four_alpha0_warning(values)
+        for canvas, (_title, key, name, digits) in zip(self.rte_four_canvases, RTE_FOUR_PLOTS):
+            rte_four_draw_plot(canvas, [(value[key], value[key + '_se']) for value in values], name, digits, self._draw_plot_grid, warning, shown)
+    def _rte_four_pick(self, event):       # after the run, a click on a direction: the other plots show it
+        results, canvas = self.__dict__.get('rte_four_results') or (), self.rte_four_canvases[0]
+        left, right = RTE_FOUR_MARGINS[:2]
+        index = int((event.x - left) / max(1, canvas.winfo_width() - left - right) * len(RTE_WIRING_CHOICES)) if event.x >= left else -1
+        if self.__dict__.get('rte_auto') or not 0 <= index < len(results):
+            return
+        self.rte_auto_data, self.rte_auto_fit_shown = results[index], None
+        self._rte_auto_redraw()
     def _rte_build_matrix_rows(self, instruments):
 """),
 )
+
+RTE_FOUR_MARGINS = (76, 16, 24, 74)      # left, right, top, bottom
+
+
+def rte_four_z(fits, rphe_ohm, current_ma, ms_t=None, py_nm=None, **stack) -> dict:
+    """The unconventional torque of one direction: C / R_PHE = H_DLz / H + constant (the analysis scripts' shhv_hdlz_limit.py: a
+    torque grows as 1/H, the thermal, wiring and instrument parts do not), the same fields, line, errors and ξ per Oe as the
+    damping-like one's: rte_auto_lines with C for A, R_PHE for R_AHE and no H_k; its H_DL is twice the slope, H_DLz the slope."""
+    lines = rte_auto_lines([dict(fit, A=fit["C"], A_se=fit["C_se"]) for fit in fits], rphe_ohm, 0.0, None, current_ma, ms_t, py_nm, **stack)
+    return {new: None if lines[old] is None else lines[old] / 2.0 for new, old in (("H_DLz_oe", "H_DL_oe"), ("H_DLz_se_oe", "H_DL_se_oe"), ("xi_z", "xi_DL"), ("xi_z_se", "xi_DL_se"))}
+
+
+def rte_four_alpha0(typed, turn_deg) -> float:
+    """The typed Fit α0 (that of I+ 11) turned to a direction's own, in (-180, 180]."""
+    return typed if not turn_deg else 180.0 - (180.0 - typed - turn_deg) % 360.0
+
+
+def rte_four_alpha0_warning(values) -> str:
+    """What to say when the directions' α0 are not 90° apart, or one does not suit its scans; else ""."""
+    if any(abs((value["alpha0_deg"] - values[0]["alpha0_deg"] - RTE_FOUR_TURN_DEG * index + 180.0) % 360.0 - 180.0) > 1.0 for index, value in enumerate(values)):
+        return "CHECK Fit α0, not 90° apart: " + ", ".join(f"{value['alpha0_deg']:g}°" for value in values)
+    wrong = [value["I_plus"] for value in values if value["alpha0_warning"]]
+    return f"CHECK Fit α0 of I+ {', '.join(wrong)}" if wrong else ""
+
+
+def rte_four_draw_plot(canvas, values, name, digits, grid, warning="", shown=None) -> None:
+    """One efficiency (value, standard error) for each current direction, the four places always there."""
+    if not callable(getattr(canvas, "create_line", None)) or not callable(getattr(canvas, "delete", None)):
+        return
+    canvas.delete("all")
+    width, height = canvas.winfo_width(), canvas.winfo_height()
+    if width <= 1 or height <= 1:
+        return
+    left, right, top, bottom = RTE_FOUR_MARGINS
+    plot_width, plot_height = max(1, width - left - right), max(1, height - top - bottom)
+    grid(canvas, left, top, plot_width, plot_height)
+    canvas.create_rectangle(left, top, left + plot_width, top + plot_height, outline="#444444")
+    rte_draw_subscript_text(canvas, left + plot_width / 2, height - 11, "Current direction (I+ → I-)")
+    rte_draw_subscript_text(canvas, 6, top + plot_height / 2, name, anchor="w")
+    to_x = lambda index: left + (index + 0.5) * plot_width / len(RTE_WIRING_CHOICES)
+    for index, pads in enumerate(RTE_WIRING_CHOICES):
+        canvas.create_text(to_x(index), top + plot_height + 13, text=f"{pads[0]} → {pads[1]}")
+    if warning:
+        canvas.create_text(left, 12, text=warning, fill="#c00000", anchor="w")
+    points = [(index, value, error or 0.0) for index, (value, error) in enumerate(values) if value is not None]
+    for index, (value, _error) in enumerate(values):
+        if value is None:
+            canvas.create_text(to_x(index), top + plot_height + 29, text="no fit", fill="#666666")
+    if not points:
+        if not values:
+            canvas.create_text(left + plot_width / 2, top + plot_height / 2, text="A point after each direction", fill="#666666")
+        return
+    y_min, y_max, y_ticks, y_step = nice_linear_ticks(min(0.0, *(value - error for _index, value, error in points)), max(0.0, *(value + error for _index, value, error in points)))
+    to_y = lambda value: top + (y_max - value) / (y_max - y_min) * plot_height
+    for value in y_ticks:
+        canvas.create_line(left - 4, to_y(value), left, to_y(value))
+        canvas.create_text(left - 7, to_y(value), text=format_nice_tick(value, y_step), anchor="e")
+    canvas.create_line(left, to_y(0.0), left + plot_width, to_y(0.0), fill="#888888", dash=(4, 3))
+    for index, value, error in points:
+        x, high, low = to_x(index), to_y(value + error), to_y(value - error)
+        canvas.create_line(x, high, x, low, fill="#1f5fa8", width=2)
+        for y in (high, low):
+            canvas.create_line(x - 5, y, x + 5, y, fill="#1f5fa8", width=2)
+        canvas.create_oval(x - 5, to_y(value) - 5, x + 5, to_y(value) + 5, fill="#1f5fa8", outline="#1f5fa8")
+        if index == shown:
+            canvas.create_oval(x - 9, to_y(value) - 9, x + 9, to_y(value) + 9, outline="#d32f2f", width=2)
+        canvas.create_text(x, top + plot_height + 29, text=f"{value:+.{digits}f}")
+        canvas.create_text(x, top + plot_height + 44, text=f"± {error:.{digits}f}", fill="#5f6670")
+
 
 REPLACE = {
     '"Transport_RT.py"': '"Transport_RT_Switch_box.py"',
@@ -209,4 +467,51 @@ REPLACE = {
     "                   f\"other channels are closed too ({', '.join(extra)})\" if extra else None)\n":
         "                   f\"other channels are closed too ({', '.join(extra)})\" if extra else\n"
         "                   'its pads are not the applied wiring' if RTE_WIRING_REQUIRED and {name: '+'.join(str(pad) for pad in pads) for name, pads in found.items()} != self.__dict__.get('rte_wiring') else None)\n",
+    # The two Auto-SHHV tabs.
+    '    "Auto-SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),\n': '    "Auto-SHHV-1I": ("Angle+Field", "Single-Angle", "Angle+Current"),\n    "Auto-SHHV-4I": ("Angle+Field", "Single-Angle", "Angle+Current"),\n',
+    '    "Auto-SHHV": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),\n':
+        '    "Auto-SHHV-1I": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),\n'
+        '    "Auto-SHHV-4I": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),\n',
+    "        shown = state.get('rte_measurement') if state.get('rte_measurement') in panels else ''\n":
+        "        self._rte_four_tab(state.get('rte_measurement'))\n        tab = RTE_AUTO_TABS[0] if state.get('rte_measurement') in RTE_AUTO_TABS else state.get('rte_measurement')\n        shown = tab if tab in panels else ''\n",
+    "        self.rte_auto_plot_frame = frame\n": "        self._rte_four_build(frame)\n        self.rte_auto_plot_frame = frame\n",
+    # Its own start: four times the time, the wiring said, and the cross's folder with 11I+ to 14I+ in it.
+    "    def _rte_auto_start(self):\n": "    def _rte_auto_start(self):\n        four = self._rte_four_shown()\n",
+    "        sweeps = (len(fields) + 3) * loops * trips": "        sweeps = (len(RTE_WIRING_CHOICES) if four else 1) * (len(fields) + 3) * loops * trips",
+    "            messagebox.showerror('Auto-SHHV', str(error), parent=self.root)\n            return\n        least_text": "            messagebox.showerror(self.rte_measurement, str(error), parent=self.root)\n            return\n        least_text",
+    "        if not self._ask_scan_start('Auto-SHHV', question,":
+        "        if four:\n"
+        "            pads = ', '.join(pads[0] for pads in RTE_WIRING_CHOICES)\n"
+        "            question = (f'{RTE_FOUR_TAB} runs the Auto-SHHV workflow below once for each current direction, I+ on pad {pads}. Before each one the program itself sets the pads on the 3706A, with the 6221 output read as off, and reads them back. '\n"
+        "                        f'A typed Fit α0 is that of I+ {RTE_WIRING_CHOICES[0][0]}; each next direction adds {RTE_FOUR_TURN_DEG:g}°. Each run goes into a folder 11I+, 12I+, 13I+ or 14I+ inside the folder chosen next, with one summary file beside them. '\n"
+        "                        'A direction that does not end well ends the whole run; the directions done are kept.\\n\\n') + question\n"
+        "            warning = f'The whole Auto-SHHV workflow is run once for each of I+ on pad {pads}; the program itself changes the wiring on the 3706A between them, with the 6221 output off.\\n\\n' + warning\n"
+        "        if not self._ask_scan_start(self.rte_measurement, question,",
+    "title='Auto-SHHV: folder to make the AutoSHHV_<date>_<time> folder in')\n        if not folder:\n            return\n":
+        "title=f'{RTE_FOUR_TAB}: the folder of the cross (11I+ to 14I+ are made in it)' if four else f'{self.rte_measurement}: folder to make the AutoSHHV_<date>_<time> folder in')\n        if not folder:\n            return\n"
+        "        plan = (step, fields_text, fields, current_text, current_1w)\n"
+        "        self.rte_four = dict(number=0, folder=folder, plan=plan, results=[], stamp=time.strftime('%Y%m%d_%H%M%S')) if four else None\n"
+        "        if four:\n            self.rte_four_results = self.rte_four['results']\n"
+        "        self._rte_auto_begin(folder, *plan)\n"
+        "        if self.__dict__.get('rte_auto') is None:\n            self.rte_four = None\n"
+        "    def _rte_auto_begin(self, folder, step, fields_text, fields, current_text, current_1w, saved=None):\n"
+        "        four = self.__dict__.get('rte_four')\n"
+        "        if four:\n            folder = Path(folder) / f\"{RTE_WIRING_CHOICES[four['number']][0]}I+\"\n",
+    "saved=[variable.get() for variable in self._rte_auto_boxes()], launching=False)\n        self.rte_auto_data = dict(pre=[], pre2=[], v2w={}, v1w=[], fits=[], rphe_ohm=None)\n":
+        "saved=saved or [variable.get() for variable in self._rte_auto_boxes()], launching=False)\n        self.rte_auto_data = dict(pre=[], pre2=[], v2w={}, v1w=[], fits=[], rphe_ohm=None, turn_deg=RTE_FOUR_TURN_DEG * four['number'] if four else 0.0)\n",
+    "centred on the 2ω maximum; runs in {folder}')\n        self._rte_auto_next()\n":
+        "centred on the 2ω maximum; runs in {folder}')\n        if four:\n            self.ppms_field_scan_stop_event.clear()\n            self.rte_stage_stop_event.clear()\n            self._rte_auto_show()\n            self._update_ppms_control_ui()\n"
+        "            self.root.after(RTE_AUTO_GAP_MS, self._rte_four_wire)\n            return\n        self._rte_auto_next()\n",
+    "            self._rte_asw_end(text, dialog)\n            return\n": "            self._rte_asw_end(text, dialog)\n            return\n        if text == 'completed' and self._rte_four_next(auto):\n            return\n",
+    "            self._rte_auto_show(text)\n        finally:\n            self.rte_auto = None\n": "            self._rte_auto_show(text)\n        finally:\n            self.rte_auto = self.rte_four = None\n",
+    "            label.configure(foreground=RTE_AUTO_STATE_COLOURS[said['states'][index]])\n    @staticmethod\n    def _rte_auto_scan_number":
+        "            label.configure(foreground=RTE_AUTO_STATE_COLOURS[said['states'][index]])\n        self._rte_four_show(said, ended)\n    @staticmethod\n    def _rte_auto_scan_number",
+    # The fit: α0 of the direction, all finished directions fitted again with a new α0, the summary plots.
+    "        value = self._rte_auto_number(self.__dict__.get('rte_auto_alpha0'))\n        if value is not None:\n            return value\n":
+        "        value = self._rte_auto_number(self.__dict__.get('rte_auto_alpha0'))\n        if value is not None:\n            return rte_four_alpha0(value, (self.__dict__.get('rte_auto_data') or {}).get('turn_deg'))\n",
+    "                self._rte_auto_fit_rphe()\n        self._rte_auto_redraw()\n    def _rte_auto_stack_numbers": "                self._rte_auto_fit_rphe()\n        self._rte_four_refit()\n        self._rte_auto_redraw()\n    def _rte_auto_stack_numbers",
+    "        self._rte_auto_draw_fit(field_colors)\n    def _rte_auto_shown_fit": "        self._rte_auto_draw_fit(field_colors)\n        self._rte_four_draw()\n    def _rte_auto_shown_fit",
+    "    def _rte_matrix_apply(self, open_all=False):\n": "    def _rte_matrix_apply(self, open_all=False, then=None, not_done=None):\n",
+    "            self.rte_connections['matrix'].set('Not confirmed')\n            self._rte_wiring_show()\n        self._rte_submit(switch, switched, failed=failed)\n":
+        "            self.rte_connections['matrix'].set('Not confirmed')\n            self._rte_wiring_show()\n            if not_done is not None:\n                not_done(_error)\n        self._rte_submit(switch, switched, then=then, failed=failed)\n",
 }

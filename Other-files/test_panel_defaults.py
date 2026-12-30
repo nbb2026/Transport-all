@@ -394,7 +394,7 @@ class SHHVConnectionColumnsTests(unittest.TestCase):
             self.app.root.update()
         self.assertEqual(self.app.rte_panel.rte_measurement, "SHHV")
         def back():
-            notebook.select([notebook.tab(tab, "text") for tab in notebook.tabs()].index("Auto-SHHV"))
+            notebook.select([notebook.tab(tab, "text") for tab in notebook.tabs()].index("Auto-SHHV-1I"))
             for _ in range(4):
                 self.app.root.update()
         self.addCleanup(back)           # the other tests of the class find the start-up tab as it was

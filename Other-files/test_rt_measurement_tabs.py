@@ -24,7 +24,8 @@ MEASUREMENTS = {
     "NLH": ("Current",),
     "AHE": ("Field", "Field+Angle", "Field+Current"),
     "Switch-OOP": ("Switch", "Switch-loop", "Switch2"),
-    "Auto-SHHV": ("Angle+Field", "Single-Angle", "Angle+Current"),
+    "Auto-SHHV-1I": ("Angle+Field", "Single-Angle", "Angle+Current"),
+    "Auto-SHHV-4I": ("Angle+Field", "Single-Angle", "Angle+Current"),
     "Auto-Switch-IP-FF": ("Angle+Field", "Field", "Switch", "Switch-loop"),
     "Auto-Switch-OOP": ("Field", "Switch", "Switch-loop"),
     "Auto-Switch-OOP-FF": ("Field", "Switch", "Switch-loop"),
@@ -63,18 +64,18 @@ class TheTabs(unittest.TestCase):
             self.root.update()
 
     def test_1_the_tabs_are_the_measurements_then_the_log_and_it_starts_on_shhv(self):
-        self.assertEqual(self.titles(), ("Wiring", "PHE", "SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP", "Auto-SHHV", "Auto-Switch-IP-FF", "Auto-Switch-OOP", "Auto-Switch-OOP-FF", "Log"))
+        self.assertEqual(self.titles(), ("Wiring", "PHE", "SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP", "Auto-SHHV-1I", "Auto-SHHV-4I", "Auto-Switch-IP-FF", "Auto-Switch-OOP", "Auto-Switch-OOP-FF", "Log"))
         notebook = self.a.notebook
         # The wiring first (user, 2026-12-29); Transport_RT opens on Auto-SHHV, the measurement chosen here too.
         self.assertEqual(notebook.select(), str(self.a.rte_wiring_tab))
         self.assertEqual(notebook.tab("current", "text"), "Wiring")
-        self.assertEqual(self.a.rte_panel.rte_measurement, "Auto-SHHV")
+        self.assertEqual(self.a.rte_panel.rte_measurement, "Auto-SHHV-1I")
 
     def test_2_choosing_a_tab_brings_the_one_page_there_with_its_scans(self):
         notebook, panel = self.a.notebook, self.a.rte_panel
         for name in ("PHE", "Switch-OOP", "AHE", "Switch-IP", "SSE", "NLH", "SHHV"):
             self.choose(name)
-            self.assertEqual(self.titles(), ("Wiring", "PHE", "SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP", "Auto-SHHV", "Auto-Switch-IP-FF", "Auto-Switch-OOP", "Auto-Switch-OOP-FF", "Log"), name)
+            self.assertEqual(self.titles(), ("Wiring", "PHE", "SHHV", "SSE", "Switch-IP", "NLH", "AHE", "Switch-OOP", "Auto-SHHV-1I", "Auto-SHHV-4I", "Auto-Switch-IP-FF", "Auto-Switch-OOP", "Auto-Switch-OOP-FF", "Log"), name)
             self.assertEqual(notebook.select(), str(self.a.rte_panel_tab), name)
             self.assertEqual(notebook.tab("current", "text"), name)
             self.assertEqual(panel.rte_measurement, name)

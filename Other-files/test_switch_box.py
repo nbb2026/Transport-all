@@ -84,7 +84,7 @@ class TheGate(unittest.TestCase):
 
     def starts(self, panel):
         yield "SHHV", panel.start_ppms_field_scan
-        yield "Auto-SHHV", panel._rte_start_pressed
+        yield "Auto-SHHV-1I", panel._rte_start_pressed
         for tab in app.RTE_ASW_TABS:
             yield tab, panel._rte_start_pressed
 

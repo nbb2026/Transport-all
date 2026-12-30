@@ -911,9 +911,9 @@ class TheWorkflow(ete.EndToEnd):
         h = self.make_switch()
         panel = h.panel
         shown = lambda widget: not widget.grid_removed
-        workflows = {"Auto-SHHV": (panel.rte_auto_panel, panel.rte_auto_plot_frame), **{tab: (own.panel, own.plot_frame) for tab, own in panel.rte_asw_tabs.items()}}
+        workflows = {"Auto-SHHV-1I": (panel.rte_auto_panel, panel.rte_auto_plot_frame), **{tab: (own.panel, own.plot_frame) for tab, own in panel.rte_asw_tabs.items()}}
         self.assertEqual(len(workflows), 4)
-        for name in ("Auto-Switch-IP-FF", "Auto-Switch-OOP-FF", "Auto-SHHV", "SSE", "Auto-Switch-OOP-FF", "Auto-Switch-IP-FF"):
+        for name in ("Auto-Switch-IP-FF", "Auto-Switch-OOP-FF", "Auto-SHHV-1I", "SSE", "Auto-Switch-OOP-FF", "Auto-Switch-IP-FF"):
             self.assertTrue(panel.rte_set_measurement(name))
             self.pump(h)
             self.assertEqual({tab: [shown(widget) for widget in widgets] for tab, widgets in workflows.items()}, {tab: [tab == name] * 2 for tab in workflows}, name)

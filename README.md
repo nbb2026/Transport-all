@@ -85,9 +85,9 @@ beside the exe. Tests: `test_update_bat.py`.
 
 ## What is in the window
 
-The first nine tabs are the measurements; each offers its own scans in the
+After Wiring, the tabs are the measurements; each offers its own scans in the
 Scan box (user, 2026-11-27; SSE since 2026-12-02; in this order since 2026-12-28, the four Auto tabs
-together left of Log; user):
+together left of Log; user; the second Auto-SHHV tab since 2026-12-30):
 
 | Tab | Scans |
 |---|---|
@@ -98,7 +98,8 @@ together left of Log; user):
 | **NLH** | Current |
 | **AHE** | Field, Field+Angle, Field+Current |
 | **Switch-OOP** | Switch, Switch-loop, Switch2 |
-| **Auto-SHHV** | one button: the SHHV workflow (below) |
+| **Auto-SHHV-1I** | one button: the SHHV workflow for the applied wiring (below; named Auto-SHHV before 2026-12-30) |
+| **Auto-SHHV-4I** | one button: the same workflow for I+ on pad 11, 12, 13 and 14, one after another (below) |
 | **Auto-Switch-IP-FF** | one button: PHE, two SSE sweeps, Switch, Switch-loop (below) |
 | **Auto-Switch-OOP** | as Auto-Switch-OOP-FF, with the pulses sent in assist fields in the plane (below) |
 | **Auto-Switch-OOP-FF** | one button: OOP/IP angle, AHE, Switch, Switch-loop (below) |
@@ -119,6 +120,22 @@ it; the picked one shows ✓). A blank file name is then `SSE_H∥I_<date>_<time
 ("|" cannot be in a Windows file name; ∥ and ⊥ can). The buttons send nothing to the stage. Since the
 same day no tab shows Set stage 0° or "(N steps/°)" (user: "delete the set stage 0 button and the (10000
 steps/degree) in all module in RT program."); the stage's zero is the one the controller keeps.
+
+**Auto-SHHV-4I** (user, 2026-12-30: "add a Auto-SHHV-4I module between Auto-SHHV and Auto-Switch-IP-FF. which is performing 11I+ to
+14I+ four direction autoSHHV. and add two additional summary plots show four direction's unconventional torque efficiency and
+damping-like torque efficiency pls.") runs the whole Auto-SHHV-1I workflow once per wiring of the Wiring tab, with one question at the start.
+Only the 3706A and the instruments need to be connected; no wiring has to be applied first. Before each direction the program checks that the 6221
+(and 2400) output is off, sets the four pads and reads them back; if that fails, no scan runs. A direction that is stopped or fails ends the whole
+run; the finished directions are kept. The last wiring (I+ 14) stays applied at the end.
+
+- Files: choose the cross's folder. The runs go into `11I+/AutoSHHV_<date>_<time>/` to `14I+/...` in it, as Auto-SHHV-1I makes them, and
+  `AutoSHHV-4I_<date>_<time>.json` beside them holds the four directions' results (written again after each direction).
+- Damping-like efficiency ξ_DL: as on Auto-SHHV-1I, from A / R_AHE against 1/(H_k + H).
+- Unconventional efficiency ξ_z (spins along z): from the C cos 2α term, C / R_PHE = H_DLz / H + constant, a line against 1/H with a free
+  offset at the fields from 990 Oe, times the same ξ per Oe (as the analysis script shhv_hdlz_limit.py). Bars are ± 1 standard error.
+- Fit α0: empty, each direction finds its own; typed, it is that of I+ 11 and each next direction adds 90°. In red above the plots: the four
+  are not 90° apart, or one does not suit its scans.
+- After the run, a click on a direction in a summary plot shows its curves in the other plots (red ring).
 
 **Auto-Switch-IP-FF** (FF: field-free; user, 2026-12-23: "add an Auto-switch-IP module between switch-IP and NLH. First it will scan PHE
 from 0 to -360 to find out the angle which H || I. then at the H || I angle do the SSE scan. then H perpendicular to I
@@ -213,9 +230,9 @@ The Auto-Switch tabs are one code with one description each (`RTE_ASW_FLOWS` in 
 
 - They are one page: the instruments stay connected, and the settings stay as
   they are, when another measurement's tab is chosen. Only the list of scans
-  and the plots' title follow the measurement. The program starts on Auto-SHHV (since 2026-12-19; before, on SHHV).
+  and the plots' title follow the measurement. The measurement chosen at the start is Auto-SHHV-1I (since 2026-12-19; before, on SHHV).
 
-  **Auto-SHHV's workflow** (user, 2026-12-19: "first scan 2w at 7000Oe from 0 to -360degree, then calculate the max 2w
+  **Auto-SHHV-1I's workflow** (user, 2026-12-19: "first scan 2w at 7000Oe from 0 to -360degree, then calculate the max 2w
   corresponding angle. then scan a new angle to set the max at the middle of the scan. the angle range is from -360 to
   360degree. scan a 2w field sequence at1.5mA then 1w at 1000Oe/0.5mA. ... only a start button and can show the
   process of workflow pls."). Start scan on that tab runs three Angle+Field scans, one question (expected time and
@@ -236,7 +253,7 @@ The Auto-Switch tabs are one code with one description each (`RTE_ASW_FLOWS` in 
   go back to what they held; the tab cannot be changed between its scans. Not changed: SR830-2 and the Zurich keep
   their own harmonics in all three scans. Tests: `Other-files/test_rt_auto_shhv.py`.
 
-  **Auto-SHHV's four plots and fit** (user, 2026-12-19: "so there're four plotting to show: V2w vs alpha, Vw vs alpha,
+  **Auto-SHHV-1I's four plots and fit** (user, 2026-12-19: "so there're four plotting to show: V2w vs alpha, Vw vs alpha,
   two fitting plots"; "when finish scan, direct fit and plot the R2w_FL & R2w_DL, add a input of parameters, default
   using the B26B parameters."; "for this fitting, no need to know current direction"; "the parameter boxes should only
   input R_AHE, u_0Hk. no ξ_DL. the ξ_DL is the output by the program."). On that tab the plot area has, right of

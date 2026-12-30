@@ -63,7 +63,7 @@ class TheMaximum(unittest.TestCase):
         # The two pre-scans are one step that says which of them runs (user, 2026-12-19: "why only one pre-scan?", then
         # "merge pre-scan 1 & 2 to one step pls.").
         self.assertEqual((app.RTE_AUTO_TABS, app.RTE_AUTO_PRE_FIELD_G, app.RTE_AUTO_PRE_RANGE, app.RTE_AUTO_1W_FIELD_G, app.RTE_AUTO_1W_CURRENT_MA),
-                         (("Auto-SHHV",), "7000", ("0", "-360"), "1000", "0.5"))
+                         (("Auto-SHHV-1I", "Auto-SHHV-4I"), "7000", ("0", "-360"), "1000", "0.5"))
 
 
 class TheFit(unittest.TestCase):
@@ -344,7 +344,7 @@ class TheWorkflow(ete.OuterScanTests):
     def make_auto(self, maximum=-95.0, amplitude=1e-6, step="30", model=False):
         h = self.make_field_list("100, 20", meter="sr830", span=("0", "-360", step))
         panel = h.panel
-        self.assertEqual(panel.rte_measurement, "Auto-SHHV")
+        self.assertEqual(panel.rte_measurement, "Auto-SHHV-1I")
         for name, value in (("RTE_AUTO_PRE_FIELD_G", "100"), ("RTE_AUTO_1W_FIELD_G", "50")):
             patcher = patch.object(app, name, value)
             patcher.start()
@@ -431,7 +431,7 @@ class TheWorkflow(ete.OuterScanTests):
             self.assertIn(text, question)
         # The window shows only the expected time and the warning: the stage sentence is the warning.
         self.assertEqual(len(h.asked), 1)
-        self.assertEqual(h.asked[0][0], "Auto-SHHV")
+        self.assertEqual(h.asked[0][0], "Auto-SHHV-1I")
         self.assertRegex(h.asked[0][2], r"^at least \d")
         warning = h.asked[0][3]
         for text in ("four scans one after another with no further question", "SAMPLE HOLDER with its wires attached", "between -360° and +360° of the stage zero, the positive side included"):
@@ -786,7 +786,7 @@ class TheWorkflow(ete.OuterScanTests):
         # Right of the Scan box: the Auto-SHHV box, no wider than its own boxes (user, 2026-12-19: "narrow the auto-SHHV"), and the
         # instruments' readings, which take the rest.
         side, readings = (w for w in ete.Recorder.made if w.parent is right)
-        self.assertEqual((side.options.get("text"), side.grid_options["column"]), ("Auto-SHHV", 0))
+        self.assertEqual((side.options.get("text"), side.grid_options["column"]), ("Auto-SHHV-1I", 0))
         self.assertEqual((readings.options.get("text"), readings.grid_options["column"]), ("Instrument readings", 1))
         self.assertIs(side, panel.rte_auto_side)
         # The Scan box: the safety tick (Start needs it), one button, the status box.  No scan list, range, field list or Stop button.
@@ -826,7 +826,7 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertFalse(panel.rte_controls.grid_removed)
         self.assertTrue(panel.rte_auto_panel.grid_removed)
         self.pump(h)        # the tab change set SR830-1's harmonic: the page is busy until that is done
-        self.assertTrue(panel.rte_set_measurement("Auto-SHHV"))
+        self.assertTrue(panel.rte_set_measurement("Auto-SHHV-1I"))
         self.assertTrue(panel.rte_controls.grid_removed)
         self.assertFalse(panel.rte_auto_panel.grid_removed)
 
@@ -837,11 +837,11 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertTrue(panel.rte_set_measurement("SHHV"))
         self.pump(h)
         harmonics = [name for name in app.PPMS_SR830_HARMONIC_ATTRS.values()]
-        for tab, auto in (("Auto-SHHV", True), ("SHHV", False), ("Auto-SHHV", True), ("SHHV", False)):
+        for tab, auto in (("Auto-SHHV-1I", True), ("SHHV", False), ("Auto-SHHV-1I", True), ("SHHV", False)):
             before = [str(getattr(panel, name).get()) for name in harmonics]
             self.assertTrue(panel.rte_set_measurement(tab))
             self.pump(h)
-            if tab == "Auto-SHHV":      # as the user's: both tabs with the same harmonics
+            if tab == "Auto-SHHV-1I":      # as the user's: both tabs with the same harmonics
                 for name, value in zip(harmonics, before):
                     getattr(panel, name).set(value)
                 panel.rte_auto_plot_frame.grid()

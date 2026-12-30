@@ -19,6 +19,9 @@ PADS = ("11", "12", "13", "14")
 COLUMN_OF = {column: pad for pad, column in {"11": "11", "12": "01", "13": "13", "14": "16"}.items()}
 
 
+DRAW_SERIES = app.CombinedControlApp._draw_nonlocal_series      # the tests' panels have a stand-in for it
+
+
 class TheNumbers(unittest.TestCase):
     def test_xi_z_is_the_analysis_scripts(self):
         """shhv_hdlz_limit.py: C = R_PHE H_DLz / H + C0, a free offset, fields from 990 Oe, ξ per Oe as the damping-like one's."""
@@ -191,6 +194,35 @@ class TheFourDirections(auto.TheWorkflow):
         self.assertTrue(panel.rte_set_measurement(FOUR))
         self.assertEqual(panel.rte_auto_data["pads"][0], "12")
         self.assertEqual(panel.rte_auto_now.get(), "Finished: I+ 11, 12, 13, 14 and the summary are saved")
+
+    def test_every_plots_axes_are_equally_large(self):
+        """User, 2026-12-30: "same width and height for each part pls." """
+        h = self.make_four()
+        panel = h.panel
+        class Paper:
+            def __init__(self, width):
+                self.width, self.frames = width, []
+            def winfo_width(self): return self.width
+            def winfo_height(self): return 295
+            def create_rectangle(self, *at, **_options): self.frames.append(at)
+            def __getattr__(self, name):
+                if name.startswith(("create_", "delete", "bbox", "tag_", "move")):
+                    return lambda *_args, **_options: (0, 0, 10, 10)
+                raise AttributeError(name)
+        for tab, margins in ((app.RTE_FOUR_TAB, app.RTE_FOUR_MARGINS), (app.RTE_AUTO_TABS[0], app.RTE_ONE_MARGINS)):
+            four = tab == app.RTE_FOUR_TAB
+            papers = [Paper(480) for _ in range(8 if four else 6)]
+            for paper in papers:
+                paper.ppms_compact_plot = True
+            bar = Paper(62)
+            with patch.multiple(panel, rte_measurement=tab, rte_auto_canvases=papers[:4], rte_auto_fit_canvases=papers[4:6], rte_four_canvases=papers[6:], rte_auto_colorbar=bar, _draw_nonlocal_series=DRAW_SERIES.__get__(panel), create=True):
+                panel._rte_four_even()
+                panel._rte_auto_redraw()
+                app.rte_auto_draw_colorbar(bar, {1000.0: "#111111", 7000.0: "#222222"})
+            left, right, top, bottom = margins
+            for paper in papers[:5] + papers[6:]:
+                self.assertEqual(paper.frames[0], (left, top, 480 - right, 295 - bottom), tab)
+            self.assertEqual((bar.frames[-1][1], bar.frames[-1][3]), (top, 295 - bottom), "the colour bar is as high as the axes")
 
     def test_only_the_ticked_directions_are_run(self):
         """User, 2026-12-30: "add an additional selection in Auto-SHHV-4I to select measure which current direction. default is all from 11I+ to 14I+ pls." """

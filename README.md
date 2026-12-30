@@ -124,6 +124,7 @@ steps/degree) in all module in RT program."); the stage's zero is the one the co
 **Auto-SHHV-4I** (user, 2026-12-30: "add a Auto-SHHV-4I module between Auto-SHHV and Auto-Switch-IP-FF. which is performing 11I+ to
 14I+ four direction autoSHHV. and add two additional summary plots show four direction's unconventional torque efficiency and
 damping-like torque efficiency pls.") runs the whole Auto-SHHV-1I workflow once per wiring of the Wiring tab, with one question at the start.
+Every plot on the two Auto-SHHV tabs has equally large axes (user, the same day: "same width and height for each part pls.").
 **Measure I+** (user, the same day: "add an additional selection in Auto-SHHV-4I to select measure which current direction. default is
 all from 11I+ to 14I+ pls."): a tick for each direction, all on at the start; only the ticked ones are run and shown.
 Only the 3706A and the instruments need to be connected; no wiring has to be applied first. Before each direction the program checks that the 6221

@@ -207,6 +207,20 @@ SOURCE_REPLACE = (
             self.rte_four_canvases.append(canvas)
     def _rte_four_shown(self) -> bool:
         return self.__dict__.get('rte_measurement') == RTE_FOUR_TAB
+    def _rte_four_even(self):
+        # Every plot's axes equally wide and high (user, 2026-12-30: "same width and height for each part pls."): the same margins, and
+        # columns that ask for the same width, the one with the colour bar for the bar's more; the spare width is shared equally.
+        state, four = self.__dict__, self._rte_four_shown()
+        canvases = [*(state.get('rte_auto_canvases') or ()), *(state.get('rte_auto_fit_canvases') or ()), *((state.get('rte_four_canvases') or ()) if four else ())]
+        margins = RTE_FOUR_MARGINS if four else RTE_ONE_MARGINS
+        for canvas in (*canvases, state.get('rte_auto_colorbar')):
+            if canvas is not None:
+                canvas.rte_margins = margins
+        if canvases and all(isinstance(canvas, tk.Widget) for canvas in canvases):
+            boxes = [canvas.nametowidget(canvas.winfo_parent()) for canvas in canvases]
+            widest = max(box.nametowidget(str(box.cget('labelwidget'))).winfo_reqwidth() for box in boxes)
+            for canvas in canvases:
+                canvas.configure(width=max(300, widest + 20))
     def _rte_four_tab(self, tab):
         # Each of the two tabs shows its own last run: its data and its status line are put aside when the other is chosen.
         state = self.__dict__
@@ -219,7 +233,8 @@ SOURCE_REPLACE = (
         if frame is not None:
             for box in self.rte_four_boxes:
                 (box.grid if four else box.grid_remove)()
-            frame.columnconfigure(3, weight=int(four), uniform='rte_auto_plots' if four else '')
+            frame.columnconfigure(3, weight=int(four))
+            self._rte_four_even()
         if was is None:
             return
         kept = state.setdefault('rte_four_kept', {})
@@ -365,7 +380,14 @@ SOURCE_REPLACE = (
 """),
 )
 
-RTE_FOUR_MARGINS = (76, 16, 24, 74)      # left, right, top, bottom
+RTE_ONE_MARGINS = (86, 24, 26, 44)       # left, right, top, bottom of every plot on Auto-SHHV-1I
+RTE_FOUR_MARGINS = (86, 24, 26, 66)      # ... on Auto-SHHV-4I: the directions' values are under their axis
+
+
+def rte_canvas_margins(canvas, usual) -> tuple:
+    """The margins given to this canvas, else the plot's usual ones."""
+    margins = getattr(canvas, "rte_margins", None)
+    return margins if isinstance(margins, tuple) else usual
 
 
 def rte_four_z(fits, rphe_ohm, current_ma, ms_t=None, py_nm=None, **stack) -> dict:
@@ -406,7 +428,7 @@ def rte_four_draw_plot(canvas, values, name, digits, grid, warning="", shown=Non
     plot_width, plot_height = max(1, width - left - right), max(1, height - top - bottom)
     grid(canvas, left, top, plot_width, plot_height)
     canvas.create_rectangle(left, top, left + plot_width, top + plot_height, outline="#444444")
-    rte_draw_subscript_text(canvas, left + plot_width / 2, height - 11, "Current direction (I+ → I-)")
+    rte_draw_subscript_text(canvas, left + plot_width / 2, top + plot_height + 56, "Current direction (I+ → I-)")
     rte_draw_subscript_text(canvas, 6, top + plot_height / 2, name, anchor="w")
     to_x = lambda index: left + (index + 0.5) * plot_width / len(RTE_WIRING_CHOICES)
     for index, pads in enumerate(RTE_WIRING_CHOICES):
@@ -416,7 +438,7 @@ def rte_four_draw_plot(canvas, values, name, digits, grid, warning="", shown=Non
     points = [(index, value, error or 0.0) for index, (value, error) in values.items() if value is not None]
     for index, (value, _error) in values.items():
         if value is None:
-            canvas.create_text(to_x(index), top + plot_height + 29, text="no fit", fill="#666666")
+            canvas.create_text(to_x(index), top + plot_height + 27, text="no fit", fill="#666666")
     if not points:
         if not values:
             canvas.create_text(left + plot_width / 2, top + plot_height / 2, text="A point after each direction", fill="#666666")
@@ -435,8 +457,8 @@ def rte_four_draw_plot(canvas, values, name, digits, grid, warning="", shown=Non
         canvas.create_oval(x - 5, to_y(value) - 5, x + 5, to_y(value) + 5, fill="#1f5fa8", outline="#1f5fa8")
         if index == shown:
             canvas.create_oval(x - 9, to_y(value) - 9, x + 9, to_y(value) + 9, outline="#d32f2f", width=2)
-        canvas.create_text(x, top + plot_height + 29, text=f"{value:+.{digits}f}")
-        canvas.create_text(x, top + plot_height + 44, text=f"± {error:.{digits}f}", fill="#5f6670")
+        canvas.create_text(x, top + plot_height + 27, text=f"{value:+.{digits}f}")
+        canvas.create_text(x, top + plot_height + 41, text=f"± {error:.{digits}f}", fill="#5f6670")
 
 
 REPLACE = {
@@ -495,7 +517,17 @@ REPLACE = {
         '    "Auto-SHHV-4I": dict(settle_s={scan: "1" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}, acquire_s={scan: "3" for scan in ("Angle+Field", "Single-Angle", "Angle+Current")}),\n',
     "        shown = state.get('rte_measurement') if state.get('rte_measurement') in panels else ''\n":
         "        self._rte_four_tab(state.get('rte_measurement'))\n        tab = RTE_AUTO_TABS[0] if state.get('rte_measurement') in RTE_AUTO_TABS else state.get('rte_measurement')\n        shown = tab if tab in panels else ''\n",
-    "        self.rte_auto_plot_frame = frame\n": "        self._rte_four_build(frame, top)\n        self.rte_auto_plot_frame = frame\n",
+    "        self.rte_auto_plot_frame = frame\n": "        self._rte_four_build(frame, top)\n        self.rte_auto_plot_frame = frame\n        self._rte_four_even()\n",
+    # Every plot of the two tabs with the same margins (_rte_four_even).
+    "            frame.columnconfigure(column, weight=1, uniform='rte_auto_plots')\n": "            frame.columnconfigure(column, weight=1)\n",
+    "        hide_x_labels = getattr(canvas, \"ppms_hide_x_labels\", False) is True\n": "        left, right, top, bottom = rte_canvas_margins(canvas, (left, right, top, bottom))\n        hide_x_labels = getattr(canvas, \"ppms_hide_x_labels\", False) is True\n",
+    "            canvas.create_text(left + plot_width / 2, height - 10, text=x_label)\n":
+        "            canvas.create_text(left + plot_width / 2, top + plot_height + 32 if isinstance(getattr(canvas, 'rte_margins', None), tuple) else height - 10, text=x_label)\n",
+    "    top, bottom, left, bar = 14, 44, 2, 12       # the plot's own top and bottom\n": "    (_left, _right, top, bottom), left, bar = rte_canvas_margins(canvas, (86, 24, 14, 44)), 2, 12       # the plot's own top and bottom\n",
+    "    left, right, top, bottom = 86, 24, 14, 44\n": "    left, right, top, bottom = rte_canvas_margins(canvas, (86, 24, 14, 44))\n",
+    "    rte_draw_subscript_text(canvas, left + plot_width / 2, height - 12, x_label)\n": "    rte_draw_subscript_text(canvas, left + plot_width / 2, top + plot_height + 32, x_label)\n",
+    "    left, right, top, bottom = 70, 20, 32, 44\n": "    left, right, top, bottom = rte_canvas_margins(canvas, (70, 20, 32, 44))\n",
+    "    canvas.create_text(left + plot_width / 2, height - 12, text=\"Stage angle (°)\")\n": "    canvas.create_text(left + plot_width / 2, top + plot_height + 32, text=\"Stage angle (°)\")\n",
     # Its own start: four times the time, the wiring said, and the cross's folder with 11I+ to 14I+ in it.
     "    def _rte_auto_start(self):\n": "    def _rte_auto_start(self):\n        four = self._rte_four_shown()\n        wirings = self._rte_four_chosen() if four else ()\n",
     "        sweeps = (len(fields) + 3) * loops * trips": "        sweeps = (len(wirings) if four else 1) * (len(fields) + 3) * loops * trips",

@@ -150,6 +150,15 @@ def inspect(tab):
     return sorted(set(clipped)), sorted(set(cut)), pairs
 
 
+def plot_frames(panel, four):
+    """(width, height) of the axes of every plot on an Auto-SHHV tab: a plot's first rectangle."""
+    sizes = []
+    for canvas in (*panel.rte_auto_canvases, panel.rte_auto_fit_canvases[0], *(panel.rte_four_canvases if four else ())):
+        x0, y0, x1, y1 = canvas.coords(next(item for item in canvas.find_all() if canvas.type(item) == "rectangle"))
+        sizes.append((x1 - x0, y1 - y0))
+    return sizes
+
+
 def screenshot(root, tab, path):
     """Save the page as shown, even when it is larger than the machine's screen.
 
@@ -229,6 +238,11 @@ def main():
                             or panel.ppms_simple_mode.get() not in offered):
                         failed.append(f"{name}: page {tab is app.rte_panel_tab}, measurement {panel.rte_measurement}, scans {offered}, "
                                       f"scan {panel.ppms_simple_mode.get()}, tabs {now}")
+                if name in module.RTE_AUTO_TABS:        # user, 2026-12-30: "same width and height for each part pls."
+                    frames = plot_frames(panel, name == module.RTE_FOUR_TAB)
+                    print(f"       {name} plots' axes, width x height: {', '.join(f'{w:.0f}x{h:.0f}' for w, h in frames)}")
+                    if len(frames) != (7 if name == module.RTE_FOUR_TAB else 5) or any(max(side) - min(side) > 2 for side in zip(*frames)):
+                        failed.append(f"{name}: the plots' axes are not equally large: {frames}")
                 clipped, cut, pairs = inspect(tab)
                 # The Measurement instruments box is above the tabs (one connection panel for every tab).
                 more = inspect(app.rte_connection_area)

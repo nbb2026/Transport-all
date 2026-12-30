@@ -1,0 +1,499 @@
+"""The text at the top of each generated driver file and the short names (build_instruments.py writes both)."""
+
+DOCS = {
+    "visa": {"names": {"VisaInstrument": "SafeVisaIdentityController"}, "text": '''
+What every GPIB/USB driver here shares, and the starting point for a new one.
+
+VisaInstrument opens an address, asks *IDN? and refuses the instrument when the answer does not contain the expected
+text, so a wrong address is never driven.  While a program holds an address, the other programs of this repository
+(and their .exe files) on the same PC are refused it, and the other way round.
+
+Example (an instrument without a driver yet):
+
+    from instruments import VisaInstrument
+
+    meter = VisaInstrument(print, "Keithley 2000", "MODEL 2000")   # logger, name in messages, text *IDN? must contain
+    try:
+        print(meter.connect("GPIB0::16::INSTR"))
+        with meter.lock:
+            print(float(meter.instrument.query(":READ?")))       # .instrument is the pyvisa resource
+    finally:
+        meter.disconnect()
+
+For an instrument with an output give safe_off_commands=("OUTP OFF",): they are sent at connect and at disconnect.
+Needs: pyvisa and a VISA library (NI-VISA or Keysight IO Libraries).
+'''},
+    "keithley_2410": {"names": {"Keithley2410": "Keithley2410Controller", "Keithley2410IV": "NonLocalVI2410Controller"}, "text": '''
+Keithley 2400 / 2410 SourceMeter: source a voltage, measure V, I and R.
+
+Address: GPIB0::24::INSTR.  Units: V, A, ohm.  Needs: pyvisa and a VISA library.
+
+Example:
+
+    from instruments import Keithley2410
+
+    smu = Keithley2410(print, model="2410")             # "2400" or "2410": it must match the instrument
+    try:
+        smu.connect("GPIB0::24::INSTR", compliance_a=1e-3)       # current limit
+        smu.enable_output(max_abs_voltage=5.0)          # the largest voltage of the scan: it chooses the range
+        for volts in (0.0, 1.0, 2.0, 5.0):
+            smu.set_voltage(volts)
+            voltage, current, resistance = smu.read_voltage_current_resistance()
+            print(voltage, current, resistance)
+        smu.zero_voltage()
+        smu.output_off()
+    finally:
+        smu.disconnect()                                # also sets 0 V and turns the output off
+
+initialize_resistance(current) sources a small current (1 nA to 1 mA) to measure a resistance instead.
+Keithley2410IV is the driver of the programs' I-V and write-pulse scans (start_iv_sweep, apply_voltage_pulse, start_resistance).
+'''},
+    "keithley_6221": {"names": {"Keithley6221": "Keithley6221Controller"}, "text": '''
+Keithley 6221 current source: DC, AC sine and DC pulses.
+
+Address: GPIB0::30::INSTR.  Units: A, Hz, V, s.  An AC current is the RMS value.  Needs: pyvisa and a VISA library.
+
+Example:
+
+    from instruments import Keithley6221
+
+    source = Keithley6221(print)
+    try:
+        source.connect("GPIB0::30::INSTR", compliance_v=10.0)    # resets the 6221, output off
+        state = source.set_continuous_output("DC", 1e-3, 0.0, 10.0)     # mode, A, Hz (not used for DC), compliance V
+        print(state["current_a"], state["in_compliance"])
+        source.set_continuous_output("AC", 1e-3, 137.0, 10.0)           # 1 mA RMS sine at 137 Hz
+        source.output_off()
+        source.set_dc_pulse(5e-3, 1e-3, 10.0, 1)        # A, pulse width s, compliance V, number of pulses
+    finally:
+        source.disconnect()                             # output off
+
+With a lock-in, use ACTransportRack (ac_transport_rack.py): it also sends the reference (phase marker) to the lock-in.
+'''},
+    "keithley_3706a": {"names": {"Keithley3706A": "Keithley3706Matrix", "Keithley3706ASwitchBox": "Keithley3706SwitchBox"}, "text": '''
+Keithley 3706A with a 3730 matrix card: choose which sample pads are I+, I-, V+ and V-.
+
+Address: GPIB0::16::INSTR.  Needs: pyvisa and a VISA library.
+Turn every current and voltage source off before apply(): the relays must not switch a live current.
+
+Example:
+
+    from instruments import Keithley3706A
+
+    matrix = Keithley3706A(print)
+    try:
+        matrix.connect("GPIB0::16::INSTR")
+        matrix.apply({"I+": 11, "I-": 13, "V+": 12, "V-": 14})   # pad numbers; "" leaves a line open
+        found, extra = matrix.pads()                    # read back from the instrument
+        print(found, extra)
+        matrix.apply({"I+": "", "I-": "", "V+": "", "V-": ""})   # open all
+    finally:
+        matrix.disconnect()                             # the relays stay as they are
+
+Keithley3706A: pad n is on column n of the card.  Keithley3706ASwitchBox: the same for the switch box, whose pads 12 and
+14 are on columns 1 and 16.
+'''},
+    "sr830": {"names": {"SR830": "STFMRSR830Controller"}, "text": '''
+Stanford Research SR830 lock-in amplifier, with an external reference.
+
+Address: GPIB0::8::INSTR, 9 or 10.  Units: V, Hz, degrees.  Needs: pyvisa and a VISA library.
+
+Example:
+
+    import time
+    from instruments import SR830
+
+    lockin = SR830(print)
+    try:
+        lockin.connect("GPIB0::8::INSTR")
+        lockin.configure(time_constant_code=8)          # 100 ms; see below for the rest it sets
+        lockin.wait_for_reference(137.0)                # raises when REF IN is not locked to 137 Hz
+        for attempt in range(30):
+            time.sleep(1.0)                             # 10 time constants
+            sample = lockin.read_sample(137.0)          # moves the range one step when it does not fit
+            if sample["measurement_valid"]:             # locked, no overload, range not just changed
+                print(sample["x_v"], sample["y_v"], sample["r_v"], sample["phase_deg"])
+                break
+    finally:
+        lockin.disconnect()
+
+configure() sets first harmonic, input A, AC coupling, floating shield, and the time constant (time_constant_code is the
+SR830's OFLT code: 8 is 100 ms, 9 is 300 ms, 10 is 1 s, the default).
+For another harmonic or input A-B use ACTransportRack (ac_transport_rack.py), or write to lockin.instrument yourself.
+auto_phase() runs the lock-in's Auto Phase and returns the phase.
+'''},
+    "_labone": {"text": '''
+The ways to reach a Zurich MFLI: LabOne's C and .NET interfaces, and LabOne 18.12 through a Python 3.7 beside it.
+
+Used by ac_transport_rack.py, which tries them one after another.  To use an MFLI see zurich_mfli.py.
+'''},
+    "ac_transport_rack": {"names": {"ACTransportRack": "NonLocalACController"}, "text": '''
+6221 sine current with SR830 and Zurich MFLI lock-ins and a 2182A, run as one set-up (harmonic Hall, SHHV, non-local).
+
+The 6221 gives the sine and a phase-marker pulse on its Trigger Link; the marker is the reference of every lock-in.
+Lock-ins are named by a key, "8", "9" or "10" (their GPIB addresses).  Units: mA RMS, Hz, V.
+
+Example (first and second harmonic at the same time):
+
+    import threading
+    import time
+    from instruments import ACTransportRack
+
+    stop = threading.Event()                            # set it from another thread to stop waiting
+    rack = ACTransportRack(print)
+    try:
+        rack.connect_source("GPIB0::30::INSTR")
+        rack.connect_lockin("8", "GPIB0::8::INSTR")
+        rack.connect_lockin("9", "GPIB0::9::INSTR")
+        rack.configure(1.0, 137.0, 10.0, {              # mA RMS, Hz, compliance V
+            "8": {"harmonic": 1, "coupling": "AC", "channel": "X"},
+            "9": {"harmonic": 2, "coupling": "AC", "channel": "Y"}})
+        rack.set_current(1.0, 137.0)                    # the output is on from here
+        rack.wait_references(137.0, stop)
+        for attempt in range(30):
+            time.sleep(5.0)                             # the SR830s are set to a time constant of 1 s
+            samples = rack.read_samples(137.0)          # moves a range one step when it does not fit
+            if all(sample["measurement_valid"] for sample in samples.values()):
+                print(samples["8"]["X"], samples["9"]["Y"])     # V
+                break
+        rack.output_off()
+    finally:
+        rack.disconnect()                               # output off, everything released
+
+connect_nanovoltmeter and connect_mfli add the other two meters (configure(..., use_nanovoltmeter=True, mfli_config={...})).
+Needs: pyvisa and a VISA library; for the MFLI, LabOne or zhinst.
+'''},
+    "avtech_pulser": {"names": {"AvtechPulser": "AvtechPulserController"}, "text": '''
+Avtech pulse generator: single voltage pulses of 1 ns to 5 µs, up to 100 V.
+
+Address: GPIB0::8::INSTR (the same as an SR830: only one of them on the bus).  Needs: pyvisa and a VISA library.
+
+Example:
+
+    from instruments import AvtechPulser
+
+    pulser = AvtechPulser(print)
+    try:
+        pulser.connect("GPIB0::8::INSTR")               # trigger on hold, output off
+        result = pulser.single_pulse(20.0, 100e-9)      # V, s: sets, reads back, fires once, output off
+        print(result["amplitude_v"], result["width_s"], result["overload"])
+        pulser.pulse_train(20.0, 100e-9, 5, gap_s=1.0)  # five pulses, 1 s apart
+    finally:
+        pulser.disconnect()
+
+AvtechPulseError says in .fired whether a pulse may have gone out before the error.
+'''},
+    "lakeshore_643_648": {"names": {"LakeShoreMagnetSupply": "LakeShoreMagnetSupplyController", "lakeshore_temperature": "lakeshore_temperature_status"}, "text": '''
+Lake Shore 643 / 648 electromagnet power supply: ramp the current and bring it back to zero.
+
+Address: GPIB0::12::INSTR (643), GPIB0::10::INSTR (648).  Units: A, A/s.  Needs: pyvisa and a VISA library.
+A magnet is an inductor: change its current only with ramp_to() and zero(), never by cutting the output.
+
+Example:
+
+    from instruments import LakeShoreMagnetSupply
+
+    supply = LakeShoreMagnetSupply(print, "643")        # "643" or "648"
+    try:
+        supply.connect("GPIB0::12::INSTR")              # only reads: it does not change the current
+        state = supply.ramp_to(5.0, 1.0)                # A, A/s; returns when the current is there
+        print(state["current_a"], state["voltage_v"], state["errors"])
+        supply.zero()
+    finally:
+        supply.disconnect()                             # ramps to 0 A first
+
+To stop a ramp from another thread pass stop_event=threading.Event() to ramp_to, or call request_stop().
+'''},
+    "lakeshore_475": {"names": {"LakeShore475": "STFMRGauss475Controller"}, "text": '''
+Lake Shore 475 gaussmeter: read the magnetic field.
+
+Address: GPIB0::15::INSTR or GPIB0::12::INSTR.  Needs: pyvisa and a VISA library.
+
+Example:
+
+    from instruments import LakeShore475
+
+    gaussmeter = LakeShore475(print)
+    try:
+        gaussmeter.connect("GPIB0::15::INSTR")
+        reading = gaussmeter.read_field()               # {"field": ..., "unit": "G", "unit_code": 1}
+        print(gaussmeter.value_in_gauss(reading), "G")  # whatever unit the meter shows
+    finally:
+        gaussmeter.disconnect()
+
+During a sweep: begin_fast_reading(), then read_field_fast() for each point, then end_fast_reading().
+'''},
+    "kepco_4886": {"names": {"Kepco4886": "STFMRKepco4886Controller"}, "text": '''
+KEPCO BOP 20-10 bipolar supply with a 4886 GPIB interface: magnet current (up to 10 A) or voltage (up to 20 V).
+
+Address: GPIB0::6::INSTR.  Units: A, V.  Needs: pyvisa and a VISA library.
+This interface is not asked *IDN?, so the address is not checked: make sure it is the KEPCO's.
+The current jumps to the new value at once.  For a magnet, go there in small steps.
+
+Example:
+
+    import time
+    from instruments import Kepco4886
+
+    supply = Kepco4886(print)
+    try:
+        supply.connect("GPIB0::6::INSTR")               # sends nothing
+        supply.set_output("CURR", 0.0, 20.0)            # mode, start value A, voltage limit V: the output goes on
+        for step in range(1, 11):
+            supply.set_scan_current(0.1 * step)         # A
+            time.sleep(0.2)
+        for step in range(9, -1, -1):
+            supply.set_scan_current(0.1 * step)
+            time.sleep(0.2)
+        supply.zero_output()                            # 0 A, then output off
+    finally:
+        supply.disconnect()
+
+The state these return is what was sent, not a measurement.
+'''},
+    "magnet_field": {"names": {"FieldPID": "MagnetFieldPID", "read_settled_field": "read_settled_magnet_field"}, "text": '''
+Reach a magnetic field in G with a magnet supply and a gaussmeter.
+
+MagnetSupply gives a KEPCO 4886 and a Lake Shore 643/648 the same start/step/zero.  FieldPID says which current to set
+next from the current and the field just read.  Neither talks to an instrument by itself.
+
+Example (1000 G within 2 G, Lake Shore 643 and gaussmeter 475):
+
+    import time
+    from instruments import FieldPID, LakeShore475, LakeShoreMagnetSupply, MagnetSupply, read_settled_field
+
+    gaussmeter = LakeShore475(print)
+    lakeshore = LakeShoreMagnetSupply(print, "643")
+    try:
+        gaussmeter.connect("GPIB0::15::INSTR")
+        lakeshore.connect("GPIB0::12::INSTR")
+        supply = MagnetSupply(None, lakeshore, use_lakeshore=True, rate_a_s=1.0)
+        read_gauss = lambda: gaussmeter.value_in_gauss(gaussmeter.read_field())
+        pid = FieldPID(1000.0, 2.0, supply.max_current_a(), supply=supply.name)
+        current = 0.0
+        supply.start(current, 20.0)                     # A, voltage limit V (only used by the KEPCO)
+        while True:
+            field, scatter = read_settled_field(read_gauss, time.sleep, 2.0)
+            wanted = pid.update(current, field, scatter)
+            if wanted is None:                          # within the tolerance
+                break
+            supply.step(wanted)
+            current = wanted
+        print(field, "G at", current, "A")
+    finally:
+        lakeshore.disconnect()                          # ramps to 0 A
+        gaussmeter.disconnect()
+
+FieldPID raises MagnetFieldError when the field does not follow the current (a probe out of the magnet, a wrong sign).
+'''},
+    "kepco_bop": {"names": {"KepcoBOPSerial": "MagnetKepcoBOP", "SerialGaussmeter": "MagnetGaussMeter"}, "text": '''
+The two MOKE magnets: a KEPCO BOP supply on a serial port and the gaussmeter beside it, also serial.
+
+Ports: out-of-plane COM14 (supply) and COM13 (gaussmeter); in-plane COM12 and COM15.  Units: A, G.  Needs: pyserial.
+These ports are not asked who they are: open only the port you know is the instrument's.
+
+Example:
+
+    import time
+    from instruments import KepcoBOPSerial, SerialGaussmeter
+
+    supply = KepcoBOPSerial("COM14", "Out-of-plane BOP", print)
+    gaussmeter = SerialGaussmeter("COM13", "Out-of-plane gaussmeter", print)
+    try:
+        supply.connect()
+        gaussmeter.connect()
+        supply.initialize_at_zero()                     # remote control, 0 A, output on
+        for amperes in (0.2, 0.4, 0.6, 0.4, 0.2, 0.0):
+            supply.set_current(amperes)
+            time.sleep(0.3)
+            print(supply.query_current(), gaussmeter.query_field())
+    finally:
+        try:
+            if supply.output_armed:
+                supply.set_current(0.0)                 # close() does not do this
+        finally:
+            supply.close()
+            gaussmeter.close()
+'''},
+    "smb100a": {"names": {"SMB100A": "STFMRSMB100AController"}, "text": '''
+Rohde & Schwarz SMB100A microwave source, amplitude-modulated for ST-FMR.
+
+Address: GPIB0::28::INSTR.  Units: GHz, dBm (at most 25), Hz.  Needs: pyvisa and a VISA library.
+
+Example:
+
+    import time
+    from instruments import SMB100A
+
+    source = SMB100A(print)
+    try:
+        source.connect("GPIB0::28::INSTR")              # RF, LF output and modulation off
+        source.configure(6.0, 10.0, 137.0)              # GHz, dBm, modulation Hz: the RF is on from here
+        time.sleep(1.0)
+    finally:
+        source.disconnect()                             # RF off
+
+configure() always turns on 100 % amplitude modulation; its LF output is the lock-in's reference.
+'''},
+    "pna": {"names": {"PNA": "STFMRPNAFMRController", "pna_ecal": "fmr_ecal_one_frequency"}, "text": '''
+Keysight / Agilent PNA network analyser (N5227, N5242): S-parameters at one fixed frequency, for field-swept FMR.
+
+Address: GPIB0::16::INSTR.  Units: Hz, dBm (at most 0), dB.  Needs: pyvisa and a VISA library.
+
+Example:
+
+    from instruments import PNA
+
+    pna = PNA(print)
+    try:
+        pna.connect("GPIB0::16::INSTR")                 # RF off
+        pna.configure_cw(5e9, ("S11", "S21"), power_dbm=-5.0)    # the RF is on from here
+        print(pna.trigger_and_read(("S11", "S21")))     # {"S11": dB, "S21": dB}
+        pna.start_continuous(("S21",))                  # free running, for a field sweep
+        magnitude_db, real, imaginary = pna.read_continuous(("S21",))["S21"]
+        pna.hold()
+        pna.rf_off()
+    finally:
+        pna.disconnect()                                # RF off
+
+The channel 1 settings are changed.  configure_cw() switches on the calibration set of that frequency (TFMR_5GHz, ...)
+when the PNA has one.  pna_ecal(pna, 5e9, -5.0) makes it with an N4694A ECal module (its USB in the PNA, port A on port
+1, port B on port 2) and replaces the old set of the same frequency.
+'''},
+    "ppms": {"names": {"PPMS": "PPMSRemoteReadbackController", "PPMSRotator": "PPMSMotorDebug", "ppms_field_persistent": "finalize_ppms_field_persistent"}, "text": '''
+Quantum Design PPMS: temperature, magnetic field and the sample rotator, through MultiVu.
+
+Units: K, K/min, Oe, Oe/s (below 150), degrees.  Address: the IP address of the PC that runs MultiVu.  Two ways:
+"QDInstrument remote" (Windows, pythonnet, QDInstrument.dll and QDInstrument_Server, port 11000) and "MultiPyVu" (its
+server, port 5000).  The rotator needs QDInstrument.
+
+Example:
+
+    import time
+    from instruments import PPMS, PPMSRotator
+
+    ppms = PPMS(print)
+    try:
+        ppms.connect("QDInstrument remote", "192.168.0.10", 11000)   # the address of your MultiVu PC
+        print(ppms.read_environment())                  # temperature_k, field_oe and their status texts
+        ppms.set_temperature(300.0, 5.0)                # K, K/min: only starts it
+        ppms.set_field(1000.0, 100.0)                   # Oe, Oe/s: only starts it
+        while abs(ppms.read_environment()["field_oe"] - 1000.0) > 2.0:
+            time.sleep(1.0)                             # add a time limit in a real program
+        rotator = PPMSRotator(ppms.active)
+        print(rotator.move_and_verify(90.0, 0)["angle_deg"])    # degrees, slowdown code: 0 fastest, 14 slowest
+    finally:
+        ppms.disconnect()                               # temperature, field and rotator stay as they are
+
+ppms_field_persistent(ppms) leaves the magnet in persistent mode at the end.
+The PPMS protocol modules this file is made from were written by Jiaze Li.
+'''},
+    "newmark_stage": {"names": {"NewmarkStage": "NewmarkNSCA1Controller"}, "text": '''
+Newmark rotation stage with an NSC-A1 controller (USB): turn to an angle.
+
+Units: degrees, within ±360 of the zero (the sample wires).  Needs: Windows and PerformaxCom.dll + SiUSBXp.dll (64-bit,
+from Arcus Technology) in the folder that holds this package.  Use one stage object from one thread only.
+
+Example:
+
+    import threading
+    from instruments import NewmarkStage
+
+    stop = threading.Event()                            # set it from another thread to stop the stage
+    stage = NewmarkStage(print)
+    try:
+        stage.connect("auto")                           # the only one, or give its serial number
+        print(stage.read_state()["angle_deg"])
+        stage.enable_driver()
+        state = stage.move_to_deg(45.0, stop)           # returns when it is there
+        print(state["angle_deg"])
+    finally:
+        stage.disconnect()
+
+set_zero() makes the present position 0 degrees.
+'''},
+    "thorlabs_k10cr1": {"names": {"K10CR1": "K10CR1KinesisController"}, "text": '''
+Thorlabs K10CR1 motorised rotation mount (polariser), through Kinesis.
+
+Address: the serial number on the mount.  Units: degrees, 0 to 360.  Needs: Windows, Thorlabs Kinesis and pythonnet.
+Close the Kinesis program first.
+
+Example:
+
+    from instruments import K10CR1
+
+    mount = K10CR1(print)
+    try:
+        state = mount.connect("55194494")
+        if not state["homed"]:
+            mount.home()                                # may turn a long way
+        print(mount.move_absolute(45.0)["position"])
+        mount.move_relative(1.0)
+    finally:
+        mount.disconnect()
+'''},
+    "cell_stage": {"names": {"CellStage": "MotorController"}, "text": '''
+Cell-VSDM sample stage: a stepper on Modbus RTU over a serial port.
+
+Port: COM4 (115200 baud, address 1).  Units: µm (0 to 100000), turns/s, turns/s².  Needs: pyserial.
+
+Example:
+
+    import threading
+    from instruments.cell_stage import CellStage, absolute_um_to_counts
+
+    cancel = threading.Event()                          # set it from another thread to give up waiting for Home
+    stage = CellStage(print)
+    try:
+        stage.connect("COM4")
+        stage.init_and_apply_profile(5.0, 10.0, 10.0)   # speed, acceleration, deceleration: the motor is on
+        stage.home(5.0, 10.0, 10.0, cancel, lambda status, home_flag: None)
+        stage.write_target_counts(absolute_um_to_counts(7250.0), "absolute 7250 um")
+        # only starts the move: the driver has no position readback, so wait long enough
+    finally:
+        stage.disconnect()
+
+Home first after every power-on: positions count from it.  init_off() switches the motor off.
+'''},
+    "led_source": {"names": {"LEDSource": "LEDSerialController"}, "text": '''
+LED light source of the MOKE microscope: current and mode of each channel.
+
+Port: COM5.  Needs: pyserial.
+
+Example:
+
+    from instruments.led_source import ChannelSettings, LEDSource
+
+    light = LEDSource(print)
+    try:
+        light.connect("COM5")
+        print(light.query_all())                        # {channel: ChannelSettings}
+        light.apply_channel(1, ChannelSettings(current=100, mode=1))    # the controller's current steps; mode below
+        light.all_off()
+    finally:
+        light.disconnect()                              # the light stays as it is
+
+Channels 1 to 4.  mode: 0 off, 1 continuous, 2 pulsed (p, g, d and f are the pulse settings).
+'''},
+    "pco_camera": {"names": {"PCOCamera": "CameraAcquisitionWorker"}, "text": '''
+PCO camera: a thread that delivers live frames, with background subtraction, drift correction and averaging.
+
+Needs: Windows and the pco, numpy and Pillow packages (opencv-python makes it faster).
+
+Example:
+
+    from instruments import PCOCamera
+
+    camera = PCOCamera(print)
+    try:
+        camera.start()
+        camera.request_exposure_ms(50.0)
+        frame = camera.frames.get(timeout=20.0)         # the newest frame only; older ones are dropped
+        print(frame.raw.shape, frame.raw_mean, frame.exposure_ms)     # raw: 16-bit counts
+        camera.toggle_background()                      # frame.difference: the image minus the background
+    finally:
+        camera.stop()
+
+An error of the camera is put into camera.errors.  A stopped camera object cannot be started again: make a new one.
+'''},
+}

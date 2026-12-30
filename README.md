@@ -1,5 +1,60 @@
 # Transport-all
 
+## Instruments: Python drivers
+
+Every instrument these programs control, one Python file each, in [`instruments/`](instruments/). Use them in
+a new measurement program without the rest of this repository.
+
+<!-- instruments: written by Other-files/tools/build_instruments.py -->
+| Instrument | Driver file | Class | Usual address | What it does |
+|---|---|---|---|---|
+| **Keithley 2400 / 2410 SourceMeter** | [`keithley_2410.py`](instruments/keithley_2410.py) | `Keithley2410` | `GPIB0::24::INSTR` | Source voltage, measure V, I and R |
+| **Keithley 6221 current source** | [`keithley_6221.py`](instruments/keithley_6221.py) | `Keithley6221` | `GPIB0::30::INSTR` | DC, AC sine and DC pulses |
+| **Keithley 2182A nanovoltmeter** | [`keithley_2182a.py`](instruments/keithley_2182a.py) | `Keithley2182A` | `GPIB0::7::INSTR` | DC voltage |
+| **Keithley 3706A switch matrix (3730 card)** | [`keithley_3706a.py`](instruments/keithley_3706a.py) | `Keithley3706A` | `GPIB0::16::INSTR` | Choose the pads for I+, I-, V+, V- |
+| **Stanford SR830 lock-in** | [`sr830.py`](instruments/sr830.py) | `SR830` | `GPIB0::8::INSTR` (also 9, 10) | X, Y, R, phase; auto-range; auto-phase |
+| **Zurich MFLI lock-in** | [`zurich_mfli.py`](instruments/zurich_mfli.py) | `ZurichMFLI` | `dev4435`, `dev4414` | X, Y, R, phase; auto-range |
+| **Avtech pulse generator** | [`avtech_pulser.py`](instruments/avtech_pulser.py) | `AvtechPulser` | `GPIB0::8::INSTR` | Single ns to µs voltage pulses, pulse trains |
+| **Lake Shore 643 / 648 magnet supply** | [`lakeshore_643_648.py`](instruments/lakeshore_643_648.py) | `LakeShoreMagnetSupply` | `GPIB0::12::INSTR` / `GPIB0::10::INSTR` | Ramp the magnet current, zero it |
+| **Lake Shore 475 gaussmeter** | [`lakeshore_475.py`](instruments/lakeshore_475.py) | `LakeShore475` | `GPIB0::15::INSTR` (also 12) | Magnetic field |
+| **KEPCO BOP 20-10 with 4886 interface** | [`kepco_4886.py`](instruments/kepco_4886.py) | `Kepco4886` | `GPIB0::6::INSTR` | Magnet current or voltage |
+| **KEPCO BOP (serial) and its gaussmeter** | [`kepco_bop.py`](instruments/kepco_bop.py) | `KepcoBOPSerial`, `SerialGaussmeter` | `COM14` + `COM13`, `COM12` + `COM15` | MOKE magnets: set current, read field |
+| **R&S SMB100A microwave source** | [`smb100a.py`](instruments/smb100a.py) | `SMB100A` | `GPIB0::28::INSTR` | Microwave frequency and power, AM modulation |
+| **Keysight PNA network analyser** | [`pna.py`](instruments/pna.py) | `PNA` | `GPIB0::16::INSTR` | S-parameters at one frequency, ECal |
+| **Quantum Design PPMS** | [`ppms.py`](instruments/ppms.py) | `PPMS`, `PPMSRotator` | IP address of the MultiVu PC | Temperature, field, rotator angle |
+| **Newmark rotation stage (NSC-A1)** | [`newmark_stage.py`](instruments/newmark_stage.py) | `NewmarkStage` | USB, `auto` | Turn the magnet or sample stage |
+| **Thorlabs K10CR1 rotation mount** | [`thorlabs_k10cr1.py`](instruments/thorlabs_k10cr1.py) | `K10CR1` | serial number on the mount | Home, move to an angle |
+| **Cell-VSDM sample stage** | [`cell_stage.py`](instruments/cell_stage.py) | `CellStage` | `COM4` | Home, move in µm (Modbus) |
+| **LED light source** | [`led_source.py`](instruments/led_source.py) | `LEDSource` | `COM5` | Current and mode of each channel |
+| **PCO camera** | [`pco_camera.py`](instruments/pco_camera.py) | `PCOCamera` | USB | Live frames, background subtraction, averaging |
+<!-- end of instruments -->
+
+Every driver is used the same way: make it, `connect`, use it, and `disconnect` in a `finally`. For example, one
+SR830 reading:
+
+```python
+import time
+from instruments import SR830
+
+lockin = SR830(print)                       # print, or any function that takes a line of text
+try:
+    lockin.connect("GPIB0::8::INSTR")       # refuses anything that is not an SR830
+    lockin.configure(time_constant_code=8)  # 100 ms
+    lockin.wait_for_reference(137.0)        # Hz
+    time.sleep(1.0)
+    sample = lockin.read_sample(137.0)      # V; read again while sample["measurement_valid"] is False
+    print(sample["x_v"], sample["y_v"], sample["measurement_valid"])
+finally:
+    lockin.disconnect()
+```
+
+**[instruments/README.md](instruments/README.md)** has a working example for every instrument, the units, what each
+one needs installed, and the safety rules. **AI assistants: read that file before writing code that controls an
+instrument.**
+
+To use them elsewhere, copy the `instruments` folder next to your program and
+`pip install pyvisa pyserial numpy` (vendor packages only for the instruments that need them).
+
 ## Download the Windows programs
 
 No Python needed (Windows 10/11, 64-bit). Version 1.0 of each program:

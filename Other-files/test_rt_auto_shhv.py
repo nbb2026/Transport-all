@@ -791,8 +791,8 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIs(side, panel.rte_auto_side)
         # The Scan box: the safety tick (Start needs it), one button, the status box.  No scan list, range, field list or Stop button.
         in_scan = [w for w in ete.Recorder.made if w.parent is scan]
-        self.assertEqual([w.options.get("text") for w in in_scan], ["Safety confirmed: polarity, cooling, wiring, limits, sample; exclusive rack control", "Start scan", None, None, "Workflow status"],
-                         "the tick, the one button, the bar, the line that says what happens now, the status box")
+        self.assertEqual([w.options.get("text") for w in in_scan], ["Safety confirmed: polarity, cooling, wiring, limits, sample; exclusive rack control", "Start scan", None, None, "Workflow status", None],
+                         "the tick, the one button, the bar, the line that says what happens now, the status box, the whole remaining time")
         self.assertIs(in_scan[2], panel.rte_auto_bar)
         self.assertIs(in_scan[3].options["textvariable"], panel.rte_auto_now)
         # The status box as MS-fourState's (user, 2026-12-19: "for the Workflow status, learn from MS-fourstate.py style"):

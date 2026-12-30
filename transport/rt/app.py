@@ -10851,6 +10851,21 @@ class RTEPanel(PPMSPanel):
             self.thread_log(f"{RTE_FOUR_TAB}: the sweep at {field:.0f} Oe has its 2ω maximum at stage {own:.2f}°, {off:+.2f}° from the one turned from I+ {data['pre_scan_of']}" + (' (MORE THAN 45° AWAY: check the wiring and the signs)' if abs(off) > RTE_AUTO_SHIFT_MAX_DEG else ''))
             return
         self.thread_log(f"{RTE_FOUR_TAB}: no 2ω maximum from this direction's own sweeps; the one turned from I+ {data['pre_scan_of']} is kept")
+    def _rte_auto_sweeps_left(self, auto) -> float:
+        # In 360° sweeps, all the same length: a direction has two pre-scans (4I: the first one only), its fields and the 1ω scan.
+        four, fields, share = self.__dict__.get('rte_four'), auto['fields_count'], auto.get('share', 0.0)
+        later = (len(four['wirings']) - four['number'] - 1) * (fields + 1) if four else 0
+        if auto['step'] == 0:
+            return later + fields + 1 + (0 if auto.get('range') else 2)
+        if auto['step'] == 1:
+            return later + fields + 1 + (1 if auto.get('pass') == 2 else 2) - share
+        return later + (len(auto.get('rescan') or ()) or fields) * (1.0 - share) + 1 if auto['step'] == 2 else later + 1.0 - share
+    def _rte_auto_show_left(self, ended):
+        shown, auto, clock = self.__dict__.get('rte_auto_left'), self.__dict__.get('rte_auto'), self.__dict__.get('rte_auto_clock')
+        if shown is None:
+            return
+        running = auto and clock and not ended and auto.get('kind') != 'switch'
+        shown.set(f"Whole remaining: {rte_auto_left_text(rte_auto_left_s(clock, self._rte_auto_sweeps_left(auto), time.monotonic()))}" if running else '')
     def _rte_four_show(self, said, ended):
         # The status line and the bar count all the chosen directions; the three steps are the present direction's.
         four = self.__dict__.get('rte_four')
@@ -12025,6 +12040,10 @@ class RTEPanel(PPMSPanel):
         made = self._rte_workflow_controls('Auto-SHHV', RTE_AUTO_SHOWN, step_gap=22, value_chars=9, detail_chars=RTE_AUTO_DETAIL_CHARS)
         self.rte_auto_panel, self.rte_auto_side, self.rte_auto_button, self.rte_auto_bar, self.rte_auto_now, self.rte_auto_stage_stop_button = (made[name] for name in ('panel', 'side', 'button', 'bar', 'now', 'stage_stop'))
         self.rte_auto_value_vars, self.rte_auto_detail_vars, self.rte_auto_value_labels = made['values'], made['details'], made['value_labels']
+        self.rte_auto_left = tk.StringVar(value='')
+        ttk.Label(made['scan'], textvariable=self.rte_auto_left).grid(row=1, column=3, sticky='e', padx=(12, 4), pady=(4, 0))
+        if isinstance(made['status'], tk.Widget):
+            made['status'].grid_configure(columnspan=4)
         line = ttk.Frame(made['status'])
         line.grid(row=3, column=0, columnspan=len(RTE_AUTO_SHOWN), sticky='ew', pady=(4, 0))
         line.columnconfigure(4, weight=1)
@@ -12104,7 +12123,7 @@ class RTEPanel(PPMSPanel):
             zero_px = tkfont.nametofont('TkDefaultFont', root=self.root).measure('0')
             self._arrange_pair_by_width(panel, scan, right, gap=6, stack_gap=4, left_width=lambda: self._pair_inset(scan) + max(safety.winfo_reqwidth(), status.winfo_reqwidth(), len(steps) * (detail_chars * zero_px + step_gap)),
                                         right_width=lambda: side.winfo_reqwidth() + self._rte_readings_room()[0])
-        return dict(panel=panel, side=side, boxes=boxes, button=button, bar=progress, now=now, status=status, values=values, details=details, value_labels=value_labels, stage_stop=stage_stop)
+        return dict(panel=panel, side=side, boxes=boxes, button=button, bar=progress, now=now, status=status, values=values, details=details, value_labels=value_labels, stage_stop=stage_stop, scan=scan)
     def _rte_tighten_settings(self):
         # The Settings box no wider than its boxes need, so that the readings stand beside it: Apply <supply> over two columns
         # (alone in its own it widened Compliance V's), the red buttons as wide as their longest text.
@@ -12586,6 +12605,7 @@ class RTEPanel(PPMSPanel):
             self.rte_auto_detail_vars[index].set(said['details'][index])
             label.configure(foreground=RTE_AUTO_STATE_COLOURS[said['states'][index]])
         self._rte_four_show(said, ended)
+        self._rte_auto_show_left(ended)
     @staticmethod
     def _rte_auto_scan_number(auto) -> int:
         # The scan's number among the four, in the end messages (1 pre-scan, 2 pre-scan again, 3 field sequence, 4 1ω); the
@@ -12666,6 +12686,7 @@ class RTEPanel(PPMSPanel):
         self.rte_four = dict(number=0, wirings=wirings, folder=folder, plan=plan, results=[], stamp=time.strftime('%Y%m%d_%H%M%S')) if four else None
         if four:
             self.rte_four_results = self.rte_four['results']
+        self.rte_auto_clock = dict(start=time.monotonic(), left=None, done=0.0, sweep_s=least_s * loops * trips / sweeps)
         self._rte_auto_begin(folder, *plan)
         if self.__dict__.get('rte_auto') is None:
             self.rte_four = None
@@ -15996,6 +16017,18 @@ def rte_four_z(fits, rphe_ohm, current_ma, ms_t=None, py_nm=None, **stack) -> di
     damping-like one's: rte_auto_lines with C for A, R_PHE for R_AHE and no H_k; its H_DL is twice the slope, H_DLz the slope."""
     lines = rte_auto_lines([dict(fit, A=fit["C"], A_se=fit["C_se"]) for fit in fits], rphe_ohm, 0.0, None, current_ma, ms_t, py_nm, **stack)
     return {new: None if lines[old] is None else lines[old] / 2.0 for new, old in (("H_DLz_oe", "H_DL_oe"), ("H_DLz_se_oe", "H_DL_se_oe"), ("xi_z", "xi_DL"), ("xi_z_se", "xi_DL_se"))}
+def rte_auto_left_s(clock, left, now) -> float:
+    """The seconds the ``left`` sweeps take (user, 2026-12-31: "add a whole remaining time to here row pls."): at the time per sweep
+    measured since the start; before one whole sweep is done, partly at the start window's estimate.  A field scanned again adds
+    sweeps, which do not count as undone work."""
+    if clock["left"] is not None:
+        clock["done"] += max(0.0, clock["left"] - left)
+    clock["left"] = left
+    guess = max(0.0, 1.0 - clock["done"])
+    return left * (now - clock["start"] + guess * clock["sweep_s"]) / (clock["done"] + guess)
+def rte_auto_left_text(seconds) -> str:
+    minutes = math.ceil(seconds / 60.0)
+    return f"{minutes // 60} h {minutes % 60:02d} min" if minutes >= 60 else f"{minutes} min"
 def rte_four_alpha0(typed, turn_deg) -> float:
     """The typed Fit α0 (that of I+ 11) turned to a direction's own, in (-180, 180]."""
     return typed if not turn_deg else 180.0 - (180.0 - typed - turn_deg) % 360.0

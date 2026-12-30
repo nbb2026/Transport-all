@@ -35,6 +35,16 @@ class TheNumbers(unittest.TestCase):
         self.assertEqual(set(app.rte_four_z(fits, None, 1.5, 1.0, 6.0).values()), {None}, "no R_PHE, no result")
         self.assertEqual(set(app.rte_four_z([], None, None).values()), {None})
 
+    def test_the_remaining_time_is_the_sweeps_left_at_the_measured_pace(self):
+        """User, 2026-12-31: "add a whole remaining time to here row pls." """
+        clock = dict(start=100.0, left=None, done=0.0, sweep_s=360.0)
+        self.assertEqual(app.rte_auto_left_s(clock, 34.0, 100.0), 34 * 360.0, "at the start: the start window's estimate")
+        self.assertAlmostEqual(app.rte_auto_left_s(clock, 33.5, 100.0 + 220.0), 33.5 * (220.0 + 180.0), msg="half and half")
+        self.assertAlmostEqual(app.rte_auto_left_s(clock, 30.0, 100.0 + 1760.0), 30 * 440.0, msg="four sweeps in 1760 s")
+        self.assertAlmostEqual(app.rte_auto_left_s(clock, 31.0, 100.0 + 1760.0), 31 * 440.0, msg="a field again: one more, the pace stays")
+        self.assertAlmostEqual(app.rte_auto_left_s(clock, 30.0, 100.0 + 2200.0), 30 * 440.0)
+        self.assertEqual([app.rte_auto_left_text(value) for value in (0.0, 20.0, 3541.0, 18725.0)], ["0 min", "1 min", "1 h 00 min", "5 h 13 min"])
+
     def test_a_typed_alpha0_goes_round_with_the_wiring(self):
         """The pads' table (0C): 11 -> 13 0, 12 -> 10 90, 13 -> 11 180, 10 -> 12 -90; pad 14 is in 10's place now."""
         self.assertEqual([app.rte_four_alpha0(0.0, app.RTE_FOUR_TURN_DEG * n) for n in range(4)], [0.0, 90.0, 180.0, -90.0])
@@ -232,6 +242,29 @@ class TheFourDirections(auto.TheWorkflow):
                 self.assertFalse(any(line.startswith(f"I+ {ticked[1]} ") and "Step 1/3" in line for line in h.lines))
                 self.assertEqual(panel.rte_auto_detail_vars[0].get(), f"from I+ {ticked[0]}, turned by {-90 * (PADS.index(ticked[-1]) - PADS.index(ticked[0]))}°")
                 self.assertEqual(panel.rte_auto_whole.get(), "100 %")
+
+    def test_the_whole_remaining_time_stands_in_the_row(self):
+        h = self.make_four()
+        panel, left, said = h.panel, [], []
+        real = panel._rte_auto_show_left
+        def show(ended):
+            real(ended)
+            if panel.rte_auto and not ended:
+                left.append(panel.rte_auto_clock["left"])
+                said.append(panel.rte_auto_left.get())
+        panel._rte_auto_show_left = show
+        self.assertEqual(panel.rte_auto_left.get(), "")
+        self.press(h)
+        h.showerror.assert_not_called()
+        self.assertEqual(left[0], 4 * (3 + 1) + 2, "three fields and the 1ω scan each, two pre-scans once")
+        self.assertTrue(all(later <= before + 1e-9 for before, later in zip(left, left[1:])), left)
+        self.assertAlmostEqual(left[-1], 0.0)
+        self.assertAlmostEqual(panel.rte_auto_clock["done"], 18.0)
+        self.assertTrue(all(text.startswith("Whole remaining: ") for text in said))
+        self.assertEqual(panel.rte_auto_left.get(), "", "nothing after the end")
+        # Two of the fields scanned again: two sweeps, then the 1ω scan.
+        panel.rte_four = None
+        self.assertEqual(panel._rte_auto_sweeps_left(dict(step=2, fields_count=7, share=0.5, rescan=((1, 7000.0), (3, 5000.0)))), 2.0)
 
     def test_a_direction_with_its_maximum_elsewhere_is_noticed(self):
         """No pre-scan of its own, but its highest field's sweep covers 360°: α0 and the check are from that, as they were from its pre-scan."""

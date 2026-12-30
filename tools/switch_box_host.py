@@ -345,6 +345,21 @@ SOURCE_REPLACE = (
             self.thread_log(f"{RTE_FOUR_TAB}: the sweep at {field:.0f} Oe has its 2ω maximum at stage {own:.2f}°, {off:+.2f}° from the one turned from I+ {data['pre_scan_of']}" + (' (MORE THAN 45° AWAY: check the wiring and the signs)' if abs(off) > RTE_AUTO_SHIFT_MAX_DEG else ''))
             return
         self.thread_log(f"{RTE_FOUR_TAB}: no 2ω maximum from this direction's own sweeps; the one turned from I+ {data['pre_scan_of']} is kept")
+    def _rte_auto_sweeps_left(self, auto) -> float:
+        # In 360° sweeps, all the same length: a direction has two pre-scans (4I: the first one only), its fields and the 1ω scan.
+        four, fields, share = self.__dict__.get('rte_four'), auto['fields_count'], auto.get('share', 0.0)
+        later = (len(four['wirings']) - four['number'] - 1) * (fields + 1) if four else 0
+        if auto['step'] == 0:
+            return later + fields + 1 + (0 if auto.get('range') else 2)
+        if auto['step'] == 1:
+            return later + fields + 1 + (1 if auto.get('pass') == 2 else 2) - share
+        return later + (len(auto.get('rescan') or ()) or fields) * (1.0 - share) + 1 if auto['step'] == 2 else later + 1.0 - share
+    def _rte_auto_show_left(self, ended):
+        shown, auto, clock = self.__dict__.get('rte_auto_left'), self.__dict__.get('rte_auto'), self.__dict__.get('rte_auto_clock')
+        if shown is None:
+            return
+        running = auto and clock and not ended and auto.get('kind') != 'switch'
+        shown.set(f"Whole remaining: {rte_auto_left_text(rte_auto_left_s(clock, self._rte_auto_sweeps_left(auto), time.monotonic()))}" if running else '')
     def _rte_four_show(self, said, ended):
         # The status line and the bar count all the chosen directions; the three steps are the present direction's.
         four = self.__dict__.get('rte_four')
@@ -437,6 +452,22 @@ def rte_four_z(fits, rphe_ohm, current_ma, ms_t=None, py_nm=None, **stack) -> di
     damping-like one's: rte_auto_lines with C for A, R_PHE for R_AHE and no H_k; its H_DL is twice the slope, H_DLz the slope."""
     lines = rte_auto_lines([dict(fit, A=fit["C"], A_se=fit["C_se"]) for fit in fits], rphe_ohm, 0.0, None, current_ma, ms_t, py_nm, **stack)
     return {new: None if lines[old] is None else lines[old] / 2.0 for new, old in (("H_DLz_oe", "H_DL_oe"), ("H_DLz_se_oe", "H_DL_se_oe"), ("xi_z", "xi_DL"), ("xi_z_se", "xi_DL_se"))}
+
+
+def rte_auto_left_s(clock, left, now) -> float:
+    """The seconds the ``left`` sweeps take (user, 2026-12-31: "add a whole remaining time to here row pls."): at the time per sweep
+    measured since the start; before one whole sweep is done, partly at the start window's estimate.  A field scanned again adds
+    sweeps, which do not count as undone work."""
+    if clock["left"] is not None:
+        clock["done"] += max(0.0, clock["left"] - left)
+    clock["left"] = left
+    guess = max(0.0, 1.0 - clock["done"])
+    return left * (now - clock["start"] + guess * clock["sweep_s"]) / (clock["done"] + guess)
+
+
+def rte_auto_left_text(seconds) -> str:
+    minutes = math.ceil(seconds / 60.0)
+    return f"{minutes // 60} h {minutes % 60:02d} min" if minutes >= 60 else f"{minutes} min"
 
 
 def rte_four_alpha0(typed, turn_deg) -> float:
@@ -586,6 +617,7 @@ REPLACE = {
         "        plan = (step, fields_text, fields, current_text, current_1w)\n"
         "        self.rte_four = dict(number=0, wirings=wirings, folder=folder, plan=plan, results=[], stamp=time.strftime('%Y%m%d_%H%M%S')) if four else None\n"
         "        if four:\n            self.rte_four_results = self.rte_four['results']\n"
+        "        self.rte_auto_clock = dict(start=time.monotonic(), left=None, done=0.0, sweep_s=least_s * loops * trips / sweeps)\n"
         "        self._rte_auto_begin(folder, *plan)\n"
         "        if self.__dict__.get('rte_auto') is None:\n            self.rte_four = None\n"
         "    def _rte_auto_begin(self, folder, step, fields_text, fields, current_text, current_1w, saved=None):\n"
@@ -594,6 +626,10 @@ REPLACE = {
     "saved=[variable.get() for variable in self._rte_auto_boxes()], launching=False)\n        self.rte_auto_data = dict(pre=[], pre2=[], v2w={}, v1w=[], fits=[], rphe_ohm=None)\n":
         "saved=saved or [variable.get() for variable in self._rte_auto_boxes()], launching=False)\n        self.rte_auto_data = dict(pre=[], pre2=[], v2w={}, v1w=[], fits=[], rphe_ohm=None, turn_deg=RTE_FOUR_TURN_DEG * RTE_WIRING_CHOICES.index(four['wirings'][four['number']]) if four else 0.0)\n        if four:\n            self._rte_four_turned(self.rte_auto, four)\n",
     "        self.thread_log(f'Auto-SHHV started: 2ω pre-scan at {RTE_AUTO_PRE_FIELD_G} G, then 2ω at": "        self.thread_log(f'Auto-SHHV started: ' + ('' if self.rte_auto.get('range') else f'2ω pre-scan at {RTE_AUTO_PRE_FIELD_G} G, then ') + f'2ω at",
+    # The whole workflow's remaining time, at the right end of the Start/Stop row (never cut: the text left of it is).
+    "details=details, value_labels=value_labels, stage_stop=stage_stop)\n": "details=details, value_labels=value_labels, stage_stop=stage_stop, scan=scan)\n",
+    "        line = ttk.Frame(made['status'])\n": "        self.rte_auto_left = tk.StringVar(value='')\n        ttk.Label(made['scan'], textvariable=self.rte_auto_left).grid(row=1, column=3, sticky='e', padx=(12, 4), pady=(4, 0))\n"
+        "        if isinstance(made['status'], tk.Widget):\n            made['status'].grid_configure(columnspan=4)\n        line = ttk.Frame(made['status'])\n",
     # A direction whose range is known already starts at the field sequence.
     "        auto['step'] += 0 if again or rescan else 1\n": "        auto['step'] += 0 if again or rescan else 2 if not auto['step'] and auto.get('range') else 1\n",
     "                self._rte_auto_fit_fields()\n                self._rte_auto_find_rescan(auto)\n": "                self._rte_four_own_maximum()\n                self._rte_auto_fit_fields()\n                self._rte_auto_find_rescan(auto)\n",
@@ -612,7 +648,7 @@ REPLACE = {
     "            self._rte_asw_end(text, dialog)\n            return\n": "            self._rte_asw_end(text, dialog)\n            return\n        if text == 'completed' and self._rte_four_next(auto):\n            return\n",
     "            self._rte_auto_show(text)\n        finally:\n            self.rte_auto = None\n": "            self._rte_auto_show(text)\n        finally:\n            self.rte_auto = self.rte_four = None\n",
     "            label.configure(foreground=RTE_AUTO_STATE_COLOURS[said['states'][index]])\n    @staticmethod\n    def _rte_auto_scan_number":
-        "            label.configure(foreground=RTE_AUTO_STATE_COLOURS[said['states'][index]])\n        self._rte_four_show(said, ended)\n    @staticmethod\n    def _rte_auto_scan_number",
+        "            label.configure(foreground=RTE_AUTO_STATE_COLOURS[said['states'][index]])\n        self._rte_four_show(said, ended)\n        self._rte_auto_show_left(ended)\n    @staticmethod\n    def _rte_auto_scan_number",
     # The fit: α0 of the direction, all finished directions fitted again with a new α0, the summary plots.
     "        value = self._rte_auto_number(self.__dict__.get('rte_auto_alpha0'))\n        if value is not None:\n            return value\n":
         "        value = self._rte_auto_number(self.__dict__.get('rte_auto_alpha0'))\n        if value is not None:\n            return rte_four_alpha0(value, (self.__dict__.get('rte_auto_data') or {}).get('turn_deg'))\n",

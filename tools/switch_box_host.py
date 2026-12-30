@@ -17,7 +17,10 @@ taken over by merging its branch and running tools/extract_app.py again.  In her
 * Auto-SHHV-4I (user, 2026-12-30: "add a Auto-SHHV-4I module between Auto-SHHV and Auto-Switch-IP-FF. which is performing 11I+
   to 14I+ four direction autoSHHV. and add two additional summary plots show four direction's unconventional torque efficiency
   and damping-like torque efficiency pls.", and "rename before Auto-SHHV as Auto-SHHV-1I pls."): Transport_RT's Auto-SHHV
-  workflow, unchanged, once per wiring, the 3706A set and read back before each.  Both tabs share the page's controls and plots.
+  workflow once per wiring, the 3706A set and read back before each.  Both tabs share the page's controls and plots.  The two
+  pre-scans are the first direction's only (user, 2026-12-31: "for Auto-SHHV-4I, only do once pre-scan, then you can get other
+  three measure current scan angle range."): α0 grows by 90° with each step to the next pad, so the 2ω maximum's stage angle,
+  -α0 - 180°, goes back by 90°.
 """
 APP_NAME = "the SHHV & Switch page, with the wiring chosen on the 3706A,"
 # This program's own version; pyproject.toml must match.
@@ -298,6 +301,7 @@ SOURCE_REPLACE = (
             return False
         self.rte_auto_data.update(pads=four['wirings'][four['number']], folder=auto['folder'])
         four['results'].append(self.rte_auto_data)
+        four.setdefault('pre', dict(fit=auto['fit'], place=RTE_WIRING_CHOICES.index(four['wirings'][0]), folders={key: auto.get(key, '') for key in ('pre_scan_folder', 'second_pre_scan_folder')}))
         try:
             self._rte_four_save(four)
             self._rte_four_draw()
@@ -312,13 +316,50 @@ SOURCE_REPLACE = (
             self.rte_auto = auto
             self._rte_auto_end('ended: the folder of the next direction could not be made')
         return True
+    def _rte_four_turned(self, auto, four):
+        # The first direction's pre-scans give this one's stage range too: its 2ω maximum is 90° back for each step to the next pad.
+        pre, pads = four.get('pre'), four['wirings'][four['number']]
+        if not pre:
+            return
+        first, turn = RTE_WIRING_CHOICES[pre['place']][0], -RTE_FOUR_TURN_DEG * (RTE_WIRING_CHOICES.index(pads) - pre['place'])
+        found = rte_auto_range(pre['fit']['angle_deg'] + turn, auto['step_deg'])
+        maximum = (pre['fit']['angle_deg'] + turn + 180.0) % 360.0 - 180.0
+        auto.update(pre['folders'], fit=dict(pre['fit'], angle_deg=maximum, pre_scan_of_I_plus=first, turned_deg=turn), range=found)
+        self.rte_auto_data.update(maximum_deg=maximum, stage_range=found[:2], pre_scan_of=first, pre_scan_turned_deg=turn)
+        self.thread_log(f"{RTE_FOUR_TAB}: I+ {pads[0]} has no pre-scan of its own: the 2ω maximum of I+ {first}, stage {pre['fit']['angle_deg']:.2f}°, turned by {turn:g}° is {maximum:.2f}°; its scans run from {found[0]:g}° to {found[1]:g}°")
+    def _rte_four_own_maximum(self):
+        # A direction without a pre-scan: its highest field's sweep, 360° at the pre-scan's field, says where the maximum really is.  α0 and the check use that.
+        data = self.rte_auto_data
+        if not data.get('pre_scan_of'):
+            return
+        sweeps = sorted(((sum(p[3] for p in points) / len(points), points) for points in data['v2w'].values() if points), key=lambda item: -item[0])
+        for field, points in sweeps:
+            if field < RTE_AUTO_LINE_MIN_FIELD_OE:
+                break
+            try:
+                own = rte_auto_maximum([p[4] for p in points], [p[1] for p in points])['angle_deg']
+            except ValueError:
+                continue
+            off = (own - data['maximum_deg'] + 180.0) % 360.0 - 180.0
+            data['own_maximum_deg'] = own
+            self.thread_log(f"{RTE_FOUR_TAB}: the sweep at {field:.0f} Oe has its 2ω maximum at stage {own:.2f}°, {off:+.2f}° from the one turned from I+ {data['pre_scan_of']}" + (' (MORE THAN 45° AWAY: check the wiring and the signs)' if abs(off) > RTE_AUTO_SHIFT_MAX_DEG else ''))
+            return
+        self.thread_log(f"{RTE_FOUR_TAB}: no 2ω maximum from this direction's own sweeps; the one turned from I+ {data['pre_scan_of']} is kept")
     def _rte_four_show(self, said, ended):
         # The status line and the bar count all the chosen directions; the three steps are the present direction's.
         four = self.__dict__.get('rte_four')
         if not four:
             return
         own, count = said.get('own') or said, len(four['wirings'])
-        whole = (four['number'] + own['whole']) / count
+        # In sweeps: the first direction has the two pre-scans, every one has the fields and the 1ω scan.
+        each, number = len(four['plan'][2]) + 1, four['number']
+        whole = (number * each + max(2.0 if number else 0.0, own['whole'] * (each + 2))) / (count * each + 2)
+        if number and four.get('pre'):
+            first, turn = RTE_WIRING_CHOICES[four['pre']['place']][0], (self.__dict__.get('rte_auto_data') or {}).get('pre_scan_turned_deg', 0.0)
+            own = dict(own, values=('done', *own['values'][1:]), details=(f'from I+ {first}, turned by {turn:g}°', *own['details'][1:]), states=('done', *own['states'][1:]))
+            self.rte_auto_value_vars[0].set(own['values'][0])
+            self.rte_auto_detail_vars[0].set(own['details'][0])
+            self.rte_auto_value_labels[0].configure(foreground=RTE_AUTO_STATE_COLOURS['done'])
         if ended == 'completed':
             now = f"Finished: I+ {', '.join(pads[0] for pads in four['wirings'])} and the summary are saved"
         else:
@@ -530,15 +571,15 @@ REPLACE = {
     "    canvas.create_text(left + plot_width / 2, height - 12, text=\"Stage angle (°)\")\n": "    canvas.create_text(left + plot_width / 2, top + plot_height + 32, text=\"Stage angle (°)\")\n",
     # Its own start: four times the time, the wiring said, and the cross's folder with 11I+ to 14I+ in it.
     "    def _rte_auto_start(self):\n": "    def _rte_auto_start(self):\n        four = self._rte_four_shown()\n        wirings = self._rte_four_chosen() if four else ()\n",
-    "        sweeps = (len(fields) + 3) * loops * trips": "        sweeps = (len(wirings) if four else 1) * (len(fields) + 3) * loops * trips",
+    "        sweeps = (len(fields) + 3) * loops * trips": "        sweeps = ((len(wirings) if four else 1) * (len(fields) + 1) + 2) * loops * trips",
     "            messagebox.showerror('Auto-SHHV', str(error), parent=self.root)\n            return\n        least_text": "            messagebox.showerror(self.rte_measurement, str(error), parent=self.root)\n            return\n        least_text",
     "        if not self._ask_scan_start('Auto-SHHV', question,":
         "        if four:\n"
         "            pads = ', '.join(pads[0] for pads in wirings)\n"
-        "            question = (f'{RTE_FOUR_TAB} runs the Auto-SHHV workflow below once for each current direction, I+ on pad {pads}. Before each one the program itself sets the pads on the 3706A, with the 6221 output read as off, and reads them back. '\n"
+        "            question = (f'{RTE_FOUR_TAB} runs the Auto-SHHV workflow below for each current direction, I+ on pad {pads}. The pre-scan (1.) is run for I+ {wirings[0][0]} only; the others have its stage range turned by {-RTE_FOUR_TURN_DEG:g}° for each step to the next pad. Before each one the program itself sets the pads on the 3706A, with the 6221 output read as off, and reads them back. '\n"
         "                        f'A typed Fit α0 is that of I+ {RTE_WIRING_CHOICES[0][0]}; each step to the next pad adds {RTE_FOUR_TURN_DEG:g}°. Each run goes into a folder of its own, such as 11I+, inside the folder chosen next, with one summary file beside them. '\n"
         "                        'A direction that does not end well ends the whole run; the directions done are kept.\\n\\n') + question\n"
-        "            warning = f'The whole Auto-SHHV workflow is run once for I+ on pad {pads}; the program itself changes the wiring on the 3706A between them, with the 6221 output off.\\n\\n' + warning\n"
+        "            warning = f'The Auto-SHHV workflow is run for I+ on pad {pads}, the pre-scan for I+ {wirings[0][0]} only; the program itself changes the wiring on the 3706A between them, with the 6221 output off.\\n\\n' + warning\n"
         "        if not self._ask_scan_start(self.rte_measurement, question,",
     "title='Auto-SHHV: folder to make the AutoSHHV_<date>_<time> folder in')\n        if not folder:\n            return\n":
         "title=f'{RTE_FOUR_TAB}: the folder of the cross (11I+ to 14I+ are made in it)' if four else f'{self.rte_measurement}: folder to make the AutoSHHV_<date>_<time> folder in')\n        if not folder:\n            return\n"
@@ -551,7 +592,20 @@ REPLACE = {
         "        four = self.__dict__.get('rte_four')\n"
         "        if four:\n            folder = Path(folder) / f\"{four['wirings'][four['number']][0]}I+\"\n",
     "saved=[variable.get() for variable in self._rte_auto_boxes()], launching=False)\n        self.rte_auto_data = dict(pre=[], pre2=[], v2w={}, v1w=[], fits=[], rphe_ohm=None)\n":
-        "saved=saved or [variable.get() for variable in self._rte_auto_boxes()], launching=False)\n        self.rte_auto_data = dict(pre=[], pre2=[], v2w={}, v1w=[], fits=[], rphe_ohm=None, turn_deg=RTE_FOUR_TURN_DEG * RTE_WIRING_CHOICES.index(four['wirings'][four['number']]) if four else 0.0)\n",
+        "saved=saved or [variable.get() for variable in self._rte_auto_boxes()], launching=False)\n        self.rte_auto_data = dict(pre=[], pre2=[], v2w={}, v1w=[], fits=[], rphe_ohm=None, turn_deg=RTE_FOUR_TURN_DEG * RTE_WIRING_CHOICES.index(four['wirings'][four['number']]) if four else 0.0)\n        if four:\n            self._rte_four_turned(self.rte_auto, four)\n",
+    "        self.thread_log(f'Auto-SHHV started: 2ω pre-scan at {RTE_AUTO_PRE_FIELD_G} G, then 2ω at": "        self.thread_log(f'Auto-SHHV started: ' + ('' if self.rte_auto.get('range') else f'2ω pre-scan at {RTE_AUTO_PRE_FIELD_G} G, then ') + f'2ω at",
+    # A direction whose range is known already starts at the field sequence.
+    "        auto['step'] += 0 if again or rescan else 1\n": "        auto['step'] += 0 if again or rescan else 2 if not auto['step'] and auto.get('range') else 1\n",
+    "                self._rte_auto_fit_fields()\n                self._rte_auto_find_rescan(auto)\n": "                self._rte_four_own_maximum()\n                self._rte_auto_fit_fields()\n                self._rte_auto_find_rescan(auto)\n",
+    "        return (self.__dict__.get('rte_auto_data') or {}).get('maximum_deg')\n": "        data = self.__dict__.get('rte_auto_data') or {}\n        return data.get('own_maximum_deg', data.get('maximum_deg'))\n",
+    "        return 'pre-scan' if (self.__dict__.get('rte_auto_data') or {}).get('phe_deg') is None else 'pre-scan and 1w scan'\n":
+        "        data = self.__dict__.get('rte_auto_data') or {}\n        source = 'highest field' if data.get('own_maximum_deg') is not None else f\"pre-scan of I+ {data['pre_scan_of']}\" if data.get('pre_scan_of') else 'pre-scan'\n"
+        "        return source if data.get('phe_deg') is None else f'{source} and 1w scan'\n",
+    "        return rte_auto_alpha0_warning(self._rte_auto_alpha0(), self._rte_auto_maximum_deg(), data.get('rphe_share'), self._rte_auto_found_alpha0())\n":
+        "        said = rte_auto_alpha0_warning(self._rte_auto_alpha0(), self._rte_auto_maximum_deg(), data.get('rphe_share'), self._rte_auto_found_alpha0())\n"
+        "        return said.replace('the pre-scan gives', 'the highest field gives') if data.get('own_maximum_deg') is not None else said\n",
+    "maximum_stage_deg=None if pre_scan is None else pre_scan - data.get('shift_deg', 0.0), pre_scan_maximum_stage_deg=pre_scan,":
+        "maximum_stage_deg=data.get('own_maximum_deg', None if pre_scan is None else pre_scan - data.get('shift_deg', 0.0)), pre_scan_maximum_stage_deg=pre_scan, pre_scan_of_I_plus=data.get('pre_scan_of'), pre_scan_turned_deg=data.get('pre_scan_turned_deg'),",
     "centred on the 2ω maximum; runs in {folder}')\n        self._rte_auto_next()\n":
         "centred on the 2ω maximum; runs in {folder}')\n        if four:\n            self.ppms_field_scan_stop_event.clear()\n            self.rte_stage_stop_event.clear()\n            self._rte_auto_show()\n            self._update_ppms_control_ui()\n"
         "            self.root.after(RTE_AUTO_GAP_MS, self._rte_four_wire)\n            return\n        self._rte_auto_next()\n",

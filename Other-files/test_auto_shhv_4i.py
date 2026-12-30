@@ -133,8 +133,8 @@ class TheFourDirections(auto.TheWorkflow):
         self.assertEqual(h.asked[0][0], FOUR)
         self.assertIn("I+ on pad 11, 12, 13, 14", h.asked[0][3])
         self.assertIn("with the 6221 output read as off", h.asked[0][1])
-        # The relays: four times, never during a scan, each before that direction's four scans.
-        self.assertEqual([(running, scans) for _message, running, scans in h.switched], [(False, 0), (False, 4), (False, 8), (False, 12)])
+        # The relays: four times, never during a scan, each before that direction's scans: four, then two (one pre-scan for all).
+        self.assertEqual([(running, scans) for _message, running, scans in h.switched], [(False, 0), (False, 4), (False, 6), (False, 8)])
         self.assertEqual([message.split('"')[1] for message, *_ in h.switched],
                          [",".join(f"1{row}{ {'11': '11', '12': '01', '13': '13', '14': '16'}[pad]}" for row, pad in enumerate(pads, 1)) for pads in app.RTE_WIRING_CHOICES])
         # The user's folders: <cross>/11I+/AutoSHHV_<time>/..., the summary beside them.
@@ -145,7 +145,7 @@ class TheFourDirections(auto.TheWorkflow):
             self.assertEqual(len(made), 1)
             self.assertRegex(made[0].name, r"^AutoSHHV_\d{8}_\d{6}")
             runs = [path for path in made[0].iterdir() if path.is_dir()]
-            self.assertEqual(sorted(path.name[:4] for path in runs), ["PHE_", "SHHV", "SHHV", "SHHV"])
+            self.assertEqual(sorted(path.name[:4] for path in runs), ["PHE_", "SHHV", "SHHV", "SHHV"] if pad == "11" else ["PHE_", "SHHV"])
             self.assertEqual(sum(path.name.startswith("AutoSHHV_fit_") for path in made[0].iterdir()), 1)
             for run in runs:
                 prepared = json.loads((run / f"{run.name}.log").read_text(encoding="utf-8").splitlines()[0])
@@ -195,6 +195,55 @@ class TheFourDirections(auto.TheWorkflow):
         self.assertEqual(panel.rte_auto_data["pads"][0], "12")
         self.assertEqual(panel.rte_auto_now.get(), "Finished: I+ 11, 12, 13, 14 and the summary are saved")
 
+    def test_one_pre_scan_gives_every_directions_stage_range(self):
+        """User, 2026-12-31: "for Auto-SHHV-4I, only do once pre-scan, then you can get other three measure current scan angle range." """
+        for ticked in (PADS, ("12", "14"), ("13", "14")):
+            with self.subTest(ticked=ticked):
+                h = self.make_four()
+                panel = h.panel
+                for pad, variable in zip(PADS, panel.rte_four_ticks):
+                    variable.set(pad in ticked)
+                self.press(h)
+                h.showerror.assert_not_called()
+                self.assertIn(f"the pre-scan for I+ {ticked[0]} only", h.asked[-1][3])
+                kinds, ranges, first_fit = {}, {}, None
+                for pad in ticked:
+                    made = next((Path(h.folder.name) / f"{pad}I+").iterdir())
+                    for run in sorted(path for path in made.iterdir() if path.is_dir()):
+                        prepared = json.loads((run / f"{run.name}.log").read_text(encoding="utf-8").splitlines()[0])
+                        setting = prepared["settings"]["auto_shhv"] if "auto_shhv" in prepared.get("settings", {}) else prepared["auto_shhv"]
+                        kinds.setdefault(pad, []).append(setting["step"])
+                        rows = [line.split(",") for line in (run / f"{run.name}.csv").read_text(encoding="utf-8-sig").splitlines()]
+                        stages = [float(row[rows[0].index("stage_angle_deg")]) for row in rows[1:]]
+                        if setting["step"] > 1:
+                            ranges.setdefault(pad, set()).add((round(min(stages)), round(max(stages))))
+                    saved = json.loads(next(made.glob("AutoSHHV_fit_*.json")).read_text(encoding="utf-8"))
+                    first_fit = first_fit or saved
+                    turn = -90.0 * (PADS.index(pad) - PADS.index(ticked[0]))
+                    self.assertEqual((saved["pre_scan_of_I_plus"], saved["pre_scan_turned_deg"]), (None, None) if pad == ticked[0] else (ticked[0], turn))
+                    self.assertAlmostEqual((saved["pre_scan_maximum_stage_deg"] - first_fit["pre_scan_maximum_stage_deg"] - turn + 180.0) % 360.0, 180.0, places=6)
+                self.assertEqual({pad: sorted(steps) for pad, steps in kinds.items()}, {pad: [1, 1, 2, 3] if pad == ticked[0] else [2, 3] for pad in ticked})
+                for pad in ticked:      # A < 0: the maximum is at stage -α0 - 180°, in the middle of the 360°
+                    (low, high), = ranges[pad]
+                    self.assertAlmostEqual(high - low, 360, delta=1)
+                    self.assertLessEqual(max(abs(low), abs(high)), 360)
+                    self.assertAlmostEqual(((low + high) / 2 + self.ALPHA0[pad] + 180.0 + 180.0) % 360.0, 180.0, delta=1.5, msg=pad)
+                self.assertTrue(any(line.startswith(f"I+ {ticked[1]} (2 of {len(ticked)}): Step 2/3") for line in h.lines))
+                self.assertFalse(any(line.startswith(f"I+ {ticked[1]} ") and "Step 1/3" in line for line in h.lines))
+                self.assertEqual(panel.rte_auto_detail_vars[0].get(), f"from I+ {ticked[0]}, turned by {-90 * (PADS.index(ticked[-1]) - PADS.index(ticked[0]))}°")
+                self.assertEqual(panel.rte_auto_whole.get(), "100 %")
+
+    def test_a_direction_with_its_maximum_elsewhere_is_noticed(self):
+        """No pre-scan of its own, but its highest field's sweep covers 360°: α0 and the check are from that, as they were from its pre-scan."""
+        h = self.make_four()
+        with patch.dict(self.H_DL, {"13": 5.0}):       # the other sign: the maximum is 180° away
+            self.press(h)
+        found = self.summary(h)["directions"]
+        self.assertEqual([value["alpha0_deg"] for value in found], [0.0, 90.0, 0.0, -90.0])
+        self.assertIn("not in 90° steps", app.rte_four_alpha0_warning(found))
+        saved = json.loads(next((Path(h.folder.name) / "13I+").glob("*/AutoSHHV_fit_*.json")).read_text(encoding="utf-8"))
+        self.assertAlmostEqual(abs(saved["maximum_stage_deg"] - saved["pre_scan_maximum_stage_deg"]), 180.0, delta=1.0)
+
     def test_every_plots_axes_are_equally_large(self):
         """User, 2026-12-30: "same width and height for each part pls." """
         h = self.make_four()
@@ -240,7 +289,7 @@ class TheFourDirections(auto.TheWorkflow):
         panel.rte_auto_alpha0.set("0")      # that of I+ 11, though 11 is not measured
         self.press(h)
         h.showerror.assert_not_called()
-        self.assertIn("I+ on pad 12, 14;", h.asked[-1][3])
+        self.assertIn("I+ on pad 12, 14, the pre-scan for I+ 12 only;", h.asked[-1][3])
         self.assertEqual([message.split('"')[1] for message, *_ in h.switched], ["1101,1216,1311,1413", "1116,1201,1313,1411"])
         self.assertEqual(sorted(path.name for path in Path(h.folder.name).iterdir() if path.is_dir()), ["12I+", "14I+"])
         summary = self.summary(h)
@@ -267,7 +316,7 @@ class TheFourDirections(auto.TheWorkflow):
         self.assertEqual(len(h.switched), 2)
         self.assertIsNone(h.panel.rte_four)
         self.assertIn("I+ 12 (2 of 4): Workflow ended: Stop", h.panel.rte_auto_now.get())
-        self.assertRegex(h.panel.rte_auto_whole.get(), r"^2\d %, ended$")
+        self.assertRegex(h.panel.rte_auto_whole.get(), r"^3\d %, ended$")
         summary = self.summary(h)
         self.assertEqual((summary["complete"], [found["I_plus"] for found in summary["directions"]]), (False, ["11"]))
         # And it can be started again.

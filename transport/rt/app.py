@@ -10807,7 +10807,7 @@ class RTEPanel(PPMSPanel):
             return False
         self.rte_auto_data.update(pads=four['wirings'][four['number']], folder=auto['folder'])
         four['results'].append(self.rte_auto_data)
-        four.setdefault('pre', dict(fit=auto['fit'], place=RTE_WIRING_CHOICES.index(four['wirings'][0]), folders={key: auto.get(key, '') for key in ('pre_scan_folder', 'second_pre_scan_folder')}))
+        four.setdefault('pre', dict(data=self.rte_auto_data, fit=auto['fit'], place=RTE_WIRING_CHOICES.index(four['wirings'][0]), folders={key: auto.get(key, '') for key in ('pre_scan_folder', 'second_pre_scan_folder')}))
         try:
             self._rte_four_save(four)
             self._rte_four_draw()
@@ -10832,6 +10832,11 @@ class RTEPanel(PPMSPanel):
         maximum = (pre['fit']['angle_deg'] + turn + 180.0) % 360.0 - 180.0
         auto.update(pre['folders'], fit=dict(pre['fit'], angle_deg=maximum, pre_scan_of_I_plus=first, turned_deg=turn), range=found)
         self.rte_auto_data.update(maximum_deg=maximum, stage_range=found[:2], pre_scan_of=first, pre_scan_turned_deg=turn)
+        measured = pre['data']
+        if measured.get('rphe_ohm'):        # its 1ω scan too: R_PHE and the cross's angle (modulo 90°) are the same for the four directions
+            auto['last_step'] = 2
+            self.rte_auto_data.update({key: measured.get(key) for key in ('v1w', 'phe_deg', 'rphe_ohm', 'rphe_share')}, one_w_of=first, one_w_range=measured.get('stage_range'))
+        self.thread_log(f"{RTE_FOUR_TAB}: I+ {pads[0]} " + (f"has no 1ω scan of its own: R_PHE = {measured['rphe_ohm'] * 1e3:.4g} mΩ is that of I+ {first}" if measured.get('rphe_ohm') else f'has its own 1ω scan: R_PHE was not found with I+ {first}'))
         self.thread_log(f"{RTE_FOUR_TAB}: I+ {pads[0]} has no pre-scan of its own: the 2ω maximum of I+ {first}, stage {pre['fit']['angle_deg']:.2f}°, turned by {turn:g}° is {maximum:.2f}°; its scans run from {found[0]:g}° to {found[1]:g}°")
     def _rte_four_own_maximum(self):
         # A direction without a pre-scan: its highest field's sweep, 360° at the pre-scan's field, says where the maximum really is.  α0 and the check use that.
@@ -10852,14 +10857,18 @@ class RTEPanel(PPMSPanel):
             return
         self.thread_log(f"{RTE_FOUR_TAB}: no 2ω maximum from this direction's own sweeps; the one turned from I+ {data['pre_scan_of']} is kept")
     def _rte_auto_sweeps_left(self, auto) -> float:
-        # In 360° sweeps, all the same length: a direction has two pre-scans (4I: the first one only), its fields and the 1ω scan.
+        # In 360° sweeps, all the same length: two pre-scans, the fields and the 1ω scan; on 4I the first direction only has all, the others their fields.
         four, fields, share = self.__dict__.get('rte_four'), auto['fields_count'], auto.get('share', 0.0)
-        later = (len(four['wirings']) - four['number'] - 1) * (fields + 1) if four else 0
+        one_w = 0 if auto.get('last_step') == 2 else 1
+        later = (len(four['wirings']) - four['number'] - 1) * (fields + (one_w if four['number'] else 0)) if four else 0
         if auto['step'] == 0:
-            return later + fields + 1 + (0 if auto.get('range') else 2)
+            return later + fields + one_w + (0 if auto.get('range') else 2)
         if auto['step'] == 1:
-            return later + fields + 1 + (1 if auto.get('pass') == 2 else 2) - share
-        return later + (len(auto.get('rescan') or ()) or fields) * (1.0 - share) + 1 if auto['step'] == 2 else later + 1.0 - share
+            return later + fields + one_w + (1 if auto.get('pass') == 2 else 2) - share
+        return later + (len(auto.get('rescan') or ()) or fields) * (1.0 - share) + one_w if auto['step'] == 2 else later + 1.0 - share
+    def _rte_four_one_w_axis(self, own):       # the 1ω plot's axis: over the range it was measured in, which is the first direction's
+        data = self.__dict__.get('rte_auto_data') or {}
+        return (f"Stage angle (°), measured with I+ {data['one_w_of']}", data.get('one_w_range') or own[1]) if data.get('one_w_of') else own
     def _rte_auto_show_left(self, ended):
         shown, auto, clock = self.__dict__.get('rte_auto_left'), self.__dict__.get('rte_auto'), self.__dict__.get('rte_auto_clock')
         if shown is None:
@@ -10872,15 +10881,17 @@ class RTEPanel(PPMSPanel):
         if not four:
             return
         own, count = said.get('own') or said, len(four['wirings'])
-        # In sweeps: the first direction has the two pre-scans, every one has the fields and the 1ω scan.
-        each, number = len(four['plan'][2]) + 1, four['number']
-        whole = (number * each + max(2.0 if number else 0.0, own['whole'] * (each + 2))) / (count * each + 2)
+        number, data, auto = four['number'], self.__dict__.get('rte_auto_data') or {}, self.__dict__.get('rte_auto')
+        whole = 1.0 if ended == 'completed' or not auto else min(1.0, max(0.0, 1.0 - self._rte_auto_sweeps_left(auto) / (count * len(four['plan'][2]) + 3)))
         if number and four.get('pre'):
-            first, turn = RTE_WIRING_CHOICES[four['pre']['place']][0], (self.__dict__.get('rte_auto_data') or {}).get('pre_scan_turned_deg', 0.0)
-            own = dict(own, values=('done', *own['values'][1:]), details=(f'from I+ {first}, turned by {turn:g}°', *own['details'][1:]), states=('done', *own['states'][1:]))
-            self.rte_auto_value_vars[0].set(own['values'][0])
-            self.rte_auto_detail_vars[0].set(own['details'][0])
-            self.rte_auto_value_labels[0].configure(foreground=RTE_AUTO_STATE_COLOURS['done'])
+            first = RTE_WIRING_CHOICES[four['pre']['place']][0]
+            taken = {0: f"from I+ {first}, turned by {data.get('pre_scan_turned_deg', 0.0):g}°", **({2: f'from I+ {first}'} if data.get('one_w_of') else {})}
+            own = dict(own, values=tuple('done' if index in taken else value for index, value in enumerate(own['values'])),
+                       details=tuple(taken.get(index, detail) for index, detail in enumerate(own['details'])), states=tuple('done' if index in taken else state for index, state in enumerate(own['states'])))
+            for index in taken:
+                self.rte_auto_value_vars[index].set(own['values'][index])
+                self.rte_auto_detail_vars[index].set(own['details'][index])
+                self.rte_auto_value_labels[index].configure(foreground=RTE_AUTO_STATE_COLOURS['done'])
         if ended == 'completed':
             now = f"Finished: I+ {', '.join(pads[0] for pads in four['wirings'])} and the summary are saved"
         else:
@@ -10909,7 +10920,7 @@ class RTEPanel(PPMSPanel):
             lines, fits = self._rte_auto_lines(), data.get('fits') or []
             current = sum(fit['current_ma'] for fit in fits) / len(fits) if fits else None
             found.append(dict(dict(zip(('I_plus', 'I_minus', 'V_plus', 'V_minus'), data['pads'])), folder=data['folder'], alpha0_deg=self._rte_auto_alpha0(), alpha0_warning=self._rte_auto_alpha0_warning() or None,
-                              current_2w_rms_ma=current, R_PHE_ohm=data.get('rphe_ohm'), **{key: lines[key] for key in ('H_DL_oe', 'H_DL_se_oe', 'xi_DL', 'xi_DL_se', 'H_FL_plus_Oe_oe', 'H_FL_plus_Oe_se_oe')},
+                              current_2w_rms_ma=current, R_PHE_ohm=data.get('rphe_ohm'), R_PHE_of_I_plus=data.get('one_w_of') or data['pads'][0], **{key: lines[key] for key in ('H_DL_oe', 'H_DL_se_oe', 'xi_DL', 'xi_DL_se', 'H_FL_plus_Oe_oe', 'H_FL_plus_Oe_se_oe')},
                               **rte_four_z(fits, data.get('rphe_ohm'), current, self._rte_auto_number(self.rte_auto_ms), self._rte_auto_number(self.rte_auto_py), **self._rte_auto_stack_numbers())))
         self._rte_four_each(one)
         return found
@@ -12390,7 +12401,7 @@ class RTEPanel(PPMSPanel):
     def _rte_auto_alpha0_source(self) -> str:
         data = self.__dict__.get('rte_auto_data') or {}
         source = 'highest field' if data.get('own_maximum_deg') is not None else f"pre-scan of I+ {data['pre_scan_of']}" if data.get('pre_scan_of') else 'pre-scan'
-        return source if data.get('phe_deg') is None else f'{source} and 1w scan'
+        return source if data.get('phe_deg') is None else f'{source} and 1w scan' + (f" of I+ {data['one_w_of']}" if data.get('one_w_of') else '')
     def _rte_auto_alpha0_warning(self) -> str:
         data = self.__dict__.get('rte_auto_data') or {}
         said = rte_auto_alpha0_warning(self._rte_auto_alpha0(), self._rte_auto_maximum_deg(), data.get('rphe_share'), self._rte_auto_found_alpha0())
@@ -12458,7 +12469,7 @@ class RTEPanel(PPMSPanel):
             series, colors, first_axis = {RTE_AUTO_PRE_NAME: list(pre)}, {RTE_AUTO_PRE_NAME: base}, (f'Stage angle (°), pre-scan at {RTE_AUTO_PRE_FIELD_G} G', tuple(sorted(float(v) for v in RTE_AUTO_PRE_RANGE)))
         else:
             first_axis = centred
-        for canvas, drawn, label, shades, (x_label, x_range) in ((canvases[0], series, 'Y voltage', colors, first_axis), (canvases[1], first, 'X voltage', {name: base for name in first}, centred)):
+        for canvas, drawn, label, shades, (x_label, x_range) in ((canvases[0], series, 'Y voltage', colors, first_axis), (canvases[1], first, 'X voltage', {name: base for name in first}, self._rte_four_one_w_axis(centred))):
             self._draw_nonlocal_series(canvas, drawn, x_label, label, 'Waiting for the Auto-SHHV scans', markers=True, marker_radius=1.5,
                                        auto_voltage_unit=True, show_legend=False, series_colors=shades, angle_x_range=x_range)
         lines = self._rte_auto_lines()
@@ -12514,7 +12525,7 @@ class RTEPanel(PPMSPanel):
         pre_scan = data.get('maximum_deg')
         summary = dict(model="R_2w = A cos a + B cos 2a cos a + C cos 2a + D sin 2a + offset; a = -(stage angle) - alpha0 (the SHHV decks' fit, shv_field_series.py); the plots are against the stage angle",
                        alpha0_deg=self._rte_auto_alpha0(), alpha0_warning=self._rte_auto_alpha0_warning() or None, alpha0_from=self._rte_auto_alpha0_source() if self._rte_auto_number(self.__dict__.get('rte_auto_alpha0')) is None else 'box', sample=getattr(self.__dict__.get('rte_auto_sample'), 'get', lambda: None)(),
-                       maximum_stage_deg=data.get('own_maximum_deg', None if pre_scan is None else pre_scan - data.get('shift_deg', 0.0)), pre_scan_maximum_stage_deg=pre_scan, pre_scan_of_I_plus=data.get('pre_scan_of'), pre_scan_turned_deg=data.get('pre_scan_turned_deg'), maximum_shift_deg=data.get('shift_deg', 0.0), R_AHE_ohm=self._rte_auto_number(self.__dict__.get('rte_auto_rahe')), mu0Hk_oe=self._rte_auto_number(self.__dict__.get('rte_auto_hk')),
+                       maximum_stage_deg=data.get('own_maximum_deg', None if pre_scan is None else pre_scan - data.get('shift_deg', 0.0)), pre_scan_maximum_stage_deg=pre_scan, pre_scan_of_I_plus=data.get('pre_scan_of'), pre_scan_turned_deg=data.get('pre_scan_turned_deg'), R_PHE_of_I_plus=data.get('one_w_of'), maximum_shift_deg=data.get('shift_deg', 0.0), R_AHE_ohm=self._rte_auto_number(self.__dict__.get('rte_auto_rahe')), mu0Hk_oe=self._rte_auto_number(self.__dict__.get('rte_auto_hk')),
                        rescanned_fields_g=data.get('rescanned') or [], R_PHE_ohm=data.get('rphe_ohm'), fields=data.get('fits') or [], line_min_field_oe=RTE_AUTO_LINE_MIN_FIELD_OE, Py_mu0Ms_T=self._rte_auto_number(self.__dict__.get('rte_auto_ms')), Py_thickness_nm=self._rte_auto_number(self.__dict__.get('rte_auto_py')),
                        Jc_inputs=dict(self._rte_auto_stack_numbers(), units='py_rho and source_rho in uOhm cm, source_nm in nm, width_um in um', current='peak, sqrt(2) x rms'),
                        **{key: lines[key] for key in ('dl_line', 'fl_line', 'H_DL_oe', 'H_DL_se_oe', 'xi_DL', 'xi_DL_se', 'H_FL_plus_Oe_oe', 'H_FL_plus_Oe_se_oe')})
@@ -12647,7 +12658,7 @@ class RTEPanel(PPMSPanel):
                 raise ValueError('Auto-SHHV finds the 2ω maximum from the Y of SR830-1: connect it and tick its Measure box')
             loops, trips = max(1, int(float(self.ppms_field_scan_loop_var.get()))), 2 if self.rte_round_trip.get() else 1
             per_point = float(self.ppms_field_scan_stable_var.get()) + float(self.ppms_acquisition_time_var.get())
-            sweeps = ((len(wirings) if four else 1) * (len(fields) + 1) + 2) * loops * trips      # the pre-scan twice, the fields, the 1ω scan
+            sweeps = ((len(wirings) if four else 1) * len(fields) + 3) * loops * trips      # the pre-scan twice, the fields, the 1ω scan
             least_s = sweeps * ((360.0 / step + 1) * per_point + 360.0 / NEWMARK_SPEED_DEG_S)
         except Exception as error:
             messagebox.showerror(self.rte_measurement, str(error), parent=self.root)
@@ -12673,10 +12684,10 @@ class RTEPanel(PPMSPanel):
                    f'-{NEWMARK_CABLE_LIMIT_DEG:g}° and +{NEWMARK_CABLE_LIMIT_DEG:g}° of the stage zero, the positive side included: can the wires follow?')
         if four:
             pads = ', '.join(pads[0] for pads in wirings)
-            question = (f'{RTE_FOUR_TAB} runs the Auto-SHHV workflow below for each current direction, I+ on pad {pads}. The pre-scan (1.) is run for I+ {wirings[0][0]} only; the others have its stage range turned by {-RTE_FOUR_TURN_DEG:g}° for each step to the next pad. Before each one the program itself sets the pads on the 3706A, with the 6221 output read as off, and reads them back. '
+            question = (f'{RTE_FOUR_TAB} runs the Auto-SHHV workflow below for each current direction, I+ on pad {pads}. The pre-scan (1.) and the 1ω scan (3.) are run for I+ {wirings[0][0]} only; the others have its stage range turned by {-RTE_FOUR_TURN_DEG:g}° for each step to the next pad, and its R_PHE. Before each one the program itself sets the pads on the 3706A, with the 6221 output read as off, and reads them back. '
                         f'A typed Fit α0 is that of I+ {RTE_WIRING_CHOICES[0][0]}; each step to the next pad adds {RTE_FOUR_TURN_DEG:g}°. Each run goes into a folder of its own, such as 11I+, inside the folder chosen next, with one summary file beside them. '
                         'A direction that does not end well ends the whole run; the directions done are kept.\n\n') + question
-            warning = f'The Auto-SHHV workflow is run for I+ on pad {pads}, the pre-scan for I+ {wirings[0][0]} only; the program itself changes the wiring on the 3706A between them, with the 6221 output off.\n\n' + warning
+            warning = f'The Auto-SHHV workflow is run for I+ on pad {pads}, the pre-scan and the 1ω scan for I+ {wirings[0][0]} only; the program itself changes the wiring on the 3706A between them, with the 6221 output off.\n\n' + warning
         if not self._ask_scan_start(self.rte_measurement, question, f'at least {least_text}', warning, parent=self.root):
             return
         folder = filedialog.askdirectory(parent=self.root, title=f'{RTE_FOUR_TAB}: the folder of the cross (11I+ to 14I+ are made in it)' if four else f'{self.rte_measurement}: folder to make the AutoSHHV_<date>_<time> folder in')
@@ -12746,7 +12757,7 @@ class RTEPanel(PPMSPanel):
         if rescan:
             fields = ', '.join(f'{value:g}' for _index, value in rescan)
         if step == 2:       # held for the 1ω scan only after the pass that ends at its field
-            auto['hold_field_1w'] = abs(float(rte_outer_list_plan(fields)[-1]) - float(RTE_AUTO_1W_FIELD_G)) < 1e-9
+            auto['hold_field_1w'] = auto.get('last_step') != 2 and abs(float(rte_outer_list_plan(fields)[-1]) - float(RTE_AUTO_1W_FIELD_G)) < 1e-9
         for variable, value in zip(self._rte_auto_boxes(), (start, stop, fields, current, harmonic)):
             variable.set(value)
         auto['share'] = 0.0
@@ -12814,7 +12825,8 @@ class RTEPanel(PPMSPanel):
                 self._rte_auto_fit_fields()
                 self._rte_auto_find_rescan(auto)
                 self.thread_log(f"Auto-SHHV: the field sweeps put the 2ω maximum {self.rte_auto_data.get('shift_deg', 0.0):+.2f}° of α' from the pre-scan's; the fit counts α = -stage - α0 with α0 = {self._rte_auto_alpha0():g}° (the decks' fit)")
-            if step >= len(RTE_AUTO_STEPS):
+            last = step >= auto.get('last_step', len(RTE_AUTO_STEPS)) and not auto.get('rescan_next')
+            if last:
                 self._rte_auto_fit_rphe()
                 self._rte_auto_redraw()
                 if self._rte_auto_alpha0_warning():
@@ -12827,7 +12839,7 @@ class RTEPanel(PPMSPanel):
             self.thread_log(f'Auto-SHHV: error after scan {step} ({error!r})')
             self._rte_auto_end(f'ended: an error after scan {self._rte_auto_scan_number(auto)} of {RTE_AUTO_SCAN_COUNT} ({error}); the scans run so far are saved')
             return
-        if step >= len(RTE_AUTO_STEPS):
+        if last:
             self._rte_auto_end('completed')
             return
         self.root.after(RTE_AUTO_GAP_MS, self._rte_auto_next)

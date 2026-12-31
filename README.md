@@ -133,6 +133,10 @@ run; the finished directions are kept. The last wiring stays applied at the end.
 
 - Files: choose the cross's folder. The runs go into `11I+/AutoSHHV_<date>_<time>/` to `14I+/...` in it, as Auto-SHHV-1I makes them, and
   `AutoSHHV-4I_<date>_<time>.json` beside them holds the four directions' results (written again after each direction).
+- One pre-scan and one 1ω scan for all (user, 2026-12-31: "only do once pre-scan, then you can get other three measure current scan angle range";
+  "for Auto-SHHV-4I, only doing once step-3-1w scan is enough."): the first ticked direction runs both; the others run their field sequence only, over its
+  stage range turned by -90° for each step to the next pad, with its R_PHE (`R_PHE_of_I_plus`; so only its folder has a `PHE_` run). If no R_PHE was
+  found, the next direction measures its own.
 - Damping-like efficiency ξ_DL: as on Auto-SHHV-1I, from A / R_AHE against 1/(H_k + H).
 - Unconventional efficiency ξ_z (spins along z): from the C cos 2α term, C / R_PHE = H_DLz / H + constant, a line against 1/H with a free
   offset at the fields from 990 Oe, times the same ξ per Oe (as the analysis script shhv_hdlz_limit.py). Bars are ± 1 standard error.

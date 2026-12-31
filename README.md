@@ -134,7 +134,7 @@ Only the 3706A and the instruments need to be connected; no wiring has to be app
 (and 2400) output is off, sets the four pads and reads them back; if that fails, no scan runs. A direction that is stopped or fails ends the whole
 run; the finished directions are kept. The last wiring stays applied at the end.
 
-- Files: choose the cross's folder. The runs go into `11I+/AutoSHHV_<date>_<time>/` to `14I+/...` in it, as Auto-SHHV-1I makes them, and
+- Files: choose the cross's folder. All is saved in one folder `All-I` in it (user, 2026-12-31; `All-I` itself can be chosen too): the runs go into `11I+/AutoSHHV_<date>_<time>/` to `14I+/...`, as Auto-SHHV-1I makes them, and
   `AutoSHHV-4I_<date>_<time>.json` beside them holds the four directions' results (written again after each direction).
 - One pre-scan for all (user, 2026-12-31: "only do once pre-scan, then you can get other three measure current scan angle range"): the first
   ticked direction runs it; the others run their field sequence and 1ω scan over its stage range turned by -90° for each step to the next pad.

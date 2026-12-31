@@ -147,7 +147,7 @@ class TheFourDirections(auto.TheWorkflow):
     # The inherited tests are Auto-SHHV-1I's and run in test_rt_auto_shhv.
     @staticmethod
     def summary(h):
-        found = [path for path in Path(h.folder.name).iterdir() if path.suffix == ".json"]
+        found = [path for path in (Path(h.folder.name) / "All-I").iterdir() if path.suffix == ".json"]
         assert len(found) == 1, found
         return json.loads(found[0].read_text(encoding="utf-8"))
 
@@ -166,8 +166,9 @@ class TheFourDirections(auto.TheWorkflow):
         self.assertEqual([(running, scans) for _message, running, scans in h.switched], [(False, 0), (False, 4), (False, 6), (False, 8)])
         self.assertEqual([message.split('"')[1] for message, *_ in h.switched],
                          [",".join(f"1{row}{ {'11': '11', '12': '01', '13': '13', '14': '16'}[pad]}" for row, pad in enumerate(pads, 1)) for pads in app.RTE_WIRING_CHOICES])
-        # The user's folders: <cross>/11I+/AutoSHHV_<time>/..., the summary beside them.
-        root = Path(h.folder.name)
+        # The user's folders: <cross>/All-I/11I+/AutoSHHV_<time>/..., the summary beside them.
+        self.assertEqual([path.name for path in Path(h.folder.name).iterdir()], ["All-I"])
+        root = Path(h.folder.name) / "All-I"
         self.assertEqual(sorted(path.name for path in root.iterdir() if path.is_dir()), [f"{pad}I+" for pad in PADS])
         for pad, pads in zip(PADS, app.RTE_WIRING_CHOICES):
             made = list((root / f"{pad}I+").iterdir())
@@ -237,7 +238,7 @@ class TheFourDirections(auto.TheWorkflow):
                 self.assertIn(f"the pre-scan for I+ {ticked[0]} only", h.asked[-1][3])
                 kinds, ranges, first_fit = {}, {}, None
                 for pad in ticked:
-                    made = next((Path(h.folder.name) / f"{pad}I+").iterdir())
+                    made = next((Path(h.folder.name) / "All-I" / f"{pad}I+").iterdir())
                     for run in sorted(path for path in made.iterdir() if path.is_dir()):
                         prepared = json.loads((run / f"{run.name}.log").read_text(encoding="utf-8").splitlines()[0])
                         setting = prepared["settings"]["auto_shhv"] if "auto_shhv" in prepared.get("settings", {}) else prepared["auto_shhv"]
@@ -392,7 +393,7 @@ class TheFourDirections(auto.TheWorkflow):
         panel._rte_auto_find_rescan = find
         self.press(h)
         h.showerror.assert_not_called()
-        counts = [sum(path.is_dir() for path in next((Path(h.folder.name) / f"{pad}I+").iterdir()).iterdir()) for pad in PADS]
+        counts = [sum(path.is_dir() for path in next((Path(h.folder.name) / "All-I" / f"{pad}I+").iterdir()).iterdir()) for pad in PADS]
         self.assertEqual(counts, [4, 3, 2, 2])
         self.assertEqual(len(panel.rte_four_results[1]["v2w"]), 3)
         self.assertTrue(self.summary(h)["complete"])
@@ -446,7 +447,7 @@ class TheFourDirections(auto.TheWorkflow):
         self.assertEqual([(field["field_index"], field["field_g"], field["new_field_index"]) for field in said["fields"]], [(2, 80.0, 5), (3, 50.0, 6)])
         self.assertAlmostEqual(said["before"]["xi_DL_se"], errors["12"], places=6)
         self.assertLess(found[1]["xi_DL_se"], said["before"]["xi_DL_se"])
-        folder = next((Path(h.folder.name) / "12I+").iterdir())
+        folder = next((Path(h.folder.name) / "All-I" / "12I+").iterdir())
         saved = json.loads(next(folder.glob("AutoSHHV_fit_*.json")).read_text(encoding="utf-8"))
         self.assertEqual((len(saved["fields"]), saved["dl_repeat"], saved["xi_DL_se"]), (6, said, found[1]["xi_DL_se"]))
         self.assertEqual(sum(path.is_dir() for path in folder.iterdir()), 3, "the field sequence, the two fields again and the 1ω scan, each a run of its own")
@@ -472,7 +473,7 @@ class TheFourDirections(auto.TheWorkflow):
         h.showerror.assert_not_called()
         self.assertEqual([len(data["v2w"]) for data in panel.rte_four_results], [6] * 4)
         self.assertEqual([number for number, _keys in asked], [0] * 4 + [1, 1, 2, 2, 3, 3], "at most one repeat each, whatever the error is then")
-        folder = next((Path(h.folder.name) / "11I+").iterdir())
+        folder = next((Path(h.folder.name) / "All-I" / "11I+").iterdir())
         self.assertEqual(sum(path.is_dir() for path in folder.iterdir()), 7, "two pre-scans, the sequence, 100 G again, the repeat, 50 G of it again, the 1ω scan")
         self.assertTrue(self.summary(h)["complete"])
 
@@ -484,7 +485,7 @@ class TheFourDirections(auto.TheWorkflow):
         found = self.summary(h)["directions"]
         self.assertEqual([value["alpha0_deg"] for value in found], [0.0, 90.0, 0.0, -90.0])
         self.assertIn("not in 90° steps", app.rte_four_alpha0_warning(found))
-        saved = json.loads(next((Path(h.folder.name) / "13I+").glob("*/AutoSHHV_fit_*.json")).read_text(encoding="utf-8"))
+        saved = json.loads(next((Path(h.folder.name) / "All-I" / "13I+").glob("*/AutoSHHV_fit_*.json")).read_text(encoding="utf-8"))
         self.assertAlmostEqual(abs(saved["maximum_stage_deg"] - saved["pre_scan_maximum_stage_deg"]), 180.0, delta=1.0)
 
     def test_every_plots_axes_are_equally_large(self):
@@ -531,11 +532,12 @@ class TheFourDirections(auto.TheWorkflow):
         for place in (1, 3):
             panel.rte_four_ticks[place].set(True)
         panel.rte_auto_alpha0.set("0")      # that of I+ 11, though 11 is not measured
+        app.filedialog.askdirectory.return_value = str(Path(h.folder.name) / "All-I")      # All-I itself chosen: no second one in it
         self.press(h)
         h.showerror.assert_not_called()
         self.assertIn("I+ on pad 12, 14, the pre-scan for I+ 12 only;", h.asked[-1][3])
         self.assertEqual([message.split('"')[1] for message, *_ in h.switched], ["1101,1216,1311,1413", "1116,1201,1313,1411"])
-        self.assertEqual(sorted(path.name for path in Path(h.folder.name).iterdir() if path.is_dir()), ["12I+", "14I+"])
+        self.assertEqual(sorted(path.name for path in (Path(h.folder.name) / "All-I").iterdir() if path.is_dir()), ["12I+", "14I+"])
         summary = self.summary(h)
         self.assertEqual((summary["complete"], summary["directions_chosen"]), (True, ["12", "14"]))
         for found, pad in zip(summary["directions"], ("12", "14")):

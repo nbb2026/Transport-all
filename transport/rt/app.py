@@ -12823,14 +12823,16 @@ class RTEPanel(PPMSPanel):
         if four:
             pads = ', '.join(pads[0] for pads in wirings)
             question = (f'{RTE_FOUR_TAB} runs the Auto-SHHV workflow below for each current direction, I+ on pad {pads}. The pre-scan (1.) is run for I+ {wirings[0][0]} only; the others have its stage range turned by {-RTE_FOUR_TURN_DEG:g}° for each step to the next pad. Before each one the program itself sets the pads on the 3706A, with the 6221 output read as off, and reads them back. '
-                        f'A typed Fit α0 is that of I+ {RTE_WIRING_CHOICES[0][0]}; each step to the next pad adds {RTE_FOUR_TURN_DEG:g}°. Each run goes into a folder of its own, such as 11I+, inside the folder chosen next, with one summary file beside them. '
+                        f'A typed Fit α0 is that of I+ {RTE_WIRING_CHOICES[0][0]}; each step to the next pad adds {RTE_FOUR_TURN_DEG:g}°. All is saved in the folder {RTE_FOUR_FOLDER} inside the folder chosen next: a folder for each direction, such as 11I+, and one summary file. '
                         'A direction that does not end well ends the whole run; the directions done are kept.\n\n') + question
             warning = f'The Auto-SHHV workflow is run for I+ on pad {pads}, the pre-scan for I+ {wirings[0][0]} only; the program itself changes the wiring on the 3706A between them, with the 6221 output off.\n\n' + warning
         if not self._ask_scan_start(self.rte_measurement, question, f'at least {least_text}', warning, parent=self.root):
             return
-        folder = filedialog.askdirectory(parent=self.root, title=f'{RTE_FOUR_TAB}: the folder of the cross (11I+ to 14I+ are made in it)' if four else f'{self.rte_measurement}: folder to make the AutoSHHV_<date>_<time> folder in')
+        folder = filedialog.askdirectory(parent=self.root, title=f'{RTE_FOUR_TAB}: the folder of the cross ({RTE_FOUR_FOLDER} is made in it)' if four else f'{self.rte_measurement}: folder to make the AutoSHHV_<date>_<time> folder in')
         if not folder:
             return
+        if four and Path(folder).name != RTE_FOUR_FOLDER:
+            folder = str(Path(folder) / RTE_FOUR_FOLDER)
         plan = (step, fields_text, fields, current_text, current_1w)
         self.rte_four = dict(number=0, wirings=wirings, folder=folder, plan=plan, results=[], stamp=time.strftime('%Y%m%d_%H%M%S')) if four else None
         if four:
@@ -16157,6 +16159,7 @@ RTE_WIRING_CUSTOM = "custom"
 RTE_WIRING_CUSTOM_PADS = ("11", "12", "13", "14")
 RTE_WIRING_COLORS = {"I+": "#d85a30", "I-": "#d85a30", "V+": "#0f8a5f", "V-": "#0f8a5f"}
 RTE_FOUR_TAB = "Auto-SHHV-4I"
+RTE_FOUR_FOLDER = "All-I"     # in the chosen folder, all that a run saves (user, 2026-12-31: "save to one folder name All-I for Auto-SHHV-4I pls.")
 RTE_FOUR_TURN_DEG = 90.0
 RTE_FOUR_PLOTS = (("Damping-like torque efficiency ξ_DL vs current direction", "xi_DL", "ξ_DL", 3), ("Unconventional torque efficiency ξ_z (spins along z) vs current direction", "xi_z", "ξ_z", 4))
 RTE_FOUR_COLORS = ("#1f5fa8", "#d85a30", "#0f8a5f", "#7b3fa0")       # of the four directions, in every plot that has them all

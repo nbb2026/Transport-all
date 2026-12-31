@@ -37,6 +37,7 @@ RTE_WIRING_CUSTOM_PADS = ("11", "12", "13", "14")
 RTE_WIRING_COLORS = {"I+": "#d85a30", "I-": "#d85a30", "V+": "#0f8a5f", "V-": "#0f8a5f"}
 # The two Auto-SHHV tabs; the files of their scans keep their names (SHHV_..., PHE_..., AutoSHHV_...).
 RTE_FOUR_TAB = "Auto-SHHV-4I"
+RTE_FOUR_FOLDER = "All-I"     # in the chosen folder, all that a run saves (user, 2026-12-31: "save to one folder name All-I for Auto-SHHV-4I pls.")
 RTE_AUTO_TABS = ("Auto-SHHV-1I", "Auto-SHHV-4I")
 RTE_DEFAULT_MEASUREMENT = "Auto-SHHV-1I"
 RTE_MATRIX_TABS = ("Auto-SHHV-1I", "Auto-SHHV-4I")
@@ -833,7 +834,7 @@ REPLACE = {
     "    rte_draw_subscript_text(canvas, left + plot_width / 2, height - 12, x_label)\n": "    rte_draw_subscript_text(canvas, left + plot_width / 2, top + plot_height + 32, x_label)\n",
     "    left, right, top, bottom = 70, 20, 32, 44\n": "    left, right, top, bottom = rte_canvas_margins(canvas, (70, 20, 32, 44))\n",
     "    canvas.create_text(left + plot_width / 2, height - 12, text=\"Stage angle (°)\")\n": "    canvas.create_text(left + plot_width / 2, top + plot_height + 32, text=\"Stage angle (°)\")\n",
-    # Its own start: four times the time, the wiring said, and the cross's folder with 11I+ to 14I+ in it.
+    # Its own start: four times the time, the wiring said, and the cross's folder with All-I in it.
     "    def _rte_auto_start(self):\n": "    def _rte_auto_start(self):\n        four = self._rte_four_shown()\n        wirings = self._rte_four_chosen() if four else ()\n",
     "        sweeps = (len(fields) + 3) * loops * trips": "        sweeps = ((len(wirings) if four else 1) * (len(fields) + 1) + 2) * loops * trips",
     "            messagebox.showerror('Auto-SHHV', str(error), parent=self.root)\n            return\n        least_text": "            messagebox.showerror(self.rte_measurement, str(error), parent=self.root)\n            return\n        least_text",
@@ -841,12 +842,13 @@ REPLACE = {
         "        if four:\n"
         "            pads = ', '.join(pads[0] for pads in wirings)\n"
         "            question = (f'{RTE_FOUR_TAB} runs the Auto-SHHV workflow below for each current direction, I+ on pad {pads}. The pre-scan (1.) is run for I+ {wirings[0][0]} only; the others have its stage range turned by {-RTE_FOUR_TURN_DEG:g}° for each step to the next pad. Before each one the program itself sets the pads on the 3706A, with the 6221 output read as off, and reads them back. '\n"
-        "                        f'A typed Fit α0 is that of I+ {RTE_WIRING_CHOICES[0][0]}; each step to the next pad adds {RTE_FOUR_TURN_DEG:g}°. Each run goes into a folder of its own, such as 11I+, inside the folder chosen next, with one summary file beside them. '\n"
+        "                        f'A typed Fit α0 is that of I+ {RTE_WIRING_CHOICES[0][0]}; each step to the next pad adds {RTE_FOUR_TURN_DEG:g}°. All is saved in the folder {RTE_FOUR_FOLDER} inside the folder chosen next: a folder for each direction, such as 11I+, and one summary file. '\n"
         "                        'A direction that does not end well ends the whole run; the directions done are kept.\\n\\n') + question\n"
         "            warning = f'The Auto-SHHV workflow is run for I+ on pad {pads}, the pre-scan for I+ {wirings[0][0]} only; the program itself changes the wiring on the 3706A between them, with the 6221 output off.\\n\\n' + warning\n"
         "        if not self._ask_scan_start(self.rte_measurement, question,",
     "title='Auto-SHHV: folder to make the AutoSHHV_<date>_<time> folder in')\n        if not folder:\n            return\n":
-        "title=f'{RTE_FOUR_TAB}: the folder of the cross (11I+ to 14I+ are made in it)' if four else f'{self.rte_measurement}: folder to make the AutoSHHV_<date>_<time> folder in')\n        if not folder:\n            return\n"
+        "title=f'{RTE_FOUR_TAB}: the folder of the cross ({RTE_FOUR_FOLDER} is made in it)' if four else f'{self.rte_measurement}: folder to make the AutoSHHV_<date>_<time> folder in')\n        if not folder:\n            return\n"
+        "        if four and Path(folder).name != RTE_FOUR_FOLDER:\n            folder = str(Path(folder) / RTE_FOUR_FOLDER)\n"
         "        plan = (step, fields_text, fields, current_text, current_1w)\n"
         "        self.rte_four = dict(number=0, wirings=wirings, folder=folder, plan=plan, results=[], stamp=time.strftime('%Y%m%d_%H%M%S')) if four else None\n"
         "        if four:\n            self.rte_four_results = self.rte_four['results']\n"

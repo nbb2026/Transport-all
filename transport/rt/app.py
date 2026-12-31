@@ -10576,14 +10576,26 @@ class RTEPanel(PPMSPanel):
             widgets.append(pick)
             for column, pad in enumerate(pads, 1):
                 ttk.Label(choose, text=pad, foreground=RTE_WIRING_COLORS[K3706_LINES[column - 1][0]]).grid(row=row, column=column, padx=8)
-        ttk.Label(choose, text='Pads chosen').grid(row=6, column=0, sticky='w', pady=(14, 4))
+        pick = ttk.Radiobutton(choose, text='Custom', variable=self.rte_wiring_choice, value=RTE_WIRING_CUSTOM, command=self._rte_wiring_pick)
+        pick.grid(row=5, column=0, sticky='w', padx=(0, 8), pady=4)
+        widgets.append(pick)
+        self.rte_wiring_custom_on = False
+        self.rte_wiring_custom_vars = [tk.StringVar(value=pad) for pad in RTE_WIRING_CHOICES[0]]
+        self.rte_wiring_custom = list(RTE_WIRING_CHOICES[0])      # as last set: a pad picked twice changes places with the line that had it
+        for column, variable in enumerate(self.rte_wiring_custom_vars, 1):
+            box = ttk.Combobox(choose, textvariable=variable, values=RTE_WIRING_CUSTOM_PADS, width=3, justify='center', state='readonly')
+            box.grid(row=5, column=column, padx=4)
+            box.bind('<<ComboboxSelected>>', lambda _event, line=column - 1: self._rte_wiring_custom_pick(line))
+            self.rte_edit_widgets.append((box, 'readonly'))
+        ttk.Label(choose, text='Custom: a pad already in use changes places.', foreground='#5f6b76').grid(row=6, column=0, columnspan=5, sticky='w')
+        ttk.Label(choose, text='Pads chosen').grid(row=7, column=0, sticky='w', pady=(14, 4))
         for column, variable in enumerate(self.rte_matrix_pad_vars, 1):
             box = ttk.Entry(choose, textvariable=variable, width=4, justify='center')
-            box.grid(row=6, column=column, padx=4, pady=(14, 4))
+            box.grid(row=7, column=column, padx=4, pady=(14, 4))
             widgets.append(box)
             variable.trace_add('write', lambda *_args: self._rte_wiring_show())
         buttons = ttk.Frame(choose)
-        buttons.grid(row=7, column=0, columnspan=5, sticky='w', pady=(12, 0))
+        buttons.grid(row=8, column=0, columnspan=5, sticky='w', pady=(12, 0))
         for column, (text, command) in enumerate(((self.rte_wiring_connect_text, self._rte_wiring_connect), ('Apply wiring', self._rte_matrix_apply), ('Open all', lambda: self._rte_matrix_apply(open_all=True)))):
             button = ttk.Button(buttons, command=command, **({'text': text} if isinstance(text, str) else {'textvariable': text, 'width': 17}))
             button.grid(row=0, column=column, padx=(0, 6))
@@ -10596,8 +10608,21 @@ class RTEPanel(PPMSPanel):
         self.rte_wiring_canvas.bind('<Configure>', lambda _event: self._rte_wiring_draw())
         self._rte_wiring_show()
     def _rte_wiring_pick(self):
-        for variable, pad in zip(self.rte_matrix_pad_vars, self.rte_wiring_choice.get().split()):
+        choice = self.rte_wiring_choice.get()
+        self.rte_wiring_custom_on = choice == RTE_WIRING_CUSTOM
+        for variable, pad in zip(self.rte_matrix_pad_vars, self.rte_wiring_custom if self.rte_wiring_custom_on else choice.split()):
             variable.set(pad)
+    def _rte_wiring_custom_set(self, pads):
+        self.rte_wiring_custom = list(pads)
+        for variable, pad in zip(self.rte_wiring_custom_vars, pads):
+            variable.set(pad)
+    def _rte_wiring_custom_pick(self, line):
+        pads, pad = list(self.rte_wiring_custom), self.rte_wiring_custom_vars[line].get()
+        other = pads.index(pad)
+        pads[line], pads[other] = pad, pads[line]
+        self._rte_wiring_custom_set(pads)
+        self.rte_wiring_choice.set(RTE_WIRING_CUSTOM)
+        self._rte_wiring_pick()
     def _rte_wiring_connect(self):
         if not self.rte_controllers['matrix'].connected:
             self._rte_matrix_connect()
@@ -10609,6 +10634,10 @@ class RTEPanel(PPMSPanel):
         pads = [pad for name, _row in K3706_LINES for pad in (found or {}).get(name, ())]
         whole = applied and not extra and len(pads) == len(set(pads)) == len(K3706_LINES) and all(len(found[name]) == 1 for name, _row in K3706_LINES)
         self.rte_wiring = {name: str(found[name][0]) for name, _row in K3706_LINES} if whole else None
+        closed = tuple(str(pad) for pad in pads)
+        if self.__dict__.get('rte_wiring_canvas') is not None and sorted(closed) == list(RTE_WIRING_CUSTOM_PADS) and all(len(found[name]) == 1 for name, _row in K3706_LINES) and closed not in RTE_WIRING_CHOICES:
+            self.rte_wiring_custom_on = True      # typed by hand and applied, or found closed at Connect: the Custom row shows it
+            self._rte_wiring_custom_set(closed)
         self._rte_wiring_show()
     def _rte_wiring_problem(self):
         matrix, applied = self.rte_controllers['matrix'], self.__dict__.get('rte_wiring')
@@ -10642,7 +10671,8 @@ class RTEPanel(PPMSPanel):
         if self.__dict__.get('rte_wiring_canvas') is None:
             return
         typed, problem = self._rte_wiring_typed(), self._rte_wiring_problem()
-        self.rte_wiring_choice.set(' '.join(typed.values()))
+        custom = self.rte_wiring_custom_on and list(typed.values()) == self.rte_wiring_custom
+        self.rte_wiring_choice.set(RTE_WIRING_CUSTOM if custom else ' '.join(typed.values()))
         self.rte_wiring_connect_text.set('3706A connected' if self.rte_controllers['matrix'].connected else 'Connect 3706A')
         self.rte_wiring_state.set(f'Scans are blocked: {problem}.' if problem else f'Applied and read back: {self._rte_wiring_text(typed)}. Scans can start.')
         self.rte_wiring_label.configure(style='Warning.TLabel' if problem else 'Success.TLabel')
@@ -16009,6 +16039,8 @@ def run() -> None:
 RTE_WIRING_TAB = "Wiring"
 RTE_WIRING_REQUIRED = True       # the inherited tests of Transport_RT's scans switch the gate off (Other-files/test_ppms_motor_debug.py)
 RTE_WIRING_CHOICES = (("11", "13", "14", "12"), ("12", "14", "11", "13"), ("13", "11", "12", "14"), ("14", "12", "13", "11"))
+RTE_WIRING_CUSTOM = "custom"
+RTE_WIRING_CUSTOM_PADS = ("11", "12", "13", "14")
 RTE_WIRING_COLORS = {"I+": "#d85a30", "I-": "#d85a30", "V+": "#0f8a5f", "V-": "#0f8a5f"}
 RTE_FOUR_TAB = "Auto-SHHV-4I"
 RTE_FOUR_TURN_DEG = 90.0

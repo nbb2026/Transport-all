@@ -7,7 +7,7 @@ tools/rt_host.py is Transport_RT's own file and reads this one last (its GLUE_FI
 taken over by merging its branch and running tools/extract_app.py again.  In here:
 
 * the tab "Wiring", left of the measurements: four wirings of the pads 11 to 14 (I+ on 11, 12, 13 or 14; the other three
-  lines go round with it), any other pads in the four boxes, Apply wiring, and a drawing of the closed crosspoints as the
+  lines go round with it), a Custom one with each line on any of these pads, any other pads in the four boxes, Apply wiring, and a drawing of the closed crosspoints as the
   3706A reports them;
 * the gate: a scan starts only with a wiring applied in this session, read back from the 3706A, with each of the four
   lines on a pad of its own, and the same as the one shown as chosen.  The 3706A is read again at the start of every
@@ -31,6 +31,9 @@ RTE_WIRING_TAB = "Wiring"
 RTE_WIRING_REQUIRED = True       # the inherited tests of Transport_RT's scans switch the gate off (Other-files/test_ppms_motor_debug.py)
 # Pads of I+, I-, V+, V- (the order of K3706_LINES): 11I+_12V-_13I-_14V+ and the same turned by 90 degrees each time.
 RTE_WIRING_CHOICES = (("11", "13", "14", "12"), ("12", "14", "11", "13"), ("13", "11", "12", "14"), ("14", "12", "13", "11"))
+# The Custom row: every line on any of these pads (user, 2026-12-31).  It fills the same four boxes as the wirings above.
+RTE_WIRING_CUSTOM = "custom"
+RTE_WIRING_CUSTOM_PADS = ("11", "12", "13", "14")
 RTE_WIRING_COLORS = {"I+": "#d85a30", "I-": "#d85a30", "V+": "#0f8a5f", "V-": "#0f8a5f"}
 # The two Auto-SHHV tabs; the files of their scans keep their names (SHHV_..., PHE_..., AutoSHHV_...).
 RTE_FOUR_TAB = "Auto-SHHV-4I"
@@ -70,14 +73,26 @@ SOURCE_REPLACE = (
             widgets.append(pick)
             for column, pad in enumerate(pads, 1):
                 ttk.Label(choose, text=pad, foreground=RTE_WIRING_COLORS[K3706_LINES[column - 1][0]]).grid(row=row, column=column, padx=8)
-        ttk.Label(choose, text='Pads chosen').grid(row=6, column=0, sticky='w', pady=(14, 4))
+        pick = ttk.Radiobutton(choose, text='Custom', variable=self.rte_wiring_choice, value=RTE_WIRING_CUSTOM, command=self._rte_wiring_pick)
+        pick.grid(row=5, column=0, sticky='w', padx=(0, 8), pady=4)
+        widgets.append(pick)
+        self.rte_wiring_custom_on = False
+        self.rte_wiring_custom_vars = [tk.StringVar(value=pad) for pad in RTE_WIRING_CHOICES[0]]
+        self.rte_wiring_custom = list(RTE_WIRING_CHOICES[0])      # as last set: a pad picked twice changes places with the line that had it
+        for column, variable in enumerate(self.rte_wiring_custom_vars, 1):
+            box = ttk.Combobox(choose, textvariable=variable, values=RTE_WIRING_CUSTOM_PADS, width=3, justify='center', state='readonly')
+            box.grid(row=5, column=column, padx=4)
+            box.bind('<<ComboboxSelected>>', lambda _event, line=column - 1: self._rte_wiring_custom_pick(line))
+            self.rte_edit_widgets.append((box, 'readonly'))
+        ttk.Label(choose, text='Custom: a pad already in use changes places.', foreground='#5f6b76').grid(row=6, column=0, columnspan=5, sticky='w')
+        ttk.Label(choose, text='Pads chosen').grid(row=7, column=0, sticky='w', pady=(14, 4))
         for column, variable in enumerate(self.rte_matrix_pad_vars, 1):
             box = ttk.Entry(choose, textvariable=variable, width=4, justify='center')
-            box.grid(row=6, column=column, padx=4, pady=(14, 4))
+            box.grid(row=7, column=column, padx=4, pady=(14, 4))
             widgets.append(box)
             variable.trace_add('write', lambda *_args: self._rte_wiring_show())
         buttons = ttk.Frame(choose)
-        buttons.grid(row=7, column=0, columnspan=5, sticky='w', pady=(12, 0))
+        buttons.grid(row=8, column=0, columnspan=5, sticky='w', pady=(12, 0))
         for column, (text, command) in enumerate(((self.rte_wiring_connect_text, self._rte_wiring_connect), ('Apply wiring', self._rte_matrix_apply), ('Open all', lambda: self._rte_matrix_apply(open_all=True)))):
             button = ttk.Button(buttons, command=command, **({'text': text} if isinstance(text, str) else {'textvariable': text, 'width': 17}))
             button.grid(row=0, column=column, padx=(0, 6))
@@ -90,8 +105,21 @@ SOURCE_REPLACE = (
         self.rte_wiring_canvas.bind('<Configure>', lambda _event: self._rte_wiring_draw())
         self._rte_wiring_show()
     def _rte_wiring_pick(self):
-        for variable, pad in zip(self.rte_matrix_pad_vars, self.rte_wiring_choice.get().split()):
+        choice = self.rte_wiring_choice.get()
+        self.rte_wiring_custom_on = choice == RTE_WIRING_CUSTOM
+        for variable, pad in zip(self.rte_matrix_pad_vars, self.rte_wiring_custom if self.rte_wiring_custom_on else choice.split()):
             variable.set(pad)
+    def _rte_wiring_custom_set(self, pads):
+        self.rte_wiring_custom = list(pads)
+        for variable, pad in zip(self.rte_wiring_custom_vars, pads):
+            variable.set(pad)
+    def _rte_wiring_custom_pick(self, line):
+        pads, pad = list(self.rte_wiring_custom), self.rte_wiring_custom_vars[line].get()
+        other = pads.index(pad)
+        pads[line], pads[other] = pad, pads[line]
+        self._rte_wiring_custom_set(pads)
+        self.rte_wiring_choice.set(RTE_WIRING_CUSTOM)
+        self._rte_wiring_pick()
     def _rte_wiring_connect(self):
         if not self.rte_controllers['matrix'].connected:
             self._rte_matrix_connect()
@@ -103,6 +131,10 @@ SOURCE_REPLACE = (
         pads = [pad for name, _row in K3706_LINES for pad in (found or {}).get(name, ())]
         whole = applied and not extra and len(pads) == len(set(pads)) == len(K3706_LINES) and all(len(found[name]) == 1 for name, _row in K3706_LINES)
         self.rte_wiring = {name: str(found[name][0]) for name, _row in K3706_LINES} if whole else None
+        closed = tuple(str(pad) for pad in pads)
+        if self.__dict__.get('rte_wiring_canvas') is not None and sorted(closed) == list(RTE_WIRING_CUSTOM_PADS) and all(len(found[name]) == 1 for name, _row in K3706_LINES) and closed not in RTE_WIRING_CHOICES:
+            self.rte_wiring_custom_on = True      # typed by hand and applied, or found closed at Connect: the Custom row shows it
+            self._rte_wiring_custom_set(closed)
         self._rte_wiring_show()
     def _rte_wiring_problem(self):
         matrix, applied = self.rte_controllers['matrix'], self.__dict__.get('rte_wiring')
@@ -136,7 +168,8 @@ SOURCE_REPLACE = (
         if self.__dict__.get('rte_wiring_canvas') is None:
             return
         typed, problem = self._rte_wiring_typed(), self._rte_wiring_problem()
-        self.rte_wiring_choice.set(' '.join(typed.values()))
+        custom = self.rte_wiring_custom_on and list(typed.values()) == self.rte_wiring_custom
+        self.rte_wiring_choice.set(RTE_WIRING_CUSTOM if custom else ' '.join(typed.values()))
         self.rte_wiring_connect_text.set('3706A connected' if self.rte_controllers['matrix'].connected else 'Connect 3706A')
         self.rte_wiring_state.set(f'Scans are blocked: {problem}.' if problem else f'Applied and read back: {self._rte_wiring_text(typed)}. Scans can start.')
         self.rte_wiring_label.configure(style='Warning.TLabel' if problem else 'Success.TLabel')

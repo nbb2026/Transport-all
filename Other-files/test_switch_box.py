@@ -3,6 +3,7 @@ module selector and a display of the current wiring configuration at the far lef
 configuration is selected before proceeding with measurements using the other modules.").
 
 The 3706A here is test_rt_matrix.py's stand-in; nothing in these tests has been run on the real mainframe."""
+import itertools
 import unittest
 from unittest.mock import Mock, patch
 
@@ -47,6 +48,23 @@ class ThePads(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "from 3 to 14"):
                 app.Keithley3706Matrix.check({"I+": pad})
         self.assertEqual(self.matrix(("1112", "1214")).pads(), ({"I+": [], "I-": [], "V+": [], "V-": []}, ["1112", "1214"]))
+
+
+class Var:
+    """A StringVar without a window; its traces run at every set, as Tk's do."""
+    def __init__(self, value=""):
+        self.value, self.traces = value, []
+
+    def get(self):
+        return self.value
+
+    def set(self, value):
+        self.value = str(value)
+        for trace in self.traces:
+            trace()
+
+    def trace_add(self, _mode, call):
+        self.traces.append(call)
 
 
 class TheGate(unittest.TestCase):
@@ -128,6 +146,69 @@ class TheGate(unittest.TestCase):
             rtm.ThePage.type_pads(panel, *pads)
             panel._rte_matrix_apply()
             self.assertIn("no complete wiring is applied", panel._rte_wiring_problem(), pads)
+
+    def tab(self, closed=()):
+        panel, mainframe = self.page(closed)
+        panel.rte_matrix_pad_vars = [Var(pad) for pad in app.K3706_DEFAULT_PADS]
+        panel.rte_edit_widgets = []
+        panel._rte_wiring_draw = Mock()
+        with patch.object(app, "ttk", Mock()), patch.object(app, "tk", Mock(StringVar=Var)):
+            panel._rte_wiring_build(Mock())
+        self.assertEqual([state for _widget, state in panel.rte_edit_widgets].count("readonly"), 4, "the four lists are locked while a scan runs")
+        return panel, mainframe
+
+    @staticmethod
+    def pick(panel, line, pad):
+        panel.rte_wiring_custom_vars[line].set(pad)
+        panel._rte_wiring_custom_pick(line)
+
+    @staticmethod
+    def custom_row(panel):
+        return tuple(variable.get() for variable in panel.rte_wiring_custom_vars)
+
+    def test_custom_puts_every_line_on_any_of_the_four_pads(self):
+        for wanted in itertools.permutations(("11", "12", "13", "14")):
+            panel, mainframe = self.tab()
+            for line, pad in enumerate(wanted):
+                self.pick(panel, line, pad)
+                self.assertEqual(sorted(self.custom_row(panel)), ["11", "12", "13", "14"], "never two lines on one pad")
+            self.assertEqual(self.custom_row(panel), wanted)
+            self.assertEqual(panel.rte_wiring_choice.get(), "custom")
+            self.assertEqual(mainframe.closed, set(), "nothing is switched before Apply")
+            self.assertIn("no complete wiring is applied", panel._rte_wiring_problem())
+            panel._rte_matrix_apply()
+            column = {"11": 11, "12": 1, "13": 13, "14": 16}
+            self.assertEqual(mainframe.closed, {f"1{row}{column[pad]:02d}" for (_name, row), pad in zip(app.K3706_LINES, wanted)})
+            self.assertEqual(tuple(panel.rte_wiring.values()), wanted)
+            panel._rte_wiring_check()
+
+    def test_a_new_custom_choice_blocks_until_it_is_applied(self):
+        panel, _ = self.tab()
+        panel._rte_matrix_apply()
+        self.pick(panel, 2, "12")      # V+ and V- change places
+        self.assertEqual(self.custom_row(panel), ("11", "13", "12", "14"))
+        self.assertIn("the chosen wiring is not applied (chosen: I+ 11, I- 13, V+ 12, V- 14", self.refused(panel, panel.start_ppms_field_scan))
+
+    def test_the_custom_pads_are_kept_while_a_wiring_of_the_list_is_used(self):
+        panel, _ = self.tab()
+        self.pick(panel, 0, "12")
+        kept = self.custom_row(panel)
+        for pads in (app.RTE_WIRING_CHOICES[2], app.RTE_WIRING_CHOICES[0]):
+            panel.rte_wiring_choice.set(" ".join(pads))
+            panel._rte_wiring_pick()
+            self.assertEqual((tuple(panel._rte_wiring_typed().values()), panel.rte_wiring_choice.get()), (pads, " ".join(pads)))
+            panel._rte_matrix_apply()
+            self.assertEqual((self.custom_row(panel), panel.rte_wiring_choice.get()), (kept, " ".join(pads)))
+        panel.rte_wiring_choice.set("custom")
+        panel._rte_wiring_pick()
+        self.assertEqual((tuple(panel._rte_wiring_typed().values()), panel.rte_wiring_choice.get()), (kept, "custom"))
+
+    def test_custom_pads_found_closed_at_connect_are_shown_in_the_custom_row(self):
+        panel, _ = self.tab({"1111", "1201", "1313", "1416"})
+        with patch.object(panel.rte_controllers["matrix"], "connect", Mock()):
+            panel._rte_matrix_connect()
+        self.assertEqual((self.custom_row(panel), panel.rte_wiring_choice.get()), (("11", "12", "13", "14"), "custom"))
+        self.assertIn("no complete wiring is applied", panel._rte_wiring_problem())
 
     def test_open_all_disconnect_and_a_failed_change_take_the_wiring_away(self):
         for change in ("open", "disconnect", "fail"):

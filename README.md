@@ -18,9 +18,12 @@ stays on `main`.
 This program is Transport_RT with one more tab, `Wiring`, left of the measurements; it opens on it. Everything else is
 Transport_RT's (branch `Transport-RT`).
 
-- **Choose the wiring:** I+ on pad 11, 12, 13 or 14, with I-, V+ and V- turned along, or any other pads from 3 to 14 typed
-  in the four boxes. **Apply wiring** closes them on the Keithley 3706A (3730 card); it is refused while the 6221's output
+- **Choose the wiring:** I+ on pad 11, 12, 13 or 14, with I-, V+ and V- turned along; **Custom**, with
+  I+, I-, V+ and V- each picked from pads 11 to 14 (a pad already in use changes places with the line that had it); or any
+  other pads from 3 to 14 typed in the four boxes. **Apply wiring** closes them on the Keithley 3706A (3730 card); it is refused while the 6221's output
   is on.
+- **Custom and the analysis:** the program corrects nothing for a custom wiring: V+ and V- exchanged change the sign of the
+  measured voltages. Auto-SHHV-4I always uses its own four wirings, not the custom one.
 - **Current wiring:** a drawing of the crosspoints the 3706A reports as closed, with the pads and the connector pins.
 - **No scan starts without it:** the 3706A must be connected, a wiring applied since Connect with I+, I-, V+ and V- each on
   a pad of its own, and the chosen pads must be the applied ones. The pads are read again at the start of every scan.

@@ -151,11 +151,15 @@ def inspect(tab):
 
 
 def plot_frames(panel, four):
-    """(width, height) of the axes of every plot on an Auto-SHHV tab: a plot's first rectangle."""
+    """(width, height) of the axes of every plot on an Auto-SHHV tab: a plot's first rectangle; the four
+    directions' V_2ω plots on Auto-SHHV-4I, which must be equally large themselves, count together as one."""
     sizes = []
     for canvas in (*panel.rte_auto_canvases, panel.rte_auto_fit_canvases[0], *(panel.rte_four_canvases if four else ())):
-        x0, y0, x1, y1 = canvas.coords(next(item for item in canvas.find_all() if canvas.type(item) == "rectangle"))
-        sizes.append((x1 - x0, y1 - y0))
+        small = four and canvas is panel.rte_auto_canvases[0]
+        found = [canvas.coords(item) for item in canvas.find_all() if canvas.type(item) == "rectangle"][:4 if small else 1]
+        if small and (len(found) != 4 or any(max(side) - min(side) > 2 for side in zip(*((x1 - x0, y1 - y0) for x0, y0, x1, y1 in found)))):
+            raise SystemExit(f"FAIL the four small V_2w plots: {found}")
+        sizes.append((max(at[2] for at in found) - min(at[0] for at in found), max(at[3] for at in found) - min(at[1] for at in found)))
     return sizes
 
 

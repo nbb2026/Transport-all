@@ -10735,6 +10735,8 @@ class RTEPanel(PPMSPanel):
         rte_subscript_label(repeat, f'Repeat {RTE_AUTO_DL_REPEAT_FIELDS} fields if ξ_DL error >').grid(row=0, column=0, padx=(0, 2))
         ttk.Entry(repeat, textvariable=self.rte_auto_dl_limit, width=6).grid(row=0, column=1)
         self.rte_four_boxes, self.rte_four_canvases = [choice], []
+        for canvas in self.rte_auto_canvases:
+            canvas.bind('<Button-1>', lambda _event: self._rte_four_next_view())
         for row, (title, *_rest) in enumerate(RTE_FOUR_PLOTS, 1):
             box = ttk.LabelFrame(frame, text=title, padding=2)
             if isinstance(box, tk.Widget):
@@ -10842,7 +10844,7 @@ class RTEPanel(PPMSPanel):
             return False
         self.rte_auto_data.update(pads=four['wirings'][four['number']], folder=auto['folder'])
         four['results'].append(self.rte_auto_data)
-        four.setdefault('pre', dict(data=self.rte_auto_data, fit=auto['fit'], place=RTE_WIRING_CHOICES.index(four['wirings'][0]), folders={key: auto.get(key, '') for key in ('pre_scan_folder', 'second_pre_scan_folder')}))
+        four.setdefault('pre', dict(fit=auto['fit'], place=RTE_WIRING_CHOICES.index(four['wirings'][0]), folders={key: auto.get(key, '') for key in ('pre_scan_folder', 'second_pre_scan_folder')}))
         try:
             self._rte_four_save(four)
             self._rte_four_draw()
@@ -10867,11 +10869,6 @@ class RTEPanel(PPMSPanel):
         maximum = (pre['fit']['angle_deg'] + turn + 180.0) % 360.0 - 180.0
         auto.update(pre['folders'], fit=dict(pre['fit'], angle_deg=maximum, pre_scan_of_I_plus=first, turned_deg=turn), range=found)
         self.rte_auto_data.update(maximum_deg=maximum, stage_range=found[:2], pre_scan_of=first, pre_scan_turned_deg=turn)
-        measured = pre['data']
-        if measured.get('rphe_ohm'):        # its 1ω scan too: R_PHE and the cross's angle (modulo 90°) are the same for the four directions
-            auto['last_step'] = 2
-            self.rte_auto_data.update({key: measured.get(key) for key in ('v1w', 'phe_deg', 'rphe_ohm', 'rphe_share')}, one_w_of=first, one_w_range=measured.get('stage_range'))
-        self.thread_log(f"{RTE_FOUR_TAB}: I+ {pads[0]} " + (f"has no 1ω scan of its own: R_PHE = {measured['rphe_ohm'] * 1e3:.4g} mΩ is that of I+ {first}" if measured.get('rphe_ohm') else f'has its own 1ω scan: R_PHE was not found with I+ {first}'))
         self.thread_log(f"{RTE_FOUR_TAB}: I+ {pads[0]} has no pre-scan of its own: the 2ω maximum of I+ {first}, stage {pre['fit']['angle_deg']:.2f}°, turned by {turn:g}° is {maximum:.2f}°; its scans run from {found[0]:g}° to {found[1]:g}°")
     def _rte_four_own_maximum(self):
         # A direction without a pre-scan: its highest field's sweep, 360° at the pre-scan's field, says where the maximum really is.  α0 and the check use that.
@@ -10920,18 +10917,14 @@ class RTEPanel(PPMSPanel):
     def _rte_auto_repeat_of(self) -> dict:       # the number of a repeated sweep -> that of the first one at its field
         return {field['new_field_index']: field['field_index'] for field in ((self.__dict__.get('rte_auto_data') or {}).get('dl_repeat') or {}).get('fields', ())}
     def _rte_auto_sweeps_left(self, auto) -> float:
-        # In 360° sweeps, all the same length: two pre-scans, the fields and the 1ω scan; on 4I the first direction only has all, the others their fields.
+        # In 360° sweeps, all the same length: a direction has two pre-scans (4I: the first one only), its fields and the 1ω scan.
         four, fields, share = self.__dict__.get('rte_four'), auto['fields_count'], auto.get('share', 0.0)
-        one_w = 0 if auto.get('last_step') == 2 else 1
-        later = (len(four['wirings']) - four['number'] - 1) * (fields + (one_w if four['number'] else 0)) if four else 0
+        later = (len(four['wirings']) - four['number'] - 1) * (fields + 1) if four else 0
         if auto['step'] == 0:
-            return later + fields + one_w + (0 if auto.get('range') else 2)
+            return later + fields + 1 + (0 if auto.get('range') else 2)
         if auto['step'] == 1:
-            return later + fields + one_w + (1 if auto.get('pass') == 2 else 2) - share
-        return later + (len(auto.get('rescan') or ()) or fields) * (1.0 - share) + one_w if auto['step'] == 2 else later + 1.0 - share
-    def _rte_four_one_w_axis(self, own):       # the 1ω plot's axis: over the range it was measured in, which is the first direction's
-        data = self.__dict__.get('rte_auto_data') or {}
-        return (f"Stage angle (°), measured with I+ {data['one_w_of']}", data.get('one_w_range') or own[1]) if data.get('one_w_of') else own
+            return later + fields + 1 + (1 if auto.get('pass') == 2 else 2) - share
+        return later + (len(auto.get('rescan') or ()) or fields) * (1.0 - share) + 1 if auto['step'] == 2 else later + 1.0 - share
     def _rte_auto_show_left(self, ended):
         shown, auto, clock = self.__dict__.get('rte_auto_left'), self.__dict__.get('rte_auto'), self.__dict__.get('rte_auto_clock')
         if shown is None:
@@ -10945,10 +10938,10 @@ class RTEPanel(PPMSPanel):
             return
         own, count = said.get('own') or said, len(four['wirings'])
         number, data, auto = four['number'], self.__dict__.get('rte_auto_data') or {}, self.__dict__.get('rte_auto')
-        whole = 1.0 if ended == 'completed' or not auto else min(1.0, max(0.0, 1.0 - self._rte_auto_sweeps_left(auto) / (count * len(four['plan'][2]) + 3)))
+        whole = 1.0 if ended == 'completed' or not auto else min(1.0, max(0.0, 1.0 - self._rte_auto_sweeps_left(auto) / (count * (len(four['plan'][2]) + 1) + 2)))
         if number and four.get('pre'):
             first = RTE_WIRING_CHOICES[four['pre']['place']][0]
-            taken = {0: f"from I+ {first}, turned by {data.get('pre_scan_turned_deg', 0.0):g}°", **({2: f'from I+ {first}'} if data.get('one_w_of') else {})}
+            taken = {0: f"from I+ {first}, turned by {data.get('pre_scan_turned_deg', 0.0):g}°"}
             own = dict(own, values=tuple('done' if index in taken else value for index, value in enumerate(own['values'])),
                        details=tuple(taken.get(index, detail) for index, detail in enumerate(own['details'])), states=tuple('done' if index in taken else state for index, state in enumerate(own['states'])))
             for index in taken:
@@ -10964,10 +10957,10 @@ class RTEPanel(PPMSPanel):
         self.rte_auto_now.set(now)
         self.rte_auto_whole.set(self.rte_auto_parts['whole_text'])
         self.rte_auto_bar.configure(value=100 * whole)
-    def _rte_four_each(self, work):
+    def _rte_four_each(self, work, every=None):
         shown = self.__dict__.get('rte_auto_data')
         try:
-            for data in self.__dict__.get('rte_four_results') or ():
+            for data in (self.__dict__.get('rte_four_results') or ()) if every is None else every:
                 self.rte_auto_data = data
                 work(data)
         finally:
@@ -10983,7 +10976,7 @@ class RTEPanel(PPMSPanel):
             lines, fits = self._rte_auto_lines(), data.get('fits') or []
             current = sum(fit['current_ma'] for fit in fits) / len(fits) if fits else None
             found.append(dict(dict(zip(('I_plus', 'I_minus', 'V_plus', 'V_minus'), data['pads'])), folder=data['folder'], alpha0_deg=self._rte_auto_alpha0(), alpha0_warning=self._rte_auto_alpha0_warning() or None,
-                              current_2w_rms_ma=current, dl_repeat=data.get('dl_repeat'), R_PHE_ohm=data.get('rphe_ohm'), R_PHE_of_I_plus=data.get('one_w_of') or data['pads'][0], **{key: lines[key] for key in ('H_DL_oe', 'H_DL_se_oe', 'xi_DL', 'xi_DL_se', 'H_FL_plus_Oe_oe', 'H_FL_plus_Oe_se_oe')},
+                              current_2w_rms_ma=current, dl_repeat=data.get('dl_repeat'), R_PHE_ohm=data.get('rphe_ohm'), R_PHE_of_I_plus=data['pads'][0], **{key: lines[key] for key in ('H_DL_oe', 'H_DL_se_oe', 'xi_DL', 'xi_DL_se', 'H_FL_plus_Oe_oe', 'H_FL_plus_Oe_se_oe')},
                               **rte_four_z(fits, data.get('rphe_ohm'), current, self._rte_auto_number(self.rte_auto_ms), self._rte_auto_number(self.rte_auto_py), **self._rte_auto_stack_numbers())))
         self._rte_four_each(one)
         return found
@@ -11003,15 +10996,84 @@ class RTEPanel(PPMSPanel):
         warning = rte_four_alpha0_warning(values)
         for canvas, (_title, key, name, digits) in zip(self.rte_four_canvases, RTE_FOUR_PLOTS):
             rte_four_draw_plot(canvas, {rte_four_place(value): (value[key], value[key + '_se']) for value in values}, name, digits, self._draw_plot_grid, warning, shown)
-    def _rte_four_pick(self, event):       # after the run, a click on a direction: the other plots show it
-        results, canvas = self.__dict__.get('rte_four_results') or (), self.rte_four_canvases[0]
+    def _rte_four_pick(self, event):       # a click on a direction in a summary plot: the other plots show it
         left, right = RTE_FOUR_MARGINS[:2]
-        index = int((event.x - left) / max(1, canvas.winfo_width() - left - right) * len(RTE_WIRING_CHOICES)) if event.x >= left else -1
-        picked = [data for data in results if RTE_WIRING_CHOICES.index(data['pads']) == index]
-        if self.__dict__.get('rte_auto') or not picked:
+        index = int((event.x - left) / max(1, self.rte_four_canvases[0].winfo_width() - left - right) * len(RTE_WIRING_CHOICES)) if event.x >= left else -1
+        picked = [data for place, data in self._rte_four_directions() if place == index]
+        if picked:
+            self.rte_four_view = picked[0]
+            self._rte_auto_redraw()
+    # The V_2ω, V_ω, damping-like and field-like plots have all the directions at once (user, 2026-12-31: "this UI direct show all four
+    # current direction results"); a click on one of them goes through the single directions and back to all ("add a click next current
+    # direction function to this four UI like single-field fit pls.").  rte_four_view is the clicked direction's data; the data being
+    # measured, rte_auto_data, is changed only while a picture is drawn, so this can be used during a run.
+    def _rte_four_directions(self) -> list:     # (place, data) in the order measured, the running direction's last
+        found, now = list(self.__dict__.get('rte_four_results') or ()), self.__dict__.get('rte_auto_data')
+        if now is not None and not any(now is data for data in found):
+            found.append(now)
+        return [(round((data.get('turn_deg') or 0.0) / RTE_FOUR_TURN_DEG), data) for data in found]
+    def _rte_four_viewed(self):     # the clicked direction's data, None: all are shown
+        view = self.__dict__.get('rte_four_view') if self._rte_four_shown() else None
+        return next((data for _place, data in self._rte_four_directions() if data is view), None) if view is not None else None
+    def _rte_four_next_view(self):
+        if not self._rte_four_shown():
             return
-        self.rte_auto_data, self.rte_auto_fit_shown = picked[0], None
+        every, viewed = [data for _place, data in self._rte_four_directions()], self._rte_four_viewed()
+        after = next((number for number, data in enumerate(every) if data is viewed), -1) + 1
+        self.rte_four_view = every[after] if after < len(every) else None
         self._rte_auto_redraw()
+    def _rte_auto_redraw(self) -> None:        # around the inherited one, _rte_auto_redraw_one (REPLACE)
+        if not self._rte_four_shown():
+            self._rte_auto_redraw_one(None)
+            return
+        now, every, viewed = self.__dict__.get('rte_auto_data'), self._rte_four_directions(), self._rte_four_viewed()
+        if viewed is not None:
+            self.rte_auto_data = viewed
+        try:
+            self._rte_auto_redraw_one(every)
+            self._rte_four_hints(every, viewed)
+        finally:
+            self.rte_auto_data = now
+    def _rte_four_fields(self, every) -> list:      # one colour for a field in every direction
+        return [round(sum(p[3] for p in points) / len(points), -2) for _place, data in every or () for points in data['v2w'].values() if points]
+    def _rte_four_draw_every(self, canvases, every, field_colors):
+        usual, ranges = tuple(sorted(float(v) for v in RTE_AUTO_PRE_RANGE)), {place: data.get('stage_range') for place, data in every}
+        sweeps = {}
+        for place, data in every:
+            curves = [(field_colors.get(round(sum(p[3] for p in points) / len(points), -2)), [(p[4], p[1]) for p in points]) for points in data['v2w'].values() if points]
+            before = data.get('pre2') or data.get('pre')
+            sweeps[place] = (ranges[place] or usual, curves or ([(PPMS_METER_COLORS['830_a'], list(before))] if before else []))
+        rte_four_draw_sweeps(canvases[0], sweeps, self._draw_plot_grid)
+        one_w = {f'I+ {RTE_WIRING_CHOICES[place][0]}': (place, [(p[4], p[1]) for p in data['v1w']]) for place, data in every if data.get('v1w')}
+        spans = [ranges[place] or usual for place, _points in one_w.values()] or [usual]
+        self._draw_nonlocal_series(canvases[1], {name: points for name, (_place, points) in one_w.items()}, 'Stage angle (°)', 'X voltage', 'Waiting for the 1ω scans', markers=True, marker_radius=1.5, auto_voltage_unit=True,
+                                   show_legend=False, series_colors={name: RTE_FOUR_COLORS[place] for name, (place, _points) in one_w.items()}, angle_x_range=(min(low for low, _high in spans), max(high for _low, high in spans)))
+        points, slopes, said = {'dl': [], 'fl': []}, {'dl': [], 'fl': []}, {'dl': {}, 'fl': {}}
+        def one(data):
+            lines, place = self._rte_auto_lines(), round((data.get('turn_deg') or 0.0) / RTE_FOUR_TURN_DEG)
+            fits = [fit for fit in data.get('fits') or () if fit['field_oe'] > 0.0]
+            for kind, value in (('dl', 'H_DL_oe'), ('fl', 'H_FL_plus_Oe_oe')):
+                if kind == 'fl' and not data.get('rphe_ohm'):       # B is over R_PHE: after the direction's 1ω scan
+                    continue
+                points[kind] += [(x, y * 1e3, keep, RTE_FOUR_COLORS[place], 'repeat_of_field_index' in fit) for (x, y, keep), fit in zip(lines[kind + '_points'], fits)]
+                if lines[kind + '_line']:
+                    slopes[kind].append((*(1e3 * number for number in lines[kind + '_line']), RTE_FOUR_COLORS[place]))
+                if lines[value] is not None:
+                    said[kind][place] = lines[value]
+        self._rte_four_each(one, [data for _place, data in every])
+        for canvas, kind, x_label, y_label, name, digits, fixed in ((canvases[2], 'dl', '1/(μ0H_k + μ0H) (1/T)', 'A (10⁻³)', 'H_DL (Oe):', 2, dict(y_span=RTE_AUTO_DL_Y_SPAN, y_tick=RTE_AUTO_DL_Y_TICK)),
+                                                                   (canvases[3], 'fl', '1/μ0H (1/T)', 'B (10⁻³)', 'H_FL + H_Oe (Oe):', 3, {})):
+            rte_auto_draw_line_plot(canvas, points[kind], None, x_label, y_label, '', self._draw_plot_grid, more_lines=slopes[kind], **fixed)
+            rte_four_draw_values(canvas, name, {place: f'{value:+.{digits}f}' for place, value in said[kind].items()})
+    def _rte_four_hints(self, every, viewed):
+        names = {place: f'I+ {RTE_WIRING_CHOICES[place][0]} → I- {RTE_WIRING_CHOICES[place][1]}' for place, _data in every}
+        shown = next((place for place, data in every if data is self.__dict__.get('rte_auto_data')), None)
+        after = next((number for number, (_place, data) in enumerate(every) if data is viewed), -1) + 1
+        hint = '' if not every else f"click: {names[every[after][0]] if after < len(every) else 'all directions'}"
+        for index, canvas in enumerate(self.rte_auto_canvases):
+            rte_four_draw_hint(canvas, ([] if index == 0 and viewed is None else [place for place, _data in every] if viewed is None else [shown]), hint)
+        if shown is not None:
+            rte_four_draw_hint(self.rte_auto_fit_canvases[0], (), names[shown], RTE_FOUR_COLORS[shown])
     def _rte_build_matrix_rows(self, instruments):
         self.rte_resources['matrix'] = tk.StringVar(value=K3706_DEFAULT_RESOURCE)
         self.rte_connections['matrix'] = tk.StringVar(value='Not connected')
@@ -12468,7 +12530,7 @@ class RTEPanel(PPMSPanel):
     def _rte_auto_alpha0_source(self) -> str:
         data = self.__dict__.get('rte_auto_data') or {}
         source = 'highest field' if data.get('own_maximum_deg') is not None else f"pre-scan of I+ {data['pre_scan_of']}" if data.get('pre_scan_of') else 'pre-scan'
-        return source if data.get('phe_deg') is None else f'{source} and 1w scan' + (f" of I+ {data['one_w_of']}" if data.get('one_w_of') else '')
+        return source if data.get('phe_deg') is None else f'{source} and 1w scan'
     def _rte_auto_alpha0_warning(self) -> str:
         data = self.__dict__.get('rte_auto_data') or {}
         said = rte_auto_alpha0_warning(self._rte_auto_alpha0(), self._rte_auto_maximum_deg(), data.get('rphe_share'), self._rte_auto_found_alpha0())
@@ -12512,7 +12574,7 @@ class RTEPanel(PPMSPanel):
             if not self.closing and not self.rte_closed:
                 self._rte_auto_redraw()
         self.root.after_idle(run)
-    def _rte_auto_redraw(self):
+    def _rte_auto_redraw_one(self, every):
         canvases, data = self.__dict__.get('rte_auto_canvases'), self.__dict__.get('rte_auto_data') or {}
         frame = self.__dict__.get('rte_auto_plot_frame')
         if not canvases or not self._rte_auto_plots_shown():
@@ -12524,7 +12586,7 @@ class RTEPanel(PPMSPanel):
             series[name], colors[name] = [(p[4], p[1]) for p in points], round(sum(p[3] for p in points) / len(points), -2)
         # The fields in the decks' colours with their colour bar (user, 2026-12-19, with the deck's figure: "you can use the colour series like this plot in the program. also add the colourbar.").
         base = PPMS_METER_COLORS['830_a']
-        field_colors = rte_auto_field_colors(colors.values())
+        field_colors = rte_auto_field_colors([*colors.values(), *self._rte_four_fields(every)])
         colors = {name: field_colors[field] for name, field in colors.items()}
         rte_auto_draw_colorbar(self.__dict__.get('rte_auto_colorbar'), field_colors)
         first = {'1ω': [(p[4], p[1]) for p in data.get('v1w') or ()]}
@@ -12536,7 +12598,11 @@ class RTEPanel(PPMSPanel):
             series, colors, first_axis = {RTE_AUTO_PRE_NAME: list(pre)}, {RTE_AUTO_PRE_NAME: base}, (f'Stage angle (°), pre-scan at {RTE_AUTO_PRE_FIELD_G} G', tuple(sorted(float(v) for v in RTE_AUTO_PRE_RANGE)))
         else:
             first_axis = centred
-        for canvas, drawn, label, shades, (x_label, x_range) in ((canvases[0], series, 'Y voltage', colors, first_axis), (canvases[1], first, 'X voltage', {name: base for name in first}, self._rte_four_one_w_axis(centred))):
+        both = ((canvases[0], series, 'Y voltage', colors, first_axis), (canvases[1], first, 'X voltage', {name: base for name in first}, centred))
+        if every is not None and self._rte_four_viewed() is None:
+            self._rte_four_draw_every(canvases, every, field_colors)
+            canvases, both = (None,) * 4, ()       # the two line plots below are drawn too: nothing on no canvas
+        for canvas, drawn, label, shades, (x_label, x_range) in both:
             self._draw_nonlocal_series(canvas, drawn, x_label, label, 'Waiting for the Auto-SHHV scans', markers=True, marker_radius=1.5,
                                        auto_voltage_unit=True, show_legend=False, series_colors=shades, angle_x_range=x_range)
         lines = self._rte_auto_lines()
@@ -12571,7 +12637,7 @@ class RTEPanel(PPMSPanel):
         chosen = [fit for fit in fits if fit['field_index'] == self.__dict__.get('rte_auto_fit_shown')]
         return chosen[0] if chosen else fits[-1] if fits else None
     def _rte_auto_next_fit(self):       # a click on the fit's plot: the next field, after the last one the latest again
-        order = [fit['field_index'] for fit in (self.__dict__.get('rte_auto_data') or {}).get('fits') or []]
+        order = [fit['field_index'] for fit in (self._rte_four_viewed() or self.__dict__.get('rte_auto_data') or {}).get('fits') or []]
         if not order:
             return
         shown = self.__dict__.get('rte_auto_fit_shown')
@@ -12592,7 +12658,7 @@ class RTEPanel(PPMSPanel):
         pre_scan = data.get('maximum_deg')
         summary = dict(model="R_2w = A cos a + B cos 2a cos a + C cos 2a + D sin 2a + offset; a = -(stage angle) - alpha0 (the SHHV decks' fit, shv_field_series.py); the plots are against the stage angle",
                        alpha0_deg=self._rte_auto_alpha0(), alpha0_warning=self._rte_auto_alpha0_warning() or None, alpha0_from=self._rte_auto_alpha0_source() if self._rte_auto_number(self.__dict__.get('rte_auto_alpha0')) is None else 'box', sample=getattr(self.__dict__.get('rte_auto_sample'), 'get', lambda: None)(),
-                       maximum_stage_deg=data.get('own_maximum_deg', None if pre_scan is None else pre_scan - data.get('shift_deg', 0.0)), pre_scan_maximum_stage_deg=pre_scan, pre_scan_of_I_plus=data.get('pre_scan_of'), pre_scan_turned_deg=data.get('pre_scan_turned_deg'), R_PHE_of_I_plus=data.get('one_w_of'), maximum_shift_deg=data.get('shift_deg', 0.0), R_AHE_ohm=self._rte_auto_number(self.__dict__.get('rte_auto_rahe')), mu0Hk_oe=self._rte_auto_number(self.__dict__.get('rte_auto_hk')),
+                       maximum_stage_deg=data.get('own_maximum_deg', None if pre_scan is None else pre_scan - data.get('shift_deg', 0.0)), pre_scan_maximum_stage_deg=pre_scan, pre_scan_of_I_plus=data.get('pre_scan_of'), pre_scan_turned_deg=data.get('pre_scan_turned_deg'), maximum_shift_deg=data.get('shift_deg', 0.0), R_AHE_ohm=self._rte_auto_number(self.__dict__.get('rte_auto_rahe')), mu0Hk_oe=self._rte_auto_number(self.__dict__.get('rte_auto_hk')),
                        rescanned_fields_g=data.get('rescanned') or [], dl_repeat=data.get('dl_repeat'), R_PHE_ohm=data.get('rphe_ohm'), fields=data.get('fits') or [], line_min_field_oe=RTE_AUTO_LINE_MIN_FIELD_OE, Py_mu0Ms_T=self._rte_auto_number(self.__dict__.get('rte_auto_ms')), Py_thickness_nm=self._rte_auto_number(self.__dict__.get('rte_auto_py')),
                        Jc_inputs=dict(self._rte_auto_stack_numbers(), units='py_rho and source_rho in uOhm cm, source_nm in nm, width_um in um', current='peak, sqrt(2) x rms'),
                        **{key: lines[key] for key in ('dl_line', 'fl_line', 'H_DL_oe', 'H_DL_se_oe', 'xi_DL', 'xi_DL_se', 'H_FL_plus_Oe_oe', 'H_FL_plus_Oe_se_oe')})
@@ -12727,7 +12793,7 @@ class RTEPanel(PPMSPanel):
                 raise ValueError('Auto-SHHV finds the 2ω maximum from the Y of SR830-1: connect it and tick its Measure box')
             loops, trips = max(1, int(float(self.ppms_field_scan_loop_var.get()))), 2 if self.rte_round_trip.get() else 1
             per_point = float(self.ppms_field_scan_stable_var.get()) + float(self.ppms_acquisition_time_var.get())
-            sweeps = ((len(wirings) if four else 1) * len(fields) + 3) * loops * trips      # the pre-scan twice, the fields, the 1ω scan
+            sweeps = ((len(wirings) if four else 1) * (len(fields) + 1) + 2) * loops * trips      # the pre-scan twice, the fields, the 1ω scan
             least_s = sweeps * ((360.0 / step + 1) * per_point + 360.0 / NEWMARK_SPEED_DEG_S)
         except Exception as error:
             messagebox.showerror(self.rte_measurement, str(error), parent=self.root)
@@ -12756,10 +12822,10 @@ class RTEPanel(PPMSPanel):
                    f'-{NEWMARK_CABLE_LIMIT_DEG:g}° and +{NEWMARK_CABLE_LIMIT_DEG:g}° of the stage zero, the positive side included: can the wires follow?')
         if four:
             pads = ', '.join(pads[0] for pads in wirings)
-            question = (f'{RTE_FOUR_TAB} runs the Auto-SHHV workflow below for each current direction, I+ on pad {pads}. The pre-scan (1.) and the 1ω scan (3.) are run for I+ {wirings[0][0]} only; the others have its stage range turned by {-RTE_FOUR_TURN_DEG:g}° for each step to the next pad, and its R_PHE. Before each one the program itself sets the pads on the 3706A, with the 6221 output read as off, and reads them back. '
+            question = (f'{RTE_FOUR_TAB} runs the Auto-SHHV workflow below for each current direction, I+ on pad {pads}. The pre-scan (1.) is run for I+ {wirings[0][0]} only; the others have its stage range turned by {-RTE_FOUR_TURN_DEG:g}° for each step to the next pad. Before each one the program itself sets the pads on the 3706A, with the 6221 output read as off, and reads them back. '
                         f'A typed Fit α0 is that of I+ {RTE_WIRING_CHOICES[0][0]}; each step to the next pad adds {RTE_FOUR_TURN_DEG:g}°. Each run goes into a folder of its own, such as 11I+, inside the folder chosen next, with one summary file beside them. '
                         'A direction that does not end well ends the whole run; the directions done are kept.\n\n') + question
-            warning = f'The Auto-SHHV workflow is run for I+ on pad {pads}, the pre-scan and the 1ω scan for I+ {wirings[0][0]} only; the program itself changes the wiring on the 3706A between them, with the 6221 output off.\n\n' + warning
+            warning = f'The Auto-SHHV workflow is run for I+ on pad {pads}, the pre-scan for I+ {wirings[0][0]} only; the program itself changes the wiring on the 3706A between them, with the 6221 output off.\n\n' + warning
         if not self._ask_scan_start(self.rte_measurement, question, f'at least {least_text}', warning, parent=self.root):
             return
         folder = filedialog.askdirectory(parent=self.root, title=f'{RTE_FOUR_TAB}: the folder of the cross (11I+ to 14I+ are made in it)' if four else f'{self.rte_measurement}: folder to make the AutoSHHV_<date>_<time> folder in')
@@ -12829,7 +12895,7 @@ class RTEPanel(PPMSPanel):
         if rescan:
             fields = ', '.join(f'{value:g}' for _index, value in rescan)
         if step == 2:       # held for the 1ω scan only after the pass that ends at its field
-            auto['hold_field_1w'] = auto.get('last_step') != 2 and abs(float(rte_outer_list_plan(fields)[-1]) - float(RTE_AUTO_1W_FIELD_G)) < 1e-9
+            auto['hold_field_1w'] = abs(float(rte_outer_list_plan(fields)[-1]) - float(RTE_AUTO_1W_FIELD_G)) < 1e-9
         for variable, value in zip(self._rte_auto_boxes(), (start, stop, fields, current, harmonic)):
             variable.set(value)
         auto['share'] = 0.0
@@ -12898,8 +12964,7 @@ class RTEPanel(PPMSPanel):
                 self._rte_auto_find_rescan(auto)
                 self._rte_auto_find_dl_repeat(auto)
                 self.thread_log(f"Auto-SHHV: the field sweeps put the 2ω maximum {self.rte_auto_data.get('shift_deg', 0.0):+.2f}° of α' from the pre-scan's; the fit counts α = -stage - α0 with α0 = {self._rte_auto_alpha0():g}° (the decks' fit)")
-            last = step >= auto.get('last_step', len(RTE_AUTO_STEPS)) and not auto.get('rescan_next')
-            if last:
+            if step >= len(RTE_AUTO_STEPS):
                 self._rte_auto_fit_rphe()
                 self._rte_auto_redraw()
                 if self._rte_auto_alpha0_warning():
@@ -12912,7 +12977,7 @@ class RTEPanel(PPMSPanel):
             self.thread_log(f'Auto-SHHV: error after scan {step} ({error!r})')
             self._rte_auto_end(f'ended: an error after scan {self._rte_auto_scan_number(auto)} of {RTE_AUTO_SCAN_COUNT} ({error}); the scans run so far are saved')
             return
-        if last:
+        if step >= len(RTE_AUTO_STEPS):
             self._rte_auto_end('completed')
             return
         self.root.after(RTE_AUTO_GAP_MS, self._rte_auto_next)
@@ -15087,7 +15152,7 @@ def rte_auto_fixed_y(low: float, high: float, span: float, tick: float):
         return bottom, bottom + span, [round(index * tick, 10) for index in range(math.ceil(bottom / tick - 1e-9), math.floor((bottom + span) / tick + 1e-9) + 1)], tick
     ticks = [round((first + index) * tick, 10) for index in range(steps + 1)]
     return ticks[0], ticks[-1], ticks, tick
-def rte_auto_draw_line_plot(canvas, points, line, x_label, y_label, text, grid, y_span=None, y_tick=None) -> None:
+def rte_auto_draw_line_plot(canvas, points, line, x_label, y_label, text, grid, y_span=None, y_tick=None, more_lines=()) -> None:
     """Points (x, y, used: filled; else hollow), the fitted line (slope, intercept) and its result on a canvas."""
     if not callable(getattr(canvas, "create_line", None)) or not callable(getattr(canvas, "delete", None)):
         return
@@ -15101,12 +15166,13 @@ def rte_auto_draw_line_plot(canvas, points, line, x_label, y_label, text, grid, 
     canvas.create_rectangle(left, top, left + plot_width, top + plot_height, outline="#444444")
     rte_draw_subscript_text(canvas, left + plot_width / 2, top + plot_height + 32, x_label)
     canvas.create_text(16, top + plot_height / 2, text=y_label, angle=90)
+    lines = [(*line, "#d32f2f")] if line else list(more_lines)
     points = [(float(x), float(y), keep, (more or (None,))[0] or "#1976a3", len(more) > 1 and more[1]) for x, y, keep, *more in points if math.isfinite(x) and math.isfinite(y)]
     if not points:
         canvas.create_text(left + plot_width / 2, top + plot_height / 2, text="Waiting for a field's sweep", fill="#666666")
         return
-    x_min, x_max, x_ticks, x_step = nice_linear_ticks(0.0 if line and line[1] == 0.0 else min(p[0] for p in points), max(p[0] for p in points))
-    ys = [p[1] for p in points] + ([line[0] * x + line[1] for x in (x_min, x_max)] if line else [])
+    x_min, x_max, x_ticks, x_step = nice_linear_ticks(0.0 if any(each[1] == 0.0 for each in lines) else min(p[0] for p in points), max(p[0] for p in points))
+    ys = [p[1] for p in points] + [each[0] * x + each[1] for each in lines for x in (x_min, x_max)]
     y_min, y_max, y_ticks, y_step = (y_span and rte_auto_fixed_y(min(ys), max(ys), y_span, y_tick or y_span / 5)) or nice_linear_ticks(min(ys), max(ys))
     to_x = lambda x: left + (x - x_min) / (x_max - x_min) * plot_width
     to_y = lambda y: top + (y_max - y) / (y_max - y_min) * plot_height
@@ -15116,8 +15182,8 @@ def rte_auto_draw_line_plot(canvas, points, line, x_label, y_label, text, grid, 
     for value in y_ticks:
         canvas.create_line(left - 4, to_y(value), left, to_y(value))
         canvas.create_text(left - 7, to_y(value), text=format_nice_tick(value, y_step), anchor="e")
-    if line:
-        canvas.create_line(to_x(x_min), to_y(line[0] * x_min + line[1]), to_x(x_max), to_y(line[0] * x_max + line[1]), fill="#d32f2f", width=2)
+    for slope, intercept, shade in lines:
+        canvas.create_line(to_x(x_min), to_y(slope * x_min + intercept), to_x(x_max), to_y(slope * x_max + intercept), fill=shade, width=2)
     for x, y, keep, color, repeated in points:
         if repeated:
             canvas.create_polygon(to_x(x) - 6, to_y(y), to_x(x), to_y(y) - 6, to_x(x) + 6, to_y(y), to_x(x), to_y(y) + 6, fill=color if keep else "white", outline="#222222")
@@ -16091,6 +16157,7 @@ RTE_WIRING_COLORS = {"I+": "#d85a30", "I-": "#d85a30", "V+": "#0f8a5f", "V-": "#
 RTE_FOUR_TAB = "Auto-SHHV-4I"
 RTE_FOUR_TURN_DEG = 90.0
 RTE_FOUR_PLOTS = (("Damping-like torque efficiency ξ_DL vs current direction", "xi_DL", "ξ_DL", 3), ("Unconventional torque efficiency ξ_z (spins along z) vs current direction", "xi_z", "ξ_z", 4))
+RTE_FOUR_COLORS = ("#1f5fa8", "#d85a30", "#0f8a5f", "#7b3fa0")       # of the four directions, in every plot that has them all
 RTE_AUTO_DL_LIMIT = "0.05"
 RTE_AUTO_DL_REPEAT_FIELDS = 2
 RTE_WIRING_SOURCES = {"I+": "6221 HI (centre)", "I-": "6221 LO (inner shield)", "V+": "SR830 A (centre)", "V-": "SR830 B (centre)"}
@@ -16141,6 +16208,64 @@ def rte_four_alpha0_warning(values) -> str:
         return "CHECK Fit α0, not in 90° steps: " + ", ".join(f"{value['alpha0_deg']:g}°" for value in values)
     wrong = [value["I_plus"] for value in values if value["alpha0_warning"]]
     return f"CHECK Fit α0 of I+ {', '.join(wrong)}" if wrong else ""
+def rte_four_draw_hint(canvas, places, hint, color="#5f6670") -> None:
+    """Over the axes the directions' names in their colours, under the axis' name what a click does."""
+    if not callable(getattr(canvas, "create_text", None)) or canvas.winfo_width() <= 1 or canvas.winfo_height() <= 1:
+        return
+    left, right, top, bottom = RTE_FOUR_MARGINS
+    plot_width, height = max(1, canvas.winfo_width() - left - right), canvas.winfo_height()
+    for place in places:
+        canvas.create_text(left + (place if len(places) > 1 else 0) * plot_width / len(RTE_WIRING_CHOICES), top - 13, text=" → ".join(RTE_WIRING_CHOICES[place][:2]), fill=RTE_FOUR_COLORS[place], anchor="w")
+    if hint:
+        canvas.create_text(left + plot_width / 2, height - bottom + 54, text=hint, fill=color)
+def rte_four_draw_values(canvas, name, values) -> None:
+    """In the axes' first line one number per direction, {place: text}, in the directions' colours."""
+    if not values or not callable(getattr(canvas, "create_text", None)) or canvas.winfo_width() <= 1:
+        return
+    left, right, top, _bottom = RTE_FOUR_MARGINS
+    plot_width = max(1, canvas.winfo_width() - left - right)
+    rte_draw_subscript_text(canvas, left + 8, top + 10, name, anchor="w")
+    for place, text in values.items():
+        canvas.create_text(left + plot_width * (0.36 + 0.16 * place), top + 10, text=text, fill=RTE_FOUR_COLORS[place], anchor="w")
+def rte_four_draw_sweeps(canvas, sweeps, grid) -> None:
+    """The four directions' V_2ω against the stage angle in four small plots, {place: (stage range, [(colour, [(stage, V)])])}.  Each has
+    its own range and voltage axis (the offsets differ); together they are as large as the other plots' axes."""
+    if not callable(getattr(canvas, "create_line", None)) or not callable(getattr(canvas, "delete", None)):
+        return
+    canvas.delete("all")
+    width, height = canvas.winfo_width(), canvas.winfo_height()
+    if width <= 1 or height <= 1:
+        return
+    left, right, top, bottom = RTE_FOUR_MARGINS
+    gap_x, gap_y = 62, 44
+    plot_width, plot_height = max(1, (width - left - right - gap_x) / 2), max(1, (height - top - bottom - gap_y) / 2)
+    every = [abs(value) for _axis, curves in sweeps.values() for _color, points in curves for _stage, value in points]
+    unit, factor = ("nV", 1e9) if every and max(every) < 1e-6 else ("µV", 1e6)
+    canvas.create_text(16, top + (height - top - bottom) / 2, text=f"Y voltage ({unit})", angle=90)
+    canvas.create_text(left + (width - left - right) / 2, height - bottom + 32, text="Stage angle (°)")
+    for place, pads in enumerate(RTE_WIRING_CHOICES):
+        x0, y0 = left + (place % 2) * (plot_width + gap_x), top + (place // 2) * (plot_height + gap_y)
+        grid(canvas, x0, y0, plot_width, plot_height)
+        canvas.create_rectangle(x0, y0, x0 + plot_width, y0 + plot_height, outline="#444444")
+        canvas.create_text(x0, y0 - 13, text=f"{pads[0]} → {pads[1]}", fill=RTE_FOUR_COLORS[place], anchor="w")
+        axis, curves = sweeps.get(place) or (None, [])
+        if not curves:
+            canvas.create_text(x0 + plot_width / 2, y0 + plot_height / 2, text="not measured", fill="#666666")
+            continue
+        stages, volts = [stage for _color, points in curves for stage, _value in points], [value * factor for _color, points in curves for _stage, value in points]
+        x_min, x_max, x_ticks, x_step = angle_axis_ticks(min([*axis, *stages]), max([*axis, *stages]))
+        y_min, y_max, y_ticks, y_step = nice_linear_ticks(min(volts), max(volts), 3)
+        to_x = lambda stage: x0 + (stage - x_min) / (x_max - x_min) * plot_width
+        to_y = lambda value: y0 + (y_max - value * factor) / (y_max - y_min) * plot_height
+        for value in x_ticks:
+            canvas.create_line(to_x(value), y0 + plot_height, to_x(value), y0 + plot_height + 4)
+            canvas.create_text(to_x(value), y0 + plot_height + 14, text=format_nice_tick(value, x_step))
+        for value in y_ticks:
+            canvas.create_line(x0 - 4, to_y(value / factor), x0, to_y(value / factor))
+            canvas.create_text(x0 - 7, to_y(value / factor), text=format_nice_tick(value, y_step), anchor="e")
+        for color, points in curves:
+            if len(points) > 1:
+                canvas.create_line(*(at for stage, value in points for at in (to_x(stage), to_y(value))), fill=color or "#1976a3")
 def rte_four_draw_plot(canvas, values, name, digits, grid, warning="", shown=None) -> None:
     """One efficiency, {place: (value, standard error)}; the four directions' places are always there, one not measured is empty."""
     if not callable(getattr(canvas, "create_line", None)) or not callable(getattr(canvas, "delete", None)):
@@ -16176,10 +16301,11 @@ def rte_four_draw_plot(canvas, values, name, digits, grid, warning="", shown=Non
     canvas.create_line(left, to_y(0.0), left + plot_width, to_y(0.0), fill="#888888", dash=(4, 3))
     for index, value, error in points:
         x, high, low = to_x(index), to_y(value + error), to_y(value - error)
-        canvas.create_line(x, high, x, low, fill="#1f5fa8", width=2)
+        color = RTE_FOUR_COLORS[index]
+        canvas.create_line(x, high, x, low, fill=color, width=2)
         for y in (high, low):
-            canvas.create_line(x - 5, y, x + 5, y, fill="#1f5fa8", width=2)
-        canvas.create_oval(x - 5, to_y(value) - 5, x + 5, to_y(value) + 5, fill="#1f5fa8", outline="#1f5fa8")
+            canvas.create_line(x - 5, y, x + 5, y, fill=color, width=2)
+        canvas.create_oval(x - 5, to_y(value) - 5, x + 5, to_y(value) + 5, fill=color, outline=color)
         if index == shown:
             canvas.create_oval(x - 9, to_y(value) - 9, x + 9, to_y(value) + 9, outline="#d32f2f", width=2)
         canvas.create_text(x, top + plot_height + 27, text=f"{value:+.{digits}f}")

@@ -86,7 +86,7 @@ class TheNumbers(unittest.TestCase):
         said = [call.kwargs.get("text") for call in canvas.create_text.call_args_list]
         for text in ("11 → 13", "12 → 14", "13 → 11", "14 → 12", "+0.012", "± 0.003", "-0.004", "no fit"):
             self.assertIn(text, said)
-        self.assertEqual(sum(call.kwargs.get("fill") == "#1f5fa8" for call in canvas.create_oval.call_args_list), 2)
+        self.assertEqual([call.kwargs["fill"] for call in canvas.create_oval.call_args_list if "fill" in call.kwargs], [app.RTE_FOUR_COLORS[0], app.RTE_FOUR_COLORS[2]])
         self.assertEqual(sum(call.kwargs.get("outline") == "#d32f2f" for call in canvas.create_oval.call_args_list), 1, "the direction the other plots show")
         app.rte_four_draw_plot(canvas, {}, "ξ_DL", 3, Mock())
         app.rte_four_draw_plot(object(), {}, "ξ_DL", 3, Mock())
@@ -162,8 +162,8 @@ class TheFourDirections(auto.TheWorkflow):
         self.assertEqual(h.asked[0][0], FOUR)
         self.assertIn("I+ on pad 11, 12, 13, 14", h.asked[0][3])
         self.assertIn("with the 6221 output read as off", h.asked[0][1])
-        # The relays: four times, never during a scan, each before that direction's scans: four, then one (pre-scan and 1ω scan once for all).
-        self.assertEqual([(running, scans) for _message, running, scans in h.switched], [(False, 0), (False, 4), (False, 5), (False, 6)])
+        # The relays: four times, never during a scan, each before that direction's scans: four, then two (one pre-scan for all).
+        self.assertEqual([(running, scans) for _message, running, scans in h.switched], [(False, 0), (False, 4), (False, 6), (False, 8)])
         self.assertEqual([message.split('"')[1] for message, *_ in h.switched],
                          [",".join(f"1{row}{ {'11': '11', '12': '01', '13': '13', '14': '16'}[pad]}" for row, pad in enumerate(pads, 1)) for pads in app.RTE_WIRING_CHOICES])
         # The user's folders: <cross>/11I+/AutoSHHV_<time>/..., the summary beside them.
@@ -174,7 +174,7 @@ class TheFourDirections(auto.TheWorkflow):
             self.assertEqual(len(made), 1)
             self.assertRegex(made[0].name, r"^AutoSHHV_\d{8}_\d{6}")
             runs = [path for path in made[0].iterdir() if path.is_dir()]
-            self.assertEqual(sorted(path.name[:4] for path in runs), ["PHE_", "SHHV", "SHHV", "SHHV"] if pad == "11" else ["SHHV"])
+            self.assertEqual(sorted(path.name[:4] for path in runs), ["PHE_", "SHHV", "SHHV", "SHHV"] if pad == "11" else ["PHE_", "SHHV"])
             self.assertEqual(sum(path.name.startswith("AutoSHHV_fit_") for path in made[0].iterdir()), 1)
             for run in runs:
                 prepared = json.loads((run / f"{run.name}.log").read_text(encoding="utf-8").splitlines()[0])
@@ -212,7 +212,7 @@ class TheFourDirections(auto.TheWorkflow):
             self.assertAlmostEqual(value["H_DL_oe"], self.H_DL[pad], delta=0.02)
         with patch.object(panel.rte_four_canvases[0], "winfo_width", lambda: 492, create=True):
             panel._rte_four_pick(Mock(x=76 + 150))
-        self.assertEqual(panel.rte_auto_data["pads"][0], "12")
+        self.assertEqual(panel._rte_four_viewed()["pads"][0], "12")
         # Each tab shows its own run.
         self.pump(h)
         self.assertTrue(panel.rte_set_measurement("Auto-SHHV-1I"))
@@ -221,7 +221,7 @@ class TheFourDirections(auto.TheWorkflow):
         self.assertEqual(panel.rte_auto_now.get(), app.RTE_AUTO_START_TEXT)
         self.assertTrue(all(box.grid_removed for box in panel.rte_four_boxes if hasattr(box, "grid_removed")))
         self.assertTrue(panel.rte_set_measurement(FOUR))
-        self.assertEqual(panel.rte_auto_data["pads"][0], "12")
+        self.assertEqual(panel._rte_four_viewed()["pads"][0], "12")
         self.assertEqual(panel.rte_auto_now.get(), "Finished: I+ 11, 12, 13, 14 and the summary are saved")
 
     def test_one_pre_scan_gives_every_directions_stage_range(self):
@@ -234,7 +234,7 @@ class TheFourDirections(auto.TheWorkflow):
                     variable.set(pad in ticked)
                 self.press(h)
                 h.showerror.assert_not_called()
-                self.assertIn(f"the pre-scan and the 1ω scan for I+ {ticked[0]} only", h.asked[-1][3])
+                self.assertIn(f"the pre-scan for I+ {ticked[0]} only", h.asked[-1][3])
                 kinds, ranges, first_fit = {}, {}, None
                 for pad in ticked:
                     made = next((Path(h.folder.name) / f"{pad}I+").iterdir())
@@ -251,7 +251,7 @@ class TheFourDirections(auto.TheWorkflow):
                     turn = -90.0 * (PADS.index(pad) - PADS.index(ticked[0]))
                     self.assertEqual((saved["pre_scan_of_I_plus"], saved["pre_scan_turned_deg"]), (None, None) if pad == ticked[0] else (ticked[0], turn))
                     self.assertAlmostEqual((saved["pre_scan_maximum_stage_deg"] - first_fit["pre_scan_maximum_stage_deg"] - turn + 180.0) % 360.0, 180.0, places=6)
-                self.assertEqual({pad: sorted(steps) for pad, steps in kinds.items()}, {pad: [1, 1, 2, 3] if pad == ticked[0] else [2] for pad in ticked})
+                self.assertEqual({pad: sorted(steps) for pad, steps in kinds.items()}, {pad: [1, 1, 2, 3] if pad == ticked[0] else [2, 3] for pad in ticked})
                 for pad in ticked:      # A < 0: the maximum is at stage -α0 - 180°, in the middle of the 360°
                     (low, high), = ranges[pad]
                     self.assertAlmostEqual(high - low, 360, delta=1)
@@ -275,18 +275,18 @@ class TheFourDirections(auto.TheWorkflow):
         self.assertEqual(panel.rte_auto_left.get(), "")
         self.press(h)
         h.showerror.assert_not_called()
-        self.assertEqual(left[0], 4 * 3 + 3, "three fields each, two pre-scans and the 1ω scan once")
+        self.assertEqual(left[0], 4 * (3 + 1) + 2, "three fields and the 1ω scan each, two pre-scans once")
         self.assertTrue(all(later <= before + 1e-9 for before, later in zip(left, left[1:])), left)
         self.assertAlmostEqual(left[-1], 0.0)
-        self.assertAlmostEqual(panel.rte_auto_clock["done"], 15.0)
+        self.assertAlmostEqual(panel.rte_auto_clock["done"], 18.0)
         self.assertTrue(all(text.startswith("Whole remaining: ") for text in said))
         self.assertEqual(panel.rte_auto_left.get(), "", "nothing after the end")
         # Two of the fields scanned again: two sweeps, then the 1ω scan.
         panel.rte_four = None
         self.assertEqual(panel._rte_auto_sweeps_left(dict(step=2, fields_count=7, share=0.5, rescan=((1, 7000.0), (3, 5000.0)))), 2.0)
 
-    def test_one_1w_scan_gives_every_directions_r_phe(self):
-        """User, 2026-12-31: "for Auto-SHHV-4I, only doing once step-3-1w scan is enough." """
+    def test_every_direction_has_its_own_1w_scan(self):
+        """User, 2026-12-31: "add step 1w scan for all current direction." """
         h = self.make_four()
         panel, held, wholes = h.panel, [], []
         real_hold, real_show = panel._rte_auto_hold_field, panel._rte_auto_show
@@ -301,38 +301,85 @@ class TheFourDirections(auto.TheWorkflow):
         panel.rte_outer_ranges["Angle+Field"][0].set(f"100, 20, {app.RTE_AUTO_1W_FIELD_G}")      # ends at the 1ω scan's field
         self.press(h)
         h.showerror.assert_not_called()
-        self.assertEqual({(number, value) for number, step, value in held if step == 2}, {(0, True), (1, False), (2, False), (3, False)}, "no field held for a scan that does not come")
-        self.assertEqual({number for number, step, _value in held if step == 3}, {0})
+        self.assertEqual({(number, value) for number, step, value in held if step == 2}, {(number, True) for number in range(4)}, "the field is held for each direction's 1ω scan")
+        self.assertEqual({number for number, step, _value in held if step == 3}, {0, 1, 2, 3})
         self.assertTrue(all(later >= before - 1e-9 for before, later in zip(wholes, wholes[1:])), wholes)
         summary = self.summary(h)["directions"]
-        self.assertEqual([value["R_PHE_of_I_plus"] for value in summary], ["11"] * 4)
+        self.assertEqual([value["R_PHE_of_I_plus"] for value in summary], list(PADS))
         for value in summary:
             self.assertAlmostEqual(value["R_PHE_ohm"], h.truth["rphe"], delta=1e-3)
-        self.assertEqual((panel.rte_auto_value_vars[2].get(), panel.rte_auto_detail_vars[2].get()), ("done", "from I+ 11"))
-        own = ("Stage angle (°)", (-10.0, 350.0))
-        label, axis = panel._rte_four_one_w_axis(own)
-        first = panel.rte_four_results[0]
-        self.assertEqual((label, axis), ("Stage angle (°), measured with I+ 11", first["stage_range"]))
-        self.assertTrue(all(axis[0] - 0.6 <= p[4] <= axis[1] + 0.6 for p in panel.rte_auto_data["v1w"]))
-        self.assertEqual(self.on_first(panel, first, own), own)
+        measured = [data["v1w"] for data in panel.rte_four_results]
+        self.assertTrue(all(measured))
+        self.assertEqual(len({id(points) for points in measured}), 4)
 
-    @staticmethod
-    def on_first(panel, first, own):
-        with patch.object(panel, "rte_auto_data", first):
-            return panel._rte_four_one_w_axis(own)
-
-    def test_without_an_r_phe_the_next_direction_measures_it(self):
+    def test_the_four_plots_show_every_direction_and_a_click_one(self):
+        """User, 2026-12-31: "add a click next current direction function to this four UI like single-field fit pls."; "also this UI
+        direct show all four current direction results." """
         h = self.make_four()
-        panel, real = h.panel, h.panel._rte_auto_fit_rphe
+        panel = h.panel
+        lines, sweeps, one_w, during = [], [], [], []
+        real = panel._rte_auto_point
+        def point(progress, row):
+            real(progress, row)
+            if panel.rte_four and panel.rte_four["number"] == 2 and panel.rte_auto["step"] == 2 and not during:     # clicks while I+ 13 is measured
+                now = panel.rte_auto_data
+                for _click in range(4):
+                    panel._rte_four_next_view()
+                    viewed = panel._rte_four_viewed()
+                    during.append(None if viewed is None else round(viewed["turn_deg"]))
+                    self.assertIs(panel.rte_auto_data, now, "what is measured is not changed by a click")
+                panel._rte_four_next_view()     # I+ 11 stays shown to the end
+        panel._rte_auto_point = point
+        self.press(h)
+        h.showerror.assert_not_called()
+        self.assertEqual(during, [0, 90, 180, None])
+        self.assertIs(panel._rte_four_viewed(), panel.rte_four_results[0])
+        for value, pad in zip(self.summary(h)["directions"], PADS):
+            self.assertAlmostEqual(value["H_DL_oe"], self.H_DL[pad], delta=0.02, msg="the clicks did not mix the directions")
+        panel._draw_nonlocal_series = lambda canvas, series, *_args, **_options: one_w.append(list(series))
+        with patch.object(app, "rte_four_draw_sweeps", lambda canvas, found, grid: sweeps.append(found)), \
+                patch.object(app, "rte_auto_draw_line_plot", lambda canvas, points, line, *args, more_lines=(), **options: lines.append((canvas, len(points), line, list(more_lines)))):
+            panel._rte_auto_redraw()
+            self.assertEqual((sweeps, one_w[-1], len(lines), lines[0][3]), ([], ["1ω"], 2, []), "one direction: as on Auto-SHHV-1I")
+            lines.clear()
+            for _click in range(4):
+                panel._rte_four_next_view()
+            self.assertIsNone(panel._rte_four_viewed())
+            self.assertEqual({place: len(curves) for place, (_axis, curves) in sweeps[-1].items()}, {place: 3 for place in range(4)})
+            self.assertEqual(one_w[-1], [f"I+ {pad}" for pad in PADS])
+            drawn = [entry for entry in lines[-4:] if entry[0] is not None]
+            self.assertEqual([(count, line, [slope[2] for slope in more]) for _canvas, count, line, more in drawn], [(12, None, list(app.RTE_FOUR_COLORS))] * 2)
+        # The single-field fit goes through the shown direction's fields.
+        panel._rte_four_next_view()
+        panel._rte_auto_next_fit()
+        self.assertEqual(panel.rte_auto_fit_shown, panel.rte_four_results[0]["fits"][0]["field_index"])
+
+    def test_a_direction_without_an_r_phe_is_not_in_the_field_like_plot(self):
+        h = self.make_four()
+        panel, real, lines = h.panel, h.panel._rte_auto_fit_rphe, []
         def fit():
             if panel.rte_auto_data["turn_deg"]:
                 real()
         panel._rte_auto_fit_rphe = fit          # that of I+ 11 fails
         self.press(h)
         h.showerror.assert_not_called()
-        runs = {pad: sorted(path.name[:4] for path in next((Path(h.folder.name) / f"{pad}I+").iterdir()).iterdir() if path.is_dir()) for pad in PADS}
-        self.assertEqual([runs[pad] for pad in PADS[1:]], [["PHE_", "SHHV"]] * 3)
         self.assertEqual([value["R_PHE_ohm"] is None for value in self.summary(h)["directions"]], [True, False, False, False])
+        with patch.object(app, "rte_auto_draw_line_plot", lambda canvas, points, line, *args, more_lines=(), **options: lines.append((canvas, len(points)))):
+            panel._rte_auto_redraw()
+        self.assertEqual([count for canvas, count in lines if canvas is not None], [12, 9])
+
+    def test_the_small_sweep_plots_draw_what_they_are_given(self):
+        canvas = Mock()
+        canvas.winfo_width.return_value, canvas.winfo_height.return_value = 560, 333
+        app.rte_four_draw_sweeps(canvas, {1: ((-90.0, 270.0), [("#111111", [(-90.0, 1e-6), (0.0, 2e-6), (270.0, 1.5e-6)])])}, Mock())
+        frames = [call.args for call in canvas.create_rectangle.call_args_list]
+        self.assertEqual(len(frames), 4)
+        left, right, top, bottom = app.RTE_FOUR_MARGINS
+        self.assertEqual((min(f[0] for f in frames), min(f[1] for f in frames), max(f[2] for f in frames), max(f[3] for f in frames)), (left, top, 560 - right, 333 - bottom), "as large as the other plots' axes")
+        said = [call.kwargs.get("text") for call in canvas.create_text.call_args_list]
+        self.assertEqual(said.count("not measured"), 3)
+        self.assertIn("Y voltage (µV)", said)
+        app.rte_four_draw_sweeps(object(), {}, Mock())
 
     def test_a_field_scanned_again_comes_before_the_end_of_a_direction(self):
         h = self.make_four()
@@ -346,7 +393,7 @@ class TheFourDirections(auto.TheWorkflow):
         self.press(h)
         h.showerror.assert_not_called()
         counts = [sum(path.is_dir() for path in next((Path(h.folder.name) / f"{pad}I+").iterdir()).iterdir()) for pad in PADS]
-        self.assertEqual(counts, [4, 2, 1, 1])
+        self.assertEqual(counts, [4, 3, 2, 2])
         self.assertEqual(len(panel.rte_four_results[1]["v2w"]), 3)
         self.assertTrue(self.summary(h)["complete"])
 
@@ -402,7 +449,7 @@ class TheFourDirections(auto.TheWorkflow):
         folder = next((Path(h.folder.name) / "12I+").iterdir())
         saved = json.loads(next(folder.glob("AutoSHHV_fit_*.json")).read_text(encoding="utf-8"))
         self.assertEqual((len(saved["fields"]), saved["dl_repeat"], saved["xi_DL_se"]), (6, said, found[1]["xi_DL_se"]))
-        self.assertEqual(sum(path.is_dir() for path in folder.iterdir()), 2, "the field sequence and the two fields again, each a run of its own")
+        self.assertEqual(sum(path.is_dir() for path in folder.iterdir()), 3, "the field sequence, the two fields again and the 1ω scan, each a run of its own")
         self.assertTrue(any("field 2 of 4 again" in line for line in h.lines), h.lines[-5:])
         self.assertTrue(any("The fields farthest from the line, 80 G and 50 G, are measured once more" in line for line in h.logged))
         self.assertTrue(any("with the repeated fields ξ_DL = " in line for line in h.logged))
@@ -466,7 +513,8 @@ class TheFourDirections(auto.TheWorkflow):
                 app.rte_auto_draw_colorbar(bar, {1000.0: "#111111", 7000.0: "#222222"})
             left, right, top, bottom = margins
             for paper in papers[:5] + papers[6:]:
-                self.assertEqual(paper.frames[0], (left, top, 480 - right, 295 - bottom), tab)
+                frames = paper.frames[:4] if four and paper is papers[0] else paper.frames[:1]      # the four small V_2ω plots: together
+                self.assertEqual((frames[0][0], frames[0][1], frames[-1][2], frames[-1][3]), (left, top, 480 - right, 295 - bottom), tab)
             self.assertEqual((bar.frames[-1][1], bar.frames[-1][3]), (top, 295 - bottom), "the colour bar is as high as the axes")
 
     def test_only_the_ticked_directions_are_run(self):
@@ -485,7 +533,7 @@ class TheFourDirections(auto.TheWorkflow):
         panel.rte_auto_alpha0.set("0")      # that of I+ 11, though 11 is not measured
         self.press(h)
         h.showerror.assert_not_called()
-        self.assertIn("I+ on pad 12, 14, the pre-scan and the 1ω scan for I+ 12 only;", h.asked[-1][3])
+        self.assertIn("I+ on pad 12, 14, the pre-scan for I+ 12 only;", h.asked[-1][3])
         self.assertEqual([message.split('"')[1] for message, *_ in h.switched], ["1101,1216,1311,1413", "1116,1201,1313,1411"])
         self.assertEqual(sorted(path.name for path in Path(h.folder.name).iterdir() if path.is_dir()), ["12I+", "14I+"])
         summary = self.summary(h)
@@ -497,9 +545,9 @@ class TheFourDirections(auto.TheWorkflow):
         self.assertEqual((panel.rte_auto_now.get(), panel.rte_auto_whole.get()), ("Finished: I+ 12, 14 and the summary are saved", "100 %"))
         with patch.object(panel.rte_four_canvases[0], "winfo_width", lambda: 492, create=True):
             panel._rte_four_pick(Mock(x=76 + 150))      # the place of 12
-            self.assertEqual(panel.rte_auto_data["pads"][0], "12")
+            self.assertEqual(panel._rte_four_viewed()["pads"][0], "12")
             panel._rte_four_pick(Mock(x=76 + 250))      # 13: not measured
-            self.assertEqual(panel.rte_auto_data["pads"][0], "12")
+            self.assertEqual(panel._rte_four_viewed()["pads"][0], "12")
 
     def test_stop_ends_the_whole_run_and_keeps_the_directions_done(self):
         h = self.make_four()
@@ -512,7 +560,7 @@ class TheFourDirections(auto.TheWorkflow):
         self.assertEqual(len(h.switched), 2)
         self.assertIsNone(h.panel.rte_four)
         self.assertIn("I+ 12 (2 of 4): Workflow ended: Stop", h.panel.rte_auto_now.get())
-        self.assertRegex(h.panel.rte_auto_whole.get(), r"^4\d %, ended$")
+        self.assertRegex(h.panel.rte_auto_whole.get(), r"^3\d %, ended$")
         summary = self.summary(h)
         self.assertEqual((summary["complete"], [found["I_plus"] for found in summary["directions"]]), (False, ["11"]))
         # And it can be started again.

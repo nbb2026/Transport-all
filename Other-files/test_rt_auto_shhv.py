@@ -1090,7 +1090,7 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIsNone(app.rte_auto_fixed_y(0.0, 0.0501, 0.05, 0.01), "wider data: the axis follows them")
         self.assertIsNone(app.rte_auto_fixed_y(float("nan"), 1.0, 0.05, 0.01))
         source = inspect.getsource(app.RTEPanel).replace('"', "'")
-        self.assertEqual(source.count("y_span=RTE_AUTO_DL_Y_SPAN, y_tick=RTE_AUTO_DL_Y_TICK"), 1, "the damping-like plot only")
+        self.assertEqual(source.count("y_span=RTE_AUTO_DL_Y_SPAN, y_tick=RTE_AUTO_DL_Y_TICK"), 2, "the damping-like plot only: one direction and all of them")
         from unittest.mock import Mock
         canvas = Mock()
         canvas.winfo_width.return_value, canvas.winfo_height.return_value = 500, 300

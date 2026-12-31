@@ -136,16 +136,19 @@ run; the finished directions are kept. The last wiring stays applied at the end.
 
 - Files: choose the cross's folder. The runs go into `11I+/AutoSHHV_<date>_<time>/` to `14I+/...` in it, as Auto-SHHV-1I makes them, and
   `AutoSHHV-4I_<date>_<time>.json` beside them holds the four directions' results (written again after each direction).
-- One pre-scan and one 1ω scan for all (user, 2026-12-31: "only do once pre-scan, then you can get other three measure current scan angle range";
-  "for Auto-SHHV-4I, only doing once step-3-1w scan is enough."): the first ticked direction runs both; the others run their field sequence only, over its
-  stage range turned by -90° for each step to the next pad, with its R_PHE (`R_PHE_of_I_plus`; so only its folder has a `PHE_` run). If no R_PHE was
-  found, the next direction measures its own.
+- One pre-scan for all (user, 2026-12-31: "only do once pre-scan, then you can get other three measure current scan angle range"): the first
+  ticked direction runs it; the others run their field sequence and 1ω scan over its stage range turned by -90° for each step to the next pad.
+- Every direction has its own 1ω scan and R_PHE (user, the same day: "add step 1w scan for all current direction."; files of the exe before this
+  one have the first direction's for all, see `R_PHE_of_I_plus`).
+- The V_2ω, V_ω, damping-like and field-like plots show all the directions, each in its colour (V_2ω: a small plot for each, coloured by field). A
+  click on one of them shows the first direction alone, the next click the next one, after the last all of them again; the single-field fit
+  and its terms follow. It works during a run too and changes only what is shown. A direction is in the field-like plot after its 1ω scan.
 - Damping-like efficiency ξ_DL: as on Auto-SHHV-1I, from A / R_AHE against 1/(H_k + H).
 - Unconventional efficiency ξ_z (spins along z): from the C cos 2α term, C / R_PHE = H_DLz / H + constant, a line against 1/H with a free
   offset at the fields from 990 Oe, times the same ξ per Oe (as the analysis script shhv_hdlz_limit.py). Bars are ± 1 standard error.
 - Fit α0: empty, each direction finds its own; typed, it is that of I+ 11 (measured or not) and each step to the next pad adds 90°. In red above the plots: they
   are not in 90° steps, or one does not suit its scans.
-- After the run, a click on a direction in a summary plot shows its curves in the other plots (red ring).
+- A click on a direction in a summary plot shows it alone in the other plots (red ring).
 
 **Auto-Switch-IP-FF** (FF: field-free; user, 2026-12-23: "add an Auto-switch-IP module between switch-IP and NLH. First it will scan PHE
 from 0 to -360 to find out the angle which H || I. then at the H || I angle do the SSE scan. then H perpendicular to I

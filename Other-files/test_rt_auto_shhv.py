@@ -791,10 +791,10 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertIs(side, panel.rte_auto_side)
         # The Scan box: the safety tick (Start needs it), one button, the status box.  No scan list, range, field list or Stop button.
         in_scan = [w for w in ete.Recorder.made if w.parent is scan]
-        self.assertEqual([w.options.get("text") for w in in_scan], ["Safety confirmed: polarity, cooling, wiring, limits, sample; exclusive rack control", "Start scan", None, None, "Workflow status", None],
-                         "the tick, the one button, the bar, the line that says what happens now, the status box, the whole remaining time")
+        self.assertEqual([w.options.get("text") for w in in_scan], ["Safety confirmed: polarity, cooling, wiring, limits, sample; exclusive rack control", "Start scan", None, None, "Workflow status"],
+                         "the tick, the one button, the bar, the line that says what happens now with the whole remaining time, the status box")
         self.assertIs(in_scan[2], panel.rte_auto_bar)
-        self.assertIs(in_scan[3].options["textvariable"], panel.rte_auto_now)
+        self.assertEqual(in_scan[3].options["textvariable"].get(), app.RTE_AUTO_START_TEXT)       # rte_auto_now, and rte_auto_left right after it
         # The status box as MS-fourState's (user, 2026-12-19: "for the Workflow status, learn from MS-fourstate.py style"):
         # per step a title, a large bold value and a grey line; under them grey titles with their values.
         in_status = [w for w in ete.Recorder.made if w.parent is in_scan[4]]
@@ -819,7 +819,7 @@ class TheWorkflow(ete.OuterScanTests):
         self.assertEqual(first, [(0, "I_2ω:"), (1, ""), (2, "mA"), (3, "I_1ω:"), (4, ""), (5, "mA")], 'user, 2026-12-22: "add 6221 current setting for 1w and 2w scan below the stage settings"')
         self.assertEqual((panel.rte_auto_i2w.get(), panel.rte_auto_i1w.get()), ("1.5", "0.5"))
         third = sorted((w.grid_options["column"], w.options.get("text") or "") for w in in_boxes if w.grid_options.get("row") == 3)
-        self.assertEqual(third, [(0, "Sample:"), (1, ""), (3, "Fit α0:"), (4, ""), (5, "°")], 'user, 2026-12-20: "no need to add the Cross, I+... inputs here"')
+        self.assertEqual(third, [(0, "Sample:"), (1, ""), (3, "Fit α0:"), (4, ""), (5, "°"), (6, "")], 'user, 2026-12-20: "no need to add the Cross, I+... inputs here"; 6: the limit for repeating two fields')
         self.assertIs(result.options["textvariable"], panel.rte_auto_result)
         self.assertFalse(any(w.parent is panel.rte_auto_plot_frame and "textvariable" in w.options for w in ete.Recorder.made), "no boxes left above the plots")
         self.assertTrue(panel.rte_set_measurement("SHHV"))

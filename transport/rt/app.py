@@ -10729,6 +10729,11 @@ class RTEPanel(PPMSPanel):
             tick.grid(row=0, column=column, padx=(0, 6))
             self.rte_edit_widgets.append((tick, 'normal'))
         choice.grid_remove()
+        self.rte_auto_dl_limit = tk.StringVar(value=RTE_AUTO_DL_LIMIT)      # on both tabs; an empty box: never
+        repeat = ttk.Frame(top)
+        repeat.grid(row=3, column=6, columnspan=6, sticky='w', padx=(8, 0))
+        rte_subscript_label(repeat, f'Repeat {RTE_AUTO_DL_REPEAT_FIELDS} fields if ξ_DL error >').grid(row=0, column=0, padx=(0, 2))
+        ttk.Entry(repeat, textvariable=self.rte_auto_dl_limit, width=6).grid(row=0, column=1)
         self.rte_four_boxes, self.rte_four_canvases = [choice], []
         for row, (title, *_rest) in enumerate(RTE_FOUR_PLOTS, 1):
             box = ttk.LabelFrame(frame, text=title, padding=2)
@@ -10886,6 +10891,34 @@ class RTEPanel(PPMSPanel):
             self.thread_log(f"{RTE_FOUR_TAB}: the sweep at {field:.0f} Oe has its 2ω maximum at stage {own:.2f}°, {off:+.2f}° from the one turned from I+ {data['pre_scan_of']}" + (' (MORE THAN 45° AWAY: check the wiring and the signs)' if abs(off) > RTE_AUTO_SHIFT_MAX_DEG else ''))
             return
         self.thread_log(f"{RTE_FOUR_TAB}: no 2ω maximum from this direction's own sweeps; the one turned from I+ {data['pre_scan_of']} is kept")
+    def _rte_auto_find_dl_repeat(self, auto):
+        # A damping-like line with a large error (user, 2026-12-31: "automatically identifies the two magnetic field values with the
+        # largest deviations from the linear fit when the fitting uncertainty of the damping-like torque is excessively large. Repeat
+        # the measurements at these two field values and update the linear fit and error bars using the additional data, while
+        # retaining the original measurement data."): once in a workflow, after the fields with a bad point were scanned again.  The
+        # new sweeps get numbers of their own after the field sequence's, so nothing is replaced and the line has both.
+        if auto.get('rescan_next'):
+            return
+        data, lines = self.rte_auto_data, self._rte_auto_lines()
+        found = {key: lines[key] for key in ('H_DL_oe', 'H_DL_se_oe', 'xi_DL', 'xi_DL_se')}
+        said = lambda values: f"ξ_DL = {values['xi_DL']:+.3f} ± {values['xi_DL_se']:.3f}, H_DL = {values['H_DL_oe']:+.2f} ± {values['H_DL_se_oe']:.2f} Oe"
+        if auto.get('dl_repeat'):
+            if found['xi_DL_se'] is not None:
+                self.thread_log(f"Auto-SHHV: with the repeated fields {said(found)} (before {said(data['dl_repeat']['before'])})")
+            return
+        limit = self._rte_auto_number(self.__dict__.get('rte_auto_dl_limit'))
+        if limit is None or limit < 0.0 or found['xi_DL_se'] is None or found['xi_DL_se'] <= limit:
+            return
+        plan = rte_outer_list_plan(auto['fields'])
+        worst = [(index, off) for index, off in rte_auto_dl_worst(data['fits'], lines) if 1 <= index <= len(plan)]
+        if not worst:
+            return
+        repeat = [dict(field_index=index, field_g=plan[index - 1], A_over_R_AHE_off_the_line=off, new_field_index=len(plan) + number) for number, (index, off) in enumerate(worst, 1)]
+        data['dl_repeat'] = dict(xi_DL_error_limit=limit, fields=repeat, before=found)
+        auto['dl_repeat'] = auto['rescan_next'] = tuple((field['new_field_index'], field['field_g']) for field in repeat)
+        self.thread_log(f"Auto-SHHV: {said(found)}: the error is above {limit:g}. The fields farthest from the line, {' and '.join(format(field['field_g'], 'g') + ' G' for field in repeat)}, are measured once more; the first sweeps are kept")
+    def _rte_auto_repeat_of(self) -> dict:       # the number of a repeated sweep -> that of the first one at its field
+        return {field['new_field_index']: field['field_index'] for field in ((self.__dict__.get('rte_auto_data') or {}).get('dl_repeat') or {}).get('fields', ())}
     def _rte_auto_sweeps_left(self, auto) -> float:
         # In 360° sweeps, all the same length: two pre-scans, the fields and the 1ω scan; on 4I the first direction only has all, the others their fields.
         four, fields, share = self.__dict__.get('rte_four'), auto['fields_count'], auto.get('share', 0.0)
@@ -10950,7 +10983,7 @@ class RTEPanel(PPMSPanel):
             lines, fits = self._rte_auto_lines(), data.get('fits') or []
             current = sum(fit['current_ma'] for fit in fits) / len(fits) if fits else None
             found.append(dict(dict(zip(('I_plus', 'I_minus', 'V_plus', 'V_minus'), data['pads'])), folder=data['folder'], alpha0_deg=self._rte_auto_alpha0(), alpha0_warning=self._rte_auto_alpha0_warning() or None,
-                              current_2w_rms_ma=current, R_PHE_ohm=data.get('rphe_ohm'), R_PHE_of_I_plus=data.get('one_w_of') or data['pads'][0], **{key: lines[key] for key in ('H_DL_oe', 'H_DL_se_oe', 'xi_DL', 'xi_DL_se', 'H_FL_plus_Oe_oe', 'H_FL_plus_Oe_se_oe')},
+                              current_2w_rms_ma=current, dl_repeat=data.get('dl_repeat'), R_PHE_ohm=data.get('rphe_ohm'), R_PHE_of_I_plus=data.get('one_w_of') or data['pads'][0], **{key: lines[key] for key in ('H_DL_oe', 'H_DL_se_oe', 'xi_DL', 'xi_DL_se', 'H_FL_plus_Oe_oe', 'H_FL_plus_Oe_se_oe')},
                               **rte_four_z(fits, data.get('rphe_ohm'), current, self._rte_auto_number(self.rte_auto_ms), self._rte_auto_number(self.rte_auto_py), **self._rte_auto_stack_numbers())))
         self._rte_four_each(one)
         return found
@@ -12081,10 +12114,7 @@ class RTEPanel(PPMSPanel):
         made = self._rte_workflow_controls('Auto-SHHV', RTE_AUTO_SHOWN, step_gap=22, value_chars=9, detail_chars=RTE_AUTO_DETAIL_CHARS)
         self.rte_auto_panel, self.rte_auto_side, self.rte_auto_button, self.rte_auto_bar, self.rte_auto_now, self.rte_auto_stage_stop_button = (made[name] for name in ('panel', 'side', 'button', 'bar', 'now', 'stage_stop'))
         self.rte_auto_value_vars, self.rte_auto_detail_vars, self.rte_auto_value_labels = made['values'], made['details'], made['value_labels']
-        self.rte_auto_left = tk.StringVar(value='')
-        ttk.Label(made['scan'], textvariable=self.rte_auto_left).grid(row=1, column=3, sticky='e', padx=(12, 4), pady=(4, 0))
-        if isinstance(made['status'], tk.Widget):
-            made['status'].grid_configure(columnspan=4)
+        self.rte_auto_left = made['left']
         line = ttk.Frame(made['status'])
         line.grid(row=3, column=0, columnspan=len(RTE_AUTO_SHOWN), sticky='ew', pady=(4, 0))
         line.columnconfigure(4, weight=1)
@@ -12119,7 +12149,13 @@ class RTEPanel(PPMSPanel):
         now = tk.StringVar(value=RTE_AUTO_START_TEXT)
         now_label = ttk.Label(scan, width=1, wraplength=0)
         now_label.grid(row=1, column=2, sticky='ew', pady=(4, 0))
-        show_trimmed(now_label, now)
+        left, line = tk.StringVar(value=''), tk.StringVar(value=now.get())
+        def joined(*_args):
+            line.set(f'{now.get()}      {left.get()}' if left.get() else now.get())
+        for part in (now, left):
+            if callable(getattr(part, 'trace_add', None)):      # the window-free tests' stand-ins have none
+                part.trace_add('write', joined)
+        show_trimmed(now_label, line)
         status = ttk.LabelFrame(scan, text='Workflow status', padding=6)
         status.grid(row=2, column=0, columnspan=3, sticky='ew', pady=(4, 0))
         family = tkfont.nametofont('TkDefaultFont', root=self.root).actual('family') if isinstance(status, tk.Widget) else 'TkDefaultFont'      # in a tuple the named font's name would be read as a family
@@ -12164,7 +12200,7 @@ class RTEPanel(PPMSPanel):
             zero_px = tkfont.nametofont('TkDefaultFont', root=self.root).measure('0')
             self._arrange_pair_by_width(panel, scan, right, gap=6, stack_gap=4, left_width=lambda: self._pair_inset(scan) + max(safety.winfo_reqwidth(), status.winfo_reqwidth(), len(steps) * (detail_chars * zero_px + step_gap)),
                                         right_width=lambda: side.winfo_reqwidth() + self._rte_readings_room()[0])
-        return dict(panel=panel, side=side, boxes=boxes, button=button, bar=progress, now=now, status=status, values=values, details=details, value_labels=value_labels, stage_stop=stage_stop, scan=scan)
+        return dict(panel=panel, side=side, boxes=boxes, button=button, bar=progress, now=now, status=status, values=values, details=details, value_labels=value_labels, stage_stop=stage_stop, left=left)
     def _rte_tighten_settings(self):
         # The Settings box no wider than its boxes need, so that the readings stand beside it: Apply <supply> over two columns
         # (alone in its own it widened Compliance V's), the red buttons as wide as their longest text.
@@ -12365,6 +12401,7 @@ class RTEPanel(PPMSPanel):
         data = self.__dict__.get('rte_auto_data')
         if data is None:
             return
+        repeat_of = self._rte_auto_repeat_of()
         fits, sweeps = [], [(index, points) for index, points in data['v2w'].items() if not (but_last and index == data.get('measuring'))]
         data['shift_deg'] = rte_auto_shift([points for _index, points in sweeps])      # reported only: the fit's angle is the decks'
         alpha0 = self._rte_auto_alpha0()
@@ -12373,14 +12410,14 @@ class RTEPanel(PPMSPanel):
                 fit = rte_auto_field_fit([rte_auto_fit_alpha(p[4], alpha0) for p in points], [p[1] / (p[2] * 1e-3) for p in points])
             except ValueError:
                 continue
-            fits.append(dict(fit, field_index=index, field_oe=sum(p[3] for p in points) / len(points), current_ma=sum(p[2] for p in points) / len(points)))
+            fits.append(dict(fit, **({'repeat_of_field_index': repeat_of[index]} if index in repeat_of else {}), field_index=index, field_oe=sum(p[3] for p in points) / len(points), current_ma=sum(p[2] for p in points) / len(points)))
         data['fits'] = fits
     def _rte_auto_find_rescan(self, auto):
         # A sweep with a bad point is scanned again at its field (user, 2026-12-21, with a 7 kOe sweep with a -0.8 µV dip:
         # "if appears this bad point, it will rescan at the same field"): after the field sequence, one more Angle+Field scan
         # at those fields, up to RTE_AUTO_RESCANS times; its sweeps replace the bad ones.
         data = self.rte_auto_data
-        plan = rte_outer_list_plan(auto['fields'])
+        plan = (*rte_outer_list_plan(auto['fields']), *(value for _index, value in auto.get('dl_repeat') or ()))
         bad = []
         for index, points in data['v2w'].items():
             found = rte_auto_bad_points([p[4] for p in points], [p[1] for p in points])
@@ -12521,7 +12558,7 @@ class RTEPanel(PPMSPanel):
         if shown is not None:
             shown.delete('all')
             rte_draw_subscript_text(shown, 2, int(shown.cget('height')) * 0.4, '; '.join(said), anchor='w')
-        by_field = lambda points: [(x, y * 1e3, keep, field_colors.get(round(fit['field_oe'], -2))) for (x, y, keep), fit in zip(points, [fit for fit in data.get('fits') or () if fit['field_oe'] > 0.0])]
+        by_field = lambda points: [(x, y * 1e3, keep, field_colors.get(round(fit['field_oe'], -2)), 'repeat_of_field_index' in fit) for (x, y, keep), fit in zip(points, [fit for fit in data.get('fits') or () if fit['field_oe'] > 0.0])]
         rte_auto_draw_line_plot(canvases[2], by_field(lines['dl_points']), lines['dl_line'] and tuple(1e3 * value for value in lines['dl_line']),
                                 '1/(μ0H_k + μ0H) (1/T)', 'A (10⁻³)', said[0] + check if lines['H_DL_oe'] is not None else '', self._draw_plot_grid, y_span=RTE_AUTO_DL_Y_SPAN, y_tick=RTE_AUTO_DL_Y_TICK)
         rte_auto_draw_line_plot(canvases[3], by_field(lines['fl_points']), lines['fl_line'] and tuple(1e3 * value for value in lines['fl_line']),
@@ -12556,7 +12593,7 @@ class RTEPanel(PPMSPanel):
         summary = dict(model="R_2w = A cos a + B cos 2a cos a + C cos 2a + D sin 2a + offset; a = -(stage angle) - alpha0 (the SHHV decks' fit, shv_field_series.py); the plots are against the stage angle",
                        alpha0_deg=self._rte_auto_alpha0(), alpha0_warning=self._rte_auto_alpha0_warning() or None, alpha0_from=self._rte_auto_alpha0_source() if self._rte_auto_number(self.__dict__.get('rte_auto_alpha0')) is None else 'box', sample=getattr(self.__dict__.get('rte_auto_sample'), 'get', lambda: None)(),
                        maximum_stage_deg=data.get('own_maximum_deg', None if pre_scan is None else pre_scan - data.get('shift_deg', 0.0)), pre_scan_maximum_stage_deg=pre_scan, pre_scan_of_I_plus=data.get('pre_scan_of'), pre_scan_turned_deg=data.get('pre_scan_turned_deg'), R_PHE_of_I_plus=data.get('one_w_of'), maximum_shift_deg=data.get('shift_deg', 0.0), R_AHE_ohm=self._rte_auto_number(self.__dict__.get('rte_auto_rahe')), mu0Hk_oe=self._rte_auto_number(self.__dict__.get('rte_auto_hk')),
-                       rescanned_fields_g=data.get('rescanned') or [], R_PHE_ohm=data.get('rphe_ohm'), fields=data.get('fits') or [], line_min_field_oe=RTE_AUTO_LINE_MIN_FIELD_OE, Py_mu0Ms_T=self._rte_auto_number(self.__dict__.get('rte_auto_ms')), Py_thickness_nm=self._rte_auto_number(self.__dict__.get('rte_auto_py')),
+                       rescanned_fields_g=data.get('rescanned') or [], dl_repeat=data.get('dl_repeat'), R_PHE_ohm=data.get('rphe_ohm'), fields=data.get('fits') or [], line_min_field_oe=RTE_AUTO_LINE_MIN_FIELD_OE, Py_mu0Ms_T=self._rte_auto_number(self.__dict__.get('rte_auto_ms')), Py_thickness_nm=self._rte_auto_number(self.__dict__.get('rte_auto_py')),
                        Jc_inputs=dict(self._rte_auto_stack_numbers(), units='py_rho and source_rho in uOhm cm, source_nm in nm, width_um in um', current='peak, sqrt(2) x rms'),
                        **{key: lines[key] for key in ('dl_line', 'fl_line', 'H_DL_oe', 'H_DL_se_oe', 'xi_DL', 'xi_DL_se', 'H_FL_plus_Oe_oe', 'H_FL_plus_Oe_se_oe')})
         path = Path(folder) / time.strftime('AutoSHHV_fit_%Y%m%d_%H%M%S.json')
@@ -12613,7 +12650,9 @@ class RTEPanel(PPMSPanel):
         if auto.get('kind') == 'switch':
             return self._rte_asw_run_settings(auto)
         details = dict(step=auto['step'], steps=len(RTE_AUTO_STEPS), name=RTE_AUTO_STEPS[auto['step'] - 1])
-        if auto['step'] == 2 and auto.get('rescan'):
+        if auto['step'] == 2 and auto.get('rescan') and auto['rescan'] is auto.get('dl_repeat'):
+            details['repeat_of'] = [dict(field_index=self._rte_auto_repeat_of()[index], field_g=value, new_field_index=index) for index, value in auto['rescan']]       # kept beside the first sweeps
+        elif auto['step'] == 2 and auto.get('rescan'):
             details['rescan_of'] = [dict(field_index=index, field_g=value) for index, value in auto['rescan']]       # outer_field_index of this run -> the field sequence's
         if auto['step'] == 1:
             details['pre_scan'] = auto.get('pass', 1)       # 1: stage 0° to -360°; 2: again, about the maximum the first gave
@@ -12632,7 +12671,7 @@ class RTEPanel(PPMSPanel):
                 done, field = point[0], point[1].get('outer_field_index')
                 again = auto.get('rescan') or ()
                 if auto['step'] == 2 and again and isinstance(field, int) and 1 <= field <= len(again):
-                    field = f'{again[field - 1][0]} again'
+                    field = f'{self._rte_auto_repeat_of().get(again[field - 1][0], again[field - 1][0])} again'
             share = auto['share'] = (done / total if total else 0.0) if point is not None else auto.get('share', 0.0)      # between two scans: the last one's share, not 0 %
             pre_pass = 2 if auto.get('pass') == 2 else 1
             self.rte_auto_parts = rte_auto_status(auto['step'], auto.get('range'), auto['fields_count'], share, field, pre_pass, auto['current_1w'])
@@ -12707,6 +12746,9 @@ class RTEPanel(PPMSPanel):
                     + (f'Likewise after the field sequence the {self._rte_supply().label} stays at its {RTE_AUTO_1W_FIELD_G} G current, '
                        'as the 1ω scan is at that field (the 6221 is zeroed). ' if abs(float(fields[-1]) - float(RTE_AUTO_1W_FIELD_G)) < 1e-9 and self._rte_supply().lakeshore else '') +
                     f'A field whose sweep has a bad point (more than {RTE_AUTO_SPIKE_SIGMAS:g} times the noise and {RTE_AUTO_SPIKE_MIN_V * 1e9:g} nV off its fit) is scanned again after the field sequence, at most {RTE_AUTO_RESCANS} times, in a run of its own; the new sweep replaces the bad one. '
+                    + (f'If the error of ξ_DL is then above {self._rte_auto_number(self.rte_auto_dl_limit):g}, the {RTE_AUTO_DL_REPEAT_FIELDS} fields farthest from the damping-like line are measured once more, and the line uses both sweeps of each. '
+                       if self._rte_auto_number(self.__dict__.get('rte_auto_dl_limit')) is not None else '') +
+                    ''
                     'A scan that is stopped, fails, or leaves an output not confirmed at zero ends the workflow, and so does a pre-scan without a clear maximum.\n\n'
                     f'The Newmark stage turns the SAMPLE HOLDER with its wires attached, at {NEWMARK_SPEED_DEG_S:g}°/s, to angles anywhere between '
                     f'-{NEWMARK_CABLE_LIMIT_DEG:g}° and +{NEWMARK_CABLE_LIMIT_DEG:g}° of the stage zero (absolute moves). Can the wires follow?\n\nStart the workflow?')
@@ -12854,6 +12896,7 @@ class RTEPanel(PPMSPanel):
                 self._rte_four_own_maximum()
                 self._rte_auto_fit_fields()
                 self._rte_auto_find_rescan(auto)
+                self._rte_auto_find_dl_repeat(auto)
                 self.thread_log(f"Auto-SHHV: the field sweeps put the 2ω maximum {self.rte_auto_data.get('shift_deg', 0.0):+.2f}° of α' from the pre-scan's; the fit counts α = -stage - α0 with α0 = {self._rte_auto_alpha0():g}° (the decks' fit)")
             last = step >= auto.get('last_step', len(RTE_AUTO_STEPS)) and not auto.get('rescan_next')
             if last:
@@ -15058,7 +15101,7 @@ def rte_auto_draw_line_plot(canvas, points, line, x_label, y_label, text, grid, 
     canvas.create_rectangle(left, top, left + plot_width, top + plot_height, outline="#444444")
     rte_draw_subscript_text(canvas, left + plot_width / 2, top + plot_height + 32, x_label)
     canvas.create_text(16, top + plot_height / 2, text=y_label, angle=90)
-    points = [(float(x), float(y), keep, (more or (None,))[0] or "#1976a3") for x, y, keep, *more in points if math.isfinite(x) and math.isfinite(y)]
+    points = [(float(x), float(y), keep, (more or (None,))[0] or "#1976a3", len(more) > 1 and more[1]) for x, y, keep, *more in points if math.isfinite(x) and math.isfinite(y)]
     if not points:
         canvas.create_text(left + plot_width / 2, top + plot_height / 2, text="Waiting for a field's sweep", fill="#666666")
         return
@@ -15075,7 +15118,10 @@ def rte_auto_draw_line_plot(canvas, points, line, x_label, y_label, text, grid, 
         canvas.create_text(left - 7, to_y(value), text=format_nice_tick(value, y_step), anchor="e")
     if line:
         canvas.create_line(to_x(x_min), to_y(line[0] * x_min + line[1]), to_x(x_max), to_y(line[0] * x_max + line[1]), fill="#d32f2f", width=2)
-    for x, y, keep, color in points:
+    for x, y, keep, color, repeated in points:
+        if repeated:
+            canvas.create_polygon(to_x(x) - 6, to_y(y), to_x(x), to_y(y) - 6, to_x(x) + 6, to_y(y), to_x(x), to_y(y) + 6, fill=color if keep else "white", outline="#222222")
+            continue
         canvas.create_oval(to_x(x) - 4, to_y(y) - 4, to_x(x) + 4, to_y(y) + 4, fill=color if keep else "white", outline=color)
     if text:
         rte_draw_subscript_text(canvas, left + 8, top + 10, text, anchor="w", fill="#d32f2f")
@@ -16045,6 +16091,8 @@ RTE_WIRING_COLORS = {"I+": "#d85a30", "I-": "#d85a30", "V+": "#0f8a5f", "V-": "#
 RTE_FOUR_TAB = "Auto-SHHV-4I"
 RTE_FOUR_TURN_DEG = 90.0
 RTE_FOUR_PLOTS = (("Damping-like torque efficiency ξ_DL vs current direction", "xi_DL", "ξ_DL", 3), ("Unconventional torque efficiency ξ_z (spins along z) vs current direction", "xi_z", "ξ_z", 4))
+RTE_AUTO_DL_LIMIT = "0.05"
+RTE_AUTO_DL_REPEAT_FIELDS = 2
 RTE_WIRING_SOURCES = {"I+": "6221 HI (centre)", "I-": "6221 LO (inner shield)", "V+": "SR830 A (centre)", "V-": "SR830 B (centre)"}
 K3706_COLUMN_OF_PAD = {3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, 11: 11, 12: 1, 13: 13, 14: 16}
 K3706_COLUMN_PINS = {1: 34, 2: 1, 3: 18, 4: 3, 5: 20, 6: 5, 7: 22, 8: 7, 9: 24, 10: 9, 11: 26, 12: 11, 13: 28, 14: 13, 15: 15, 16: 45}
@@ -16061,6 +16109,14 @@ def rte_four_z(fits, rphe_ohm, current_ma, ms_t=None, py_nm=None, **stack) -> di
     damping-like one's: rte_auto_lines with C for A, R_PHE for R_AHE and no H_k; its H_DL is twice the slope, H_DLz the slope."""
     lines = rte_auto_lines([dict(fit, A=fit["C"], A_se=fit["C_se"]) for fit in fits], rphe_ohm, 0.0, None, current_ma, ms_t, py_nm, **stack)
     return {new: None if lines[old] is None else lines[old] / 2.0 for new, old in (("H_DLz_oe", "H_DL_oe"), ("H_DLz_se_oe", "H_DL_se_oe"), ("xi_z", "xi_DL"), ("xi_z_se", "xi_DL_se"))}
+def rte_auto_dl_worst(fits, lines, count=RTE_AUTO_DL_REPEAT_FIELDS) -> list:
+    """The ``count`` fields farthest from the damping-like line, (field_index, A / R_AHE off the line), in the order measured; of the
+    fields the line uses only.  [] where a line through them says nothing about its points (fewer than three)."""
+    if not lines["dl_line"]:
+        return []
+    slope, intercept = lines["dl_line"]
+    off = [(fit["field_index"], y - slope * x - intercept) for (x, y, keep), fit in zip(lines["dl_points"], [fit for fit in fits if fit["field_oe"] > 0.0]) if keep]
+    return sorted(sorted(off, key=lambda item: -abs(item[1]))[:count]) if len(off) >= 3 else []
 def rte_auto_left_s(clock, left, now) -> float:
     """The seconds the ``left`` sweeps take (user, 2026-12-31: "add a whole remaining time to here row pls."): at the time per sweep
     measured since the start; before one whole sweep is done, partly at the start window's estimate.  A field scanned again adds

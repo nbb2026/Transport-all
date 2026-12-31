@@ -45,6 +45,25 @@ class TheNumbers(unittest.TestCase):
         self.assertAlmostEqual(app.rte_auto_left_s(clock, 30.0, 100.0 + 2200.0), 30 * 440.0)
         self.assertEqual([app.rte_auto_left_text(value) for value in (0.0, 20.0, 3541.0, 18725.0)], ["0 min", "1 min", "1 h 00 min", "5 h 13 min"])
 
+    def test_the_two_fields_farthest_from_the_damping_like_line(self):
+        """User, 2026-12-31: "automatically identifies the two magnetic field values with the largest deviations from the linear fit"."""
+        rahe, hk = 1.105, 7371.0
+        off = {7000.0: 0.0, 5000.0: 5e-6, 4000.0: -1e-6, 3000.0: 0.0, 2000.0: -6e-6, 1000.0: 1e-6, 500.0: 9e-5}       # 500 Oe is not in the line
+        fits = [dict(field_index=n, field_oe=field, A=rahe * (0.2 / 2 / (hk + field) - 6e-5 + d), A_se=1e-7, B=0.0, B_se=0.0) for n, (field, d) in enumerate(off.items(), 1)]
+        lines = app.rte_auto_lines(fits, rahe, hk, None, 1.5, 1.0, 6.0)
+        found = app.rte_auto_dl_worst(fits, lines)
+        self.assertEqual([index for index, _off in found], [2, 5], "in the order measured")
+        self.assertGreater(found[0][1], 0.0)
+        self.assertLess(found[1][1], 0.0)
+        self.assertEqual(app.rte_auto_dl_worst(fits[:2], app.rte_auto_lines(fits[:2], rahe, hk, None, 1.5)), [], "a line through two points")
+        self.assertEqual(app.rte_auto_dl_worst(fits, app.rte_auto_lines(fits, None, hk, None, 1.5)), [], "no R_AHE, no line")
+
+    def test_a_repeated_field_is_a_diamond_in_the_line_plots(self):
+        canvas = Mock()
+        canvas.winfo_width.return_value, canvas.winfo_height.return_value = 460, 300
+        app.rte_auto_draw_line_plot(canvas, [(0.7, 1.0, True, "#111111", False), (0.8, 2.0, True, "#222222", True), (0.9, 2.0, True)], None, "x", "y", "", Mock())
+        self.assertEqual((canvas.create_oval.call_count, canvas.create_polygon.call_count), (2, 1))
+
     def test_a_typed_alpha0_goes_round_with_the_wiring(self):
         """The pads' table (0C): 11 -> 13 0, 12 -> 10 90, 13 -> 11 180, 10 -> 12 -90; pad 14 is in 10's place now."""
         self.assertEqual([app.rte_four_alpha0(0.0, app.RTE_FOUR_TURN_DEG * n) for n in range(4)], [0.0, 90.0, 180.0, -90.0])
@@ -329,6 +348,85 @@ class TheFourDirections(auto.TheWorkflow):
         counts = [sum(path.is_dir() for path in next((Path(h.folder.name) / f"{pad}I+").iterdir()).iterdir()) for pad in PADS]
         self.assertEqual(counts, [4, 2, 1, 1])
         self.assertEqual(len(panel.rte_four_results[1]["v2w"]), 3)
+        self.assertTrue(self.summary(h)["complete"])
+
+    def disturbed(self, limit, pads=("12",)):
+        """Two of four fields of the given directions measured with a wrong A the first time, and right when measured again."""
+        h = self.make_four()
+        panel, real = h.panel, h.panel._average_ppms_transport_sample
+        panel.rte_outer_ranges["Angle+Field"][0].set("100, 80, 50, 20")
+        panel.rte_auto_dl_limit = Mock(get=lambda: limit)
+        h.off = {80.0: 1.5e-6, 50.0: -1.5e-6}
+
+        def acquire(*args):
+            values = real(*args)
+            auto = panel.__dict__.get("rte_auto") or {}
+            pad = app.RTE_WIRING_CHOICES[panel.rte_four["number"]][0]
+            field = min((100.0, 80.0, 50.0, 20.0), key=lambda target: abs(target - abs(h.gauss.field_g())))
+            if auto.get("step") == 2 and not auto.get("rescan") and pad in pads:
+                values["sr830_8_y_v"] += h.off.get(field, 0.0) * math.cos(math.radians(-h.stage.last_state["angle_deg"] - self.ALPHA0[pad]))
+            return values
+        panel._average_ppms_transport_sample = acquire
+        panel._acquire_ppms_first_point = lambda *args: (acquire(*args), 2)
+        return h
+
+    def test_a_large_damping_like_error_measures_the_two_worst_fields_again(self):
+        """User, 2026-12-31: "Repeat the measurements at these two field values and update the linear fit and error bars using the
+        additional data, while retaining the original measurement data." """
+        quiet = self.disturbed("")
+        self.press(quiet)
+        errors = {value["I_plus"]: value["xi_DL_se"] for value in self.summary(quiet)["directions"]}
+        limit = math.sqrt(errors["12"] * max(errors[pad] for pad in ("11", "13", "14")))
+        self.assertGreater(errors["12"], 3 * max(errors[pad] for pad in ("11", "13", "14")))
+        self.assertEqual([len(data["v2w"]) for data in quiet.panel.rte_four_results], [4] * 4, "an empty box: never")
+
+        h = self.disturbed(repr(limit))
+        panel = h.panel
+        self.press(h)
+        h.showerror.assert_not_called()
+        self.assertIn("the 2 fields farthest from the damping-like line are measured once more", h.asked[0][1])
+        self.assertEqual([len(data["v2w"]) for data in panel.rte_four_results], [4, 6, 4, 4], "only the direction with the large error")
+        data = panel.rte_four_results[1]
+        self.assertEqual({len(points) for points in data["v2w"].values()}, {37})
+        first = quiet.panel.rte_four_results[1]["v2w"]
+        for index in range(1, 5):
+            for before, now in zip(first[index], data["v2w"][index]):
+                self.assertAlmostEqual(before[1], now[1], places=9, msg="the first sweeps are kept")
+        self.assertEqual([(fit["field_index"], fit.get("repeat_of_field_index"), round(fit["field_oe"], -1)) for fit in data["fits"]][4:], [(5, 2, data["fits"][1]["field_oe"].__round__(-1)), (6, 3, data["fits"][2]["field_oe"].__round__(-1))])
+        found = self.summary(h)["directions"]
+        self.assertEqual([value["dl_repeat"] is None for value in found], [True, False, True, True])
+        said = found[1]["dl_repeat"]
+        self.assertEqual([(field["field_index"], field["field_g"], field["new_field_index"]) for field in said["fields"]], [(2, 80.0, 5), (3, 50.0, 6)])
+        self.assertAlmostEqual(said["before"]["xi_DL_se"], errors["12"], places=6)
+        self.assertLess(found[1]["xi_DL_se"], said["before"]["xi_DL_se"])
+        folder = next((Path(h.folder.name) / "12I+").iterdir())
+        saved = json.loads(next(folder.glob("AutoSHHV_fit_*.json")).read_text(encoding="utf-8"))
+        self.assertEqual((len(saved["fields"]), saved["dl_repeat"], saved["xi_DL_se"]), (6, said, found[1]["xi_DL_se"]))
+        self.assertEqual(sum(path.is_dir() for path in folder.iterdir()), 2, "the field sequence and the two fields again, each a run of its own")
+        self.assertTrue(any("field 2 of 4 again" in line for line in h.lines), h.lines[-5:])
+        self.assertTrue(any("The fields farthest from the line, 80 G and 50 G, are measured once more" in line for line in h.logged))
+        self.assertTrue(any("with the repeated fields ξ_DL = " in line for line in h.logged))
+        # Another Fit α0 typed afterwards fits all six sweeps again.
+        panel._rte_four_refit()
+        self.assertEqual([len(result["fits"]) for result in panel.rte_four_results], [4, 6, 4, 4])
+
+    def test_the_repeat_comes_once_and_after_the_bad_points(self):
+        h = self.disturbed("0", pads=PADS)
+        panel, real, asked = h.panel, h.panel._rte_auto_find_rescan, []
+        def find(auto):
+            real(auto)
+            asked.append((panel.rte_four["number"], tuple(panel.rte_auto_data["v2w"])))
+            if asked[-1] == (0, (1, 2, 3, 4)) and len(asked) == 1:
+                auto["rescan_next"] = ((1, 100.0),)
+            elif asked[-1] == (0, (1, 2, 3, 4, 5, 6)) and len(asked) == 3:
+                auto["rescan_next"] = ((6, 50.0),)        # a bad point in the repeated sweep: that one is replaced
+        panel._rte_auto_find_rescan = find
+        self.press(h)
+        h.showerror.assert_not_called()
+        self.assertEqual([len(data["v2w"]) for data in panel.rte_four_results], [6] * 4)
+        self.assertEqual([number for number, _keys in asked], [0] * 4 + [1, 1, 2, 2, 3, 3], "at most one repeat each, whatever the error is then")
+        folder = next((Path(h.folder.name) / "11I+").iterdir())
+        self.assertEqual(sum(path.is_dir() for path in folder.iterdir()), 7, "two pre-scans, the sequence, 100 G again, the repeat, 50 G of it again, the 1ω scan")
         self.assertTrue(self.summary(h)["complete"])
 
     def test_a_direction_with_its_maximum_elsewhere_is_noticed(self):

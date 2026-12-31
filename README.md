@@ -280,7 +280,13 @@ The Auto-Switch tabs are one code with one description each (`RTE_ASW_FLOWS` in 
   thickness and its resistivity."): bar width 10 µm, SRO 14.1 nm at 250 µΩ·cm, Py at 70 µΩ·cm. The defaults give 0.2430 per Oe at 1.5 mA (the analysis scripts, with 0.99 T and 14.1 nm: 0.2406). Field-like: line through the origin, H_FL + H_Oe = slope;
   R_PHE is the sin 2α' amplitude of R_ω from the 1ω scan, so until that scan has ended the fourth plot shows B in µΩ.
   Boxes above the plots: R_AHE (1.105 Ω) and μ0H_k (7371 Oe) of B23B (the Sample box fills in B23B, B26A or B26B), Py μ0M_s and Py t, each with its unit right of the box; changing one redraws the lines and the result
-  line (H_DL, ξ_DL, H_FL + H_Oe, R_PHE). At the end the fit is saved as `AutoSHHV_fit_<date>_<time>.json` in the
+  line (H_DL, ξ_DL, H_FL + H_Oe, R_PHE). **Repeat 2 fields if ξ_DL error >** (user, 2026-12-31: "automatically identifies the
+  two magnetic field values with the largest deviations from the linear fit when the fitting uncertainty of the damping-like
+  torque is excessively large. Repeat the measurements at these two field values ..."): after the field sequence (and any field with a bad
+  point), a ± of ξ_DL above the box (0.05; empty: never) has the two fields farthest from the damping-like line measured once more, in
+  one run of its own (`auto_shhv.repeat_of`). The new sweeps are added as fields 9, 10, ...; the first ones stay, and the lines use both (diamonds:
+  the repeats). It is done once per direction, whatever the error is then. `dl_repeat` in the fit file has the fields and the result before.
+  At the end the fit is saved as `AutoSHHV_fit_<date>_<time>.json` in the
   workflow's folder. The other tabs' plots are unchanged.
   The left column shows one field's points with the whole fit and its four terms (a click: the next field), and under it
   what the terms are, with the field's values:

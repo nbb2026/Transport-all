@@ -1254,7 +1254,7 @@ class TheWorkflow(ete.OuterScanTests):
         # Review, 2026-12-19: a start that is refused shows a box that waits for OK, and a question about the stage waits for
         # an answer: the held supply is zeroed before either, once.
         source = inspect.getsource(app.RTEPanel.start_ppms_field_scan)
-        self.assertIn("self._rte_auto_zero_held()\n            messagebox.showerror(", source)
+        self.assertEqual((source.count("self._rte_auto_zero_held()\n            messagebox.showerror("), source.count("messagebox.showerror(")), (2, 2), "every box that waits")
         panel.rte_auto = dict(step=2, field_held=True, saved=[variable.get() for variable in panel._rte_auto_boxes()])
         panel.rte_stage_prompt_open = True
         with patch.object(panel.root, "after"):

@@ -382,6 +382,29 @@ class KnownSlope(unittest.TestCase):
         self.assertNotIn("follow=", inspect.getsource(app.RTEPanel._rte_state_write))
         self.assertEqual(inspect.getsource(app.RTEPanel._rte_scan_worker).count("follow=True"), 1)
 
+    def test_a_field_already_reached_keeps_it_for_the_next_one(self):
+        """The field sequence of 2026-12-30: 7000 G held from the pre-scans, then 5900 G took 13 corrections from the 0.02 A probe on."""
+        panel = types.SimpleNamespace(rte_controllers={"gauss": None}, rte_scan_field_tolerance_g=2.0, ppms_field_scan_stop_event=threading.Event(), ppms_page_name="SHHV", closing=False, rte_closed=False)
+        magnet, supply = Magnet(), types.SimpleNamespace(name="LS643")
+        reach = lambda target, **options: app.RTEPanel._rte_scan_reach_field(panel, supply, target, 5.0, 1, 1, **options)
+        with patch.object(app, "run_magnet_field_set", lambda supply, gauss, target, *args, known=None, **kwargs: magnet.go(target, known)):
+            reach(7000, follow=True)
+            slope = panel.rte_field_known
+            for _pre_scan_and_first_field in range(2):
+                self.assertFalse(reach(7000, follow=True).get("g_per_a"), "no correction, so no slope of its own")
+                self.assertEqual((magnet.steps, panel.rte_field_known), ([], slope))
+            reach(5900, follow=True)
+            self.assertGreater(abs(magnet.steps[0]), 0.5, "no probe step")
+            self.assertLessEqual(max(map(abs, magnet.steps)), 4.0)
+            self.assertLessEqual(len(magnet.steps), 6)
+            self.assertAlmostEqual(magnet.field(), 5900, delta=2.5)
+            reach(5900, follow=True)
+            magnet.current += 0.5                       # moved by hand meanwhile: not the same place, so the probes again
+            reach(4900, follow=True)
+            self.assertEqual(magnet.steps[0], 0.02)
+            reach(4900)
+            self.assertNotIn("rte_field_known", vars(panel), "a Switch scan's field that needed no correction leaves none")
+
 
 if __name__ == "__main__":
     unittest.main()
